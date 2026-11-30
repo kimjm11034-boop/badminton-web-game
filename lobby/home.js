@@ -209,14 +209,24 @@ function showView() {
     const i = element('i'); i.append(icon(iconName)); const span = element('span'); span.append(element('strong', label), element('small', sub));
     a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
   };
-  body.append(element('p', '바로 경기하거나, 먼저 내 감도를 맞춰 보세요.'));
-  // 12-01: first person is set aside (code and data kept); the second slot is the sensitivity setup - a tutorial that
-  // learns the player's timing and swing size. Phones use the mobile page.
   const page = touchOnly ? '/m/' : '/play/', game = new URL(viewTarget.replace('/play/', page), location.origin);
-  const tutorial = new URL(page, location.origin); tutorial.searchParams.set('mode', 'tutorial');
-  list.append(option(game.pathname + game.search, '3인칭 경기', '선수 뒤에서 보는 시점 · 단식·복식', 'racket'),
-    option(tutorial.pathname + tutorial.search, '감도 설정', '튜토리얼로 내 타이밍·스윙 크기를 맞춤 설정', 'settings-2'));
+  // AI practice keeps its previous window: third-person match + sensitivity setup (user 2026-12-01: only the
+  // single-play window was to change).
+  if (game.searchParams.get('mode') === 'practice') {
+    const tutorial = new URL(page, location.origin); tutorial.searchParams.set('mode', 'tutorial');
+    body.append(element('p', '바로 경기하거나, 먼저 내 감도를 맞춰 보세요.'));
+    list.append(option(game.pathname + game.search, '훈련 모드', '실전처럼 점수 내며 연습 · 11·15·21점 · 파트너·상대 난이도', 'racket'),
+      option(tutorial.pathname + tutorial.search, '감도 설정 실험', '튜토리얼로 내 타이밍·스윙 크기를 맞춤 설정', 'settings-2'));
+    body.append(list);
+    return;
+  }
+  // Single play (12-01, 2nd): one way in - a third-person badminton game - with a short description under it.
+  body.append(element('p', '선수 뒤에서 코트를 보며 치는 배드민턴입니다.'));
+  list.append(option(game.pathname + game.search, '코트 입장', '단식·복식 · 상대 난이도 선택', 'racket'));
   body.append(list);
+  body.append(element('p', touchOnly
+    ? '왼쪽 아래 조이스틱으로 움직이고, 오른쪽 화면을 드래그해 스윙합니다. 드래그 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.'
+    : 'WASD로 움직이고, 마우스를 클릭 없이 흔들어 스윙합니다. 흔드는 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.', 'view-help'));
 }
 document.querySelectorAll('a.mode[href^="/play/"]').forEach(a => a.addEventListener('click', event => {
   event.preventDefault();

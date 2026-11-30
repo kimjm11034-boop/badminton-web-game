@@ -288,8 +288,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    deepLift&&F.front===s.plan.actor&&best[0].priority===1&&Math.abs(s.plan.target.y)>=rotation.rear*scale()))F.front=s.plan.actor^1;
   if(s.plan&&deepLift&&best[0].priority===0)s.plan.rearCover=true;
   if(s.plan && s.plan.actor!==0 && tierFor(s.plan.actor)){
-   const t=tierFor(s.plan.actor);s.plan.moveAt=s.time+t.reaction;
-   s.plan.miss=random()<t.miss;
+   const t=tierFor(s.plan.actor);
+   // 12-01: a hard shot from close to the net (smash, push, drive) is harder to return - steeper, sooner.
+   const sh=s.lastShot,from=sh&&s.players[sh.id]?.hit,hard={smash:1,push:.9,drive:.7}[sh?.type]??0;
+   const close=from&&team(sh.id)===0?clamp((deep()-Math.abs(from.y))/(deep()-1.2),0,1):0,threat=close*hard*clamp(sh?.power??.7,.3,1);
+   s.plan.moveAt=s.time+t.reaction+.06*threat;
+   s.plan.miss=random()<t.miss+.45*threat;
   }
   if(lifted && s.plan?.actor>0 && !s.plan.miss){
    const athlete=s.players[s.plan.actor],dir=side(athlete.id);
@@ -458,9 +462,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  function strike(){
   const {hand,g,error,centre}=s.pending,p=s.players[0],b=s.ball,aim=focusFactor(centre);s.pending=null;
   if(team(s.last)===0||!reachable(p,b)){p.hit=null;signal('헛스윙 · 타점에 닿지 않았습니다');return;}
-  let x=b.x+g.aim*half()*1.42;
+  // Hit zone (user drawing 12-01): right = forehand, left = backhand; contact in FRONT of the body hits hard with
+  // a good angle, contact BEHIND the body means the player was pushed - even a clean hit comes out short.
+  const fwd=b.y-p.y,zone=fwd>=0?clamp(fwd/1.1,0,1):-clamp(-fwd/.5,0,1),pushed=zone<-.15;
+  let x=b.x+g.aim*half()*1.42*(zone>0?1+.2*zone:1-.25*Math.min(1,-zone));
   if(g.type==='crossNet')x=b.x+Math.sign(g.dx)*half()*(.8+Math.abs(g.aim)*.75);
-  const power=g.power;
+  const power=Math.min(1,g.power*(zone>0&&['smash','drive','push'].includes(g.type)?1+.08*zone:1));
   // Landing past the net (user 2026-11-28), in metres on a 6.7 m half court. Power and a clean
   // impact spread every stroke over its whole range from any contact position:
   // smash / clear 4-6, drop 1-2, drive 3-6 (4-6 from below the tape), attacking cut 1-3.5,
@@ -472,12 +479,13 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    smash:span(4,6,(power-smashThreshold)/(1-smashThreshold)),clear:span(4,6,power),drop:span(1,2,power/smashThreshold),
    drive:span(b.z<COURT.net+.05?4:3,6,power),
    // The smallest semicircle the game reads as a cut is about 20% power.
-   slice:span(1,3.5,(power-.2)/.8),block:span(1,3,(power-.2)/.8)}[g.type];
+   slice:span(1,3.5,(power-.2)/.8),block:span(1,3,(power-.2)/.8)}[g.type]*(pushed&&['clear','lift','smash','drive','push'].includes(g.type)?1-.3*Math.min(1,-zone):1);
   // Power gauge (third person, user 2026-11-30): smash and drive timing fills it (BAD a little, GOOD more,
   // PERFECT most); when full, the next smash or drive is a power shot and empties it.
   const gauged=settings.view==='third'&&['smash','drive'].includes(g.type),powerShot=gauged&&s.gauge>=100;
   launch(0,g.type,{x:clamp(x,-half()+.1,half()-.1),y:deep()*depth},hand,error,false,power,aim,powerShot);
-  s.lastShot.centre=Number.isFinite(centre)?centre:null;
+  // The in-front bonus only shapes the flight; the shot keeps the swing's own power for the HUD and the gauge.
+  s.lastShot.centre=Number.isFinite(centre)?centre:null;s.lastShot.pushed=pushed;s.lastShot.power=g.power;
   if(powerShot){s.gauge=0;signal('POWER '+shotNames[g.type]+'!');}
   else if(gauged)s.gauge=Math.min(100,s.gauge+POWER_GAIN[gradeContact(error)]);
  }
@@ -543,7 +551,11 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    else if(type==='drop'&&b.z>=overheadHeight&&Math.abs(b.y)>=shortLine())type='slice';
    const humanLane=p.x*.65+(random()-.5)*half()*.88;
    let destX=!same&&random()<.63?humanLane:(random()-.5)*half()*1.65;   // half() is the singles width in singles
-   if(skill){
+   // 12-01: at every tier a fair share of the opponents' shots comes to the human (all of them in singles); more
+   // skill places it better AROUND the human - still in reach - instead of into gaps away from them.
+   const toHuman=!same&&(singles()||random()<.62);
+   if(toHuman){const reach=.35+.95*(skill?.placement??.4);destX=clamp(p.x+(random()<.5?-1:1)*reach*(.4+.6*random()),-half()+.2,half()-.2);}
+   else if(skill){
     const defenders=(same?s.players.slice(2):s.players.slice(0,2)).filter(active);
     if(random()<skill.placement){
      const edges=[-half()+.24,0,half()-.24];

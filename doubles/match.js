@@ -577,7 +577,7 @@ function hud(){
  $('ours').textContent=s.score[0];$('theirs').textContent=s.score[1];$('rally').textContent='RALLY '+String(s.rally).padStart(2,'0');
  // Third person: the player's own contact is called PERFECT / GOOD / EARLY / LATE for a moment.
  const mine=third&&!paused&&s.lastShot?.id===0&&!['short','long'].includes(s.lastShot.type)&&s.time-s.lastShot.at<1.1?qualityLabel(s.lastShot.error):null;
- $('call').textContent=paused?'일시정지':mine?(s.lastShot.boost?'POWER ':'')+mine+' · '+strokeLabel(s.lastShot.type):third?s.feedback.replace('클릭하면 시작',mobile?'오른쪽을 드래그하면 시작':'마우스를 흔들면 시작'):s.feedback;
+ $('call').textContent=paused?'일시정지':mine?(s.lastShot.boost?'POWER ':'')+mine+' · '+strokeLabel(s.lastShot.type)+(s.lastShot.pushed?' · 밀림':''):third?s.feedback.replace('클릭하면 시작',mobile?'오른쪽을 드래그하면 시작':'마우스를 흔들면 시작'):s.feedback;
  if(mine)$('call').dataset.quality=mine;else delete $('call').dataset.quality;
  $('detail').textContent=paused?'Ⅱ 버튼 또는 Esc로 계속하기':s.phase==='serve'?(s.server===0?(mobile?'짧게 드래그 = 쇼트 서브 · 위로 크게 드래그 = 롱 서브':third?'짧게 흔들면 쇼트 서브 · 위로 크게 흔들면 롱 서브':'클릭은 쇼트 서브 · 위로 드래그하면 롱 서브'):'대각선 서비스 코트에서 준비하세요'):s.plan?.actor===0?'내 타구 · 콕을 따라 이동하세요':s.plan?.actor===1?'파트너가 받습니다 · '+roleHint():roleHint();
  if(s.lastShot){const sh=s.lastShot;$('last-shot').textContent=(sh.hand==='back'?'백핸드 ':'포핸드 ')+strokeLabel(sh.type,sh.power);$('speed').textContent=Math.round(sh.speed)+' km/h'+(sh.id===0?' · 파워 '+Math.floor(sh.power*100)+'%':'')+(s.quality!==null?' · 타이밍 '+game.grade(sh.error)+impactDetail(sh):'')+(sh.id===0&&sh.centre!=null?' · 중앙 '+sh.centre.toFixed(1)+'m':'');}

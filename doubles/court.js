@@ -208,7 +208,7 @@ export async function createCourt(canvas,settings){
  let winding=false;
  let zoom=0,idleQ=false;const holdG=V(.27,-.5,-.42),trackG=V(),holdQ=new T.Quaternion(),readyQ=new T.Quaternion(),eyeQ=new T.Quaternion(),basis=new T.Matrix4();
  const OVERHEAD=new Set(['clear','smash','drop','slice','push']),OVER_T=.46;
- let ohSwing=null;const ohGrip=V(),ohHead=V(),shoulder=V(),tmpA=V(),tmpB=V(),tmpC=V(),tmpD=V();
+ let ohSwing=null,faceOpen=0;const ohGrip=V(),ohHead=V(),shoulder=V(),tmpA=V(),tmpB=V(),tmpC=V(),tmpD=V();
  const camR=V(),camU=V(),camF=V(),rX=V(),rY=V(),rZ=V(),chest=V(),gW=V(),dW=V(),hW=V(),zG=V(),zD=V(),toBall=V();
  // Zone of the coming contact around the character: side (fore = right of the body) and row by height
  // (0 high >= 1.55 m, 1 middle >= 0.8 m, 2 low), with a weight that grows as the contact gets close in time.
@@ -362,7 +362,15 @@ export async function createCourt(canvas,settings){
     // 8th round: a wide, free head travel (up to about 1.1 m each way); the grip follows a third of it.
     dW.normalize();hW.copy(gW).addScaledVector(dW,L).addScaledVector(camR,hand2.x*1.1).addScaledVector(camU,hand2.y*1.1);
     gW.addScaledVector(camR,hand2.x*.3).addScaledVector(camU,hand2.y*.3);
-    rY.subVectors(hW,gW).normalize();rZ.crossVectors(rY,camF).normalize();rX.crossVectors(rY,rZ).normalize();
+    // Racket face (user 2026-12-01): while a shuttle coming to us is above the shoulder the face is square to the
+    // front (toward the net); as it falls below the shoulder it turns smoothly back to edge-on.
+    const shoulderH=1.45+p.jump,high=b&&s.phase==='rally'&&(s.last>>1)===1?T.MathUtils.smoothstep(b.z,shoulderH-.12,shoulderH+.18):0;
+    faceOpen+=(high-faceOpen)*(1-Math.exp(-7*dt));
+    rY.subVectors(hW,gW).normalize();
+    rZ.crossVectors(rY,camF).normalize();                                      // edge-on: normal across the view
+    tmpA.copy(camF).addScaledVector(rY,-camF.dot(rY));                        // face-on: normal toward the front
+    if(tmpA.lengthSq()>1e-4)rZ.lerp(tmpA.normalize(),faceOpen).normalize();
+    rX.crossVectors(rY,rZ).normalize();rZ.crossVectors(rX,rY).normalize();
     readyQ.setFromRotationMatrix(basis.makeBasis(rX,rY,rZ));eye.getWorldQuaternion(eyeQ);readyQ.premultiply(eyeQ.invert());
     trackG.copy(gW);eye.worldToLocal(trackG);
     holdG.lerp(trackG,1-Math.exp(-16*dt));holdQ.slerp(readyQ,1-Math.exp(-13*dt));grip.copy(holdG);idleQ=true;

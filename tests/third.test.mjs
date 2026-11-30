@@ -76,3 +76,38 @@ test('12-01: an upward diagonal is still a clear and steers it; dash and serve w
   for(let i=0;i<400&&h.s.phase==='point';i++)h.tick(1/120);
   assert.equal(h.s.server,2);assert.ok(Math.abs(h.s.deadline-h.s.time-1.5)<.02);
 });
+
+test('12-01: opponents keep feeding the human at high tiers, pushed hits come out short, close smashes are harder to return', async () => {
+  const {trace} = await import('../physics.js');
+  // (a) Top tier, doubles: most opponent shots land near the human, not only in gaps.
+  let mine = 0, total = 0, seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const g = createMatch({...defaults}, rnd, true); g.start(7, 7); const s = g.s;
+  for (let i = 0; i < 120 * 400; i++) {
+    const before = s.lastShot;
+    if (s.phase === 'serve' && s.server === 0) g.swing('fore', [{x:0,y:0,t:0},{x:0,y:-60,t:80}], .08);
+    g.tick(1/120, {});
+    if (s.lastShot && s.lastShot !== before && s.lastShot.id >= 2 && !s.serviceFlight && s.landing) {
+      total++; const me = s.players[0], mate = s.players[1];
+      if (Math.abs(s.landing.x - me.x) <= Math.abs(s.landing.x - mate.x)) mine++;
+    }
+  }
+  assert.ok(total >= 10 && mine / total > .5, `human got ${mine}/${total}`);
+  // (b) Same clean clear: contact behind the body lands shorter than contact in front.
+  const clear = by => { const m = createMatch({...defaults, view:'third', singles:true}, () => .5, false), q = m.s; m.start(0);
+    Object.assign(q.players[0], {x:0, y:-3}); Object.assign(q, {phase:'rally', last:2, serviceFlight:false, ball:{x:0, y:by, z:2.3, vx:0, vy:0, vz:0}, plan:{actor:0, human:{at:.065}}});
+    m.swing('fore', [{x:0,y:0,t:0},{x:0,y:-60,t:60},{x:0,y:-120,t:120}], .12); for (let i = 0; i < 12 && !q.lastShot; i++) m.tick(1/120, {});
+    return {land: trace(q.ball).y, pushed: q.lastShot.pushed}; };
+  const front = clear(-2.5), behind = clear(-3.35);
+  assert.equal(front.pushed, false); assert.equal(behind.pushed, true);
+  assert.ok(behind.land < front.land - .6, `front ${front.land} behind ${behind.land}`);
+  // (c) The AI misses a full smash from near the net more often than one from the back line.
+  const missRate = hitY => { let miss = 0, n = 0, r = 3; const rr = () => (r = (r * 48271) % 2147483647) / 2147483647;
+    for (let k = 0; k < 300; k++) { const m = createMatch({...defaults, singles:true}, rr, false), q = m.s; m.start(3);
+      Object.assign(q.players[0], {x:0, y:hitY - .4}); Object.assign(q, {phase:'rally', last:2, serviceFlight:false, ball:{x:0, y:hitY, z:2.4, vx:0, vy:0, vz:0}, plan:{actor:0, human:{at:.065}}});
+      m.swing('fore', [{x:0,y:0,t:0},{x:0,y:70,t:60},{x:0,y:140,t:120}], .12); for (let i = 0; i < 12 && !q.lastShot; i++) m.tick(1/120, {});
+      if (q.lastShot?.type === 'smash' && q.plan) { n++; if (q.plan.miss) miss++; } }
+    return n ? miss / n : 0; };
+  const near = missRate(-1.6), far = missRate(-5.6);
+  assert.ok(near > far + .15, `miss near ${near} far ${far}`);
+});

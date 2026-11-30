@@ -68,3 +68,4 @@ dialog[data-panel=view]{width:min(560px,calc(100% - 30px))}
 
 /* App icon as the brand mark (user 2026-12-01). */
 .brand i{width:26px;height:26px;margin-right:8px;transform:none;background:url(/lobby/icons/mwg-64.png) center/cover no-repeat;border-radius:7px}
+.view-help{margin:12px 0 0;font-size:13px;line-height:1.65;color:#aebdc0}
