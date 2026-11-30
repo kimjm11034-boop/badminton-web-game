@@ -65,3 +65,6 @@ dialog[data-panel=view]{width:min(560px,calc(100% - 30px))}
 .view-modes .mode>.update-chip,.view-modes .mode>.lock-chip{flex:none}   /* chips are spans: do not take .mode>span{flex:1} */
 .view-modes .mode>span{min-width:0}
 @media(max-width:520px){.view-modes .mode small{white-space:normal}.view-modes .mode{gap:12px;padding-left:16px;padding-right:14px}}
+
+/* App icon as the brand mark (user 2026-12-01). */
+.brand i{width:26px;height:26px;margin-right:8px;transform:none;background:url(/lobby/icons/mwg-64.png) center/cover no-repeat;border-radius:7px}

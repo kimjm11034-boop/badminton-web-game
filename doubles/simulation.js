@@ -3,7 +3,7 @@ import {tiers} from './ranks.js';
 
 // The first-person court adds lateral playing room while retaining the existing shot depths.
 // Pace scales the match clock; trajectory, drag and contact are integrated in simulation time.
-export const defaults={width:7.60,length:13.40,eye:1.69,pitch:2,fov:78,bird:.75,arc:1,backArc:1,sensitivity:1,swingLook:.30,volume:.8,pace:.75};
+export const defaults={serveWait:3.5,target:21,width:7.60,length:13.40,eye:1.69,pitch:2,fov:78,bird:.75,arc:1,backArc:1,sensitivity:1,swingLook:.30,volume:.8,pace:.75};
 export const shotNames={push:'푸시',drive:'드라이브',clear:'클리어',drop:'드롭',smash:'스매시',lift:'언더 클리어',block:'수비 커트',slice:'공격 커트',net:'헤어핀',crossNet:'크로스 헤어핀',short:'쇼트 서브',long:'롱 서브'};
 const side=id=>id<2?-1:1, team=id=>id>>1;
 export const overheadHeight=1.55;
@@ -48,9 +48,14 @@ export function readSwing(points,seconds,height,front,release=height){
 //   bottom (< 0.8 m):   defence - under lift (up) and defensive cut (anything else)
 // "Sideways or diagonal" is more than ~27 degrees off vertical; small = under 50% power.
 export const LOW_ROW=.8;
+// Stroke families for the sensitivity profile (tutorial drills -> in-game strokes).
+export function strokeFamily(type){return ['smash','clear','drop','slice','push'].includes(type)?'overhead':['net','crossNet'].includes(type)?'net':['lift','block'].includes(type)?'under':type==='drive'?'drive':'all';}
 export function readFlick(points,seconds,height,front,release=height){
  const g=readSwing(points,seconds,height,front,release);
- const lateral=Math.abs(g.dx)>Math.abs(g.dy)*.5,down=!lateral&&g.dy>0,up=!lateral&&g.dy<0,small=g.power<.5,tap=g.distance<9;
+ // 12-01: an upward swing up to ~50 degrees off vertical stays a clear / lift and steers it (straight = straight,
+ // up-left = left, up-right = right); sideways or downward diagonals are drives / cuts.
+ // 12-01 (2nd): a downward diagonal up to ~40 degrees stays a smash / drop (diagonal smash) and steers it.
+ const up=g.dy<0&&Math.abs(g.dx)<=Math.abs(-g.dy)*1.2,lateral=!up&&Math.abs(g.dx)>Math.abs(g.dy)*(g.dy>0?.85:.5),down=!lateral&&!up&&g.dy>0,small=g.power<.5,tap=g.distance<9;
  const row=height>=overheadHeight?0:height>=LOW_ROW?1:2;
  let type;
  if(row===0){
@@ -186,7 +191,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  const shortLine=()=>1.98*deep()/6.7,longLine=()=>(settings.singles?6.7:5.94)*deep()/6.7;
  function signal(msg){s.feedback=msg;s.event++;}
  function setup(){
-  if(practice){s.server=2;s.right=[0,2];}
+  // Tutorial (12-01): a lesson - the player waits mid-court, the coach on the far side feeds the next shuttle.
+  if(settings.tutorial){
+   const me=s.players[0],coach=s.players[2];Object.assign(me,{x:0,y:-deep()*.55,vx:0,vy:0,jump:0,jumpV:0,swing:-10,strikeAt:-10,hit:null});
+   Object.assign(coach,{x:0,y:deep()*.5,vx:0,vy:0});for(const q of [s.players[1],s.players[3]]){q.x=0;q.y=side(q.id)*(deep()+6);}
+   s.phase='feed';s.ball=null;s.plan=null;s.pending=null;s.landing=null;s.serviceFlight=false;signal('다음 공 준비');return;
+  }
   const serving=team(s.server),rightCourt=s.score[serving]%2===0;
   s.receiver=singles()?2-s.server:rightCourt?s.right[1-serving]:(s.right[1-serving]^1);
   for(const p of s.players){
@@ -197,24 +207,26 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    if(!active(p)){p.x=0;p.y=side(p.id)*(deep()+6);}
   }
   s.form=[{mode:'defence',front:null},{mode:'defence',front:null}];s.roleClock=0;s.lanes=[null,null];s.landing=null;
-  s.phase='serve';s.deadline=s.time+(s.server>=2?3.5:1.15);s.rally=0;s.quality=null;s.serviceFlight=false;s.plan=null;s.pending=null;
+  // AI serve wait is a setting (user 2026-12-01: 서브 시간 텀); the partner's serve stays quick.
+  s.phase='serve';s.deadline=s.time+(s.server>=2?(settings.serveWait??3.5):1.15);s.rally=0;s.quality=null;s.serviceFlight=false;s.plan=null;s.pending=null;
   followServer();signal(s.server===0?'내 서브 · 클릭하면 시작':s.receiver===0?'리시브 준비':s.server===1?'파트너 서브':'상대 서브');
  }
  function followServer(){const p=s.players[s.server];s.ball={x:p.x+.14*-side(p.id),y:p.y-side(p.id)*.94,z:1.10,vx:0,vy:0,vz:0};}
- let aiTier=null;
- function start(rank=null){aiTier=tiers[rank]??null;s.rank=aiTier&&!practice?rank:null;s.score=[0,0];s.gauge=0;s.server=0;s.right=[0,2];s.lastShot=null;setup();}
+ // Opponent tier (aiTier) and, separately, the partner's tier (user 2026-12-01; set in AI practice).
+ let aiTier=null,mateTier=null;
+ const tierFor=id=>id===1?mateTier:aiTier;
+ function start(rank=null,mateRank=rank){aiTier=tiers[rank]??null;mateTier=tiers[mateRank]??aiTier;s.rank=aiTier&&!practice?rank:null;s.score=[0,0];s.gauge=0;s.server=0;s.right=[0,2];s.lastShot=null;setup();}
  function point(winner,why){
   s.landing=null;
   if(s.lastShot?.trail)s.lastShot.trail.endedAt??=s.time;
-  if(practice){
-   s.phase='point';s.deadline=s.time+1.25;s.plan=null;s.ball=null;s.pending=null;
-   signal('다음 리시브 준비 · '+why);return;
-  }
+  if(settings.tutorial){s.phase='point';s.deadline=s.time+.9;s.plan=null;s.ball=null;s.pending=null;signal(why);return;}
   s.score[winner]++;const serving=team(s.server);
   if(singles())s.server=winner*2;
   else if(winner===serving)s.right[winner]^=1;
   else s.server=s.score[winner]%2===0?s.right[winner]:(s.right[winner]^1);
-  s.phase=(s.score[winner]>=21&&s.score[winner]-s.score[1-winner]>=2)||s.score[winner]>=30?'over':'point';
+  // Game to the target (AI practice: 11 / 15 / 21; ranked games always 21), two clear, capped.
+  const target=practice?(settings.target??21):21,cap={11:15,15:21,21:30}[target]??30;
+  s.phase=(s.score[winner]>=target&&s.score[winner]-s.score[1-winner]>=2)||s.score[winner]>=cap?'over':'point';
   signal((winner?'상대 득점':'우리 팀 득점')+' · '+why);s.deadline=s.time+1.25;s.plan=null;s.ball=null;s.pending=null;
  }
  function reachable(p,b,assisted=p.id===0){
@@ -255,7 +267,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    for(const b of options){
     const x=clamp(b.x,-half()-.25,half()+.25),y=side(p.id)*clamp(side(p.id)*b.y+.48,.34,deep()+.38);
     const dist=Math.hypot(x-p.x,y-p.y),time=b.at-s.time;
-    const skill=p.id===0?null:aiTier;
+    const skill=p.id===0?null:tierFor(p.id);
     const travel=Math.max(0,time-(skill?.reaction??.10))*(p.id===0?4.65:skill?.speed??4.4);
     const fraction=dist>0?Math.min(1,travel/dist):1;
     const canReach=time>=(skill?.reaction??0)&&reachable({id:p.id,x:p.x+(x-p.x)*fraction,y:p.y+(y-p.y)*fraction,jump:0},b);
@@ -275,9 +287,9 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   if(s.plan&&F.mode==='attack'&&(F.front===null||
    deepLift&&F.front===s.plan.actor&&best[0].priority===1&&Math.abs(s.plan.target.y)>=rotation.rear*scale()))F.front=s.plan.actor^1;
   if(s.plan&&deepLift&&best[0].priority===0)s.plan.rearCover=true;
-  if(s.plan && s.plan.actor!==0 && aiTier){
-   s.plan.moveAt=s.time+aiTier.reaction;
-   s.plan.miss=random()<aiTier.miss;
+  if(s.plan && s.plan.actor!==0 && tierFor(s.plan.actor)){
+   const t=tierFor(s.plan.actor);s.plan.moveAt=s.time+t.reaction;
+   s.plan.miss=random()<t.miss;
   }
   if(lifted && s.plan?.actor>0 && !s.plan.miss){
    const athlete=s.players[s.plan.actor],dir=side(athlete.id);
@@ -289,9 +301,9 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
     const backhand=(b.x-athlete.x)*-dir<-.65;
     const standX=clamp(b.x+dir*(backhand?-.32:.32),-half()-.25,half()+.25);
     const standY=dir*clamp(dir*b.y+.35,.34,deep()+.38);
-    const approach=Math.hypot(standX-athlete.x,standY-athlete.y)/(aiTier?.speed??4.4);
-    if(b.at-s.time-approach-(aiTier?.reaction??.10)<.40)continue;
-    const attack=aiTier?.attack??.26;
+    const tier=tierFor(athlete.id),approach=Math.hypot(standX-athlete.x,standY-athlete.y)/(tier?.speed??4.4);
+    if(b.at-s.time-approach-(tier?.reaction??.10)<.40)continue;
+    const attack=tier?.attack??.26;
     const roll=random();
     const variation=(roll-attack)/(1-attack);
     s.plan.overhead=roll<attack?'smash':variation<.35?'drop':variation<.58?'slice':'clear';
@@ -392,6 +404,32 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   }
   return normal;
  }
+ // Ideal contact time for the human (user 2026-12-01: meet a long drive early, mid-air). Standing near the planned
+ // contact spot keeps the planned time (same cue as before); intercepting somewhere else, the shuttle's path is
+ // scanned for the window it is inside the player's reach and the early-middle of that window is ideal.
+ function idealContact(p){
+  const plan=s.plan?.human;
+  if(plan&&(plan.standX===undefined||Math.hypot(p.x-plan.standX,p.y-plan.standY)<.9))return plan.at;
+  const b={...s.ball};let from=reachable(p,b)?s.reachFrom??s.time:null,to=null;
+  for(let i=1;i<=96&&b.z>.05;i++){integrate(b,1/120);const r=reachable(p,b),t=s.time+i/120;if(r&&from===null)from=t;if(!r&&from!==null){to=t;break;}}
+  if(from===null)return s.plan?.human?.at??s.time+.065;
+  to??=s.time+.8;
+  return from+Math.min(.18,(to-from)*.45);
+ }
+ // Tutorial feed (12-01): the coach (player 2) sends the shuttle for one drill. pace 0..1 makes it faster.
+ const FEEDS={
+  smash:{type:'lift',y:.62,z:1.1,power:.7},clear:{type:'lift',y:.8,z:1.1,power:.8},drop:{type:'lift',y:.7,z:1.1,power:.75},
+  cut:{type:'lift',y:.66,z:1.1,power:.72},push:{type:'block',y:.3,z:1.75,power:.85},
+  drive:{type:'drive',y:.8,z:1.35,power:.35,ramp:.6},hairpin:{type:'net',y:.12,z:.7,power:.6,coachY:.25},
+  under:{type:'drop',y:.25,z:2.3,power:.3,ramp:.6}};
+ function feed(drill,pace=0){
+  const f=FEEDS[drill]??FEEDS.clear,coach=s.players[2],me=s.players[0];
+  coach.x=clamp(me.x*.4,-half()*.4,half()*.4);coach.y=f.coachY!==undefined?deep()*f.coachY+.6:deep()*.5;
+  s.ball={x:coach.x+.2,y:coach.y-.4,z:f.z,vx:0,vy:0,vz:0};s.phase='rally';s.serviceFlight=false;s.pending=null;
+  const tx=clamp(me.x+(random()-.5)*1.2,-half()+.4,half()-.4);
+  launch(2,f.type,{x:tx,y:-deep()*f.y},'fore',0,false,clamp(f.power+(f.ramp??.15)*pace,0,1));
+  signal('코치 · '+shotNames[f.type]);
+ }
  function preview(points,seconds,projected){
   const b=s.ball,p=s.players[0];
   if(!b)return null;
@@ -409,7 +447,10 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   p.swing=s.time;p.strikeAt=s.time+.065;p.hand=hand;p.shot=g.type;p.hit=null;s.swings++;
   if(team(s.last)===0||s.serviceFlight&&s.receiver!==0||!reachable(p,projected)&&!reachable(p,b)){signal(team(s.last)===0?'상대 코트로 넘어가는 중':s.serviceFlight&&s.receiver!==0?'파트너 리시브':'헛스윙 · 콕 가까이 이동');return;}
   p.hit={x:projected.x,y:projected.y,z:projected.z};
-  const error=p.strikeAt-(s.plan?.human?.at??p.strikeAt);
+  // Sensitivity profile from the tutorial (12-01): the player's own average timing for this kind of stroke is
+  // taken as their "on time", so a player who always swings a little late is not graded late every time.
+  const learned=settings.calib?.timing?.[strokeFamily(g.type)]??settings.calib?.timing?.all??0;
+  const error=p.strikeAt-idealContact(p)-clamp(learned,-.12,.12)*.8;
   p.strikeAt=s.time+sample.delay;
   s.pending={hand,g,at:p.strikeAt,error,centre:view.distance};
   if(sample.delay===0)strike();
@@ -448,10 +489,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  function tick(dt,input={}){
   if(s.phase==='ready'||s.phase==='over')return;s.time+=dt;
   if(s.phase==='point'){if(s.time>=s.deadline)setup();return;}
-  const p=s.players[0],dx=input.x||0,dy=input.y||0,n=Math.max(1,Math.hypot(dx,dy));
-  let x=clamp(p.x+dx/n*4.65*dt,-half()-.36,half()+.36),y=clamp(p.y+dy/n*4.65*dt,-deep()-.43,-.35);
+  // input.boost: dash (user 2026-12-01, double-tap a direction) - a short burst of extra speed.
+  const p=s.players[0],dx=input.x||0,dy=input.y||0,n=Math.max(1,Math.hypot(dx,dy)),boost=input.boost||1;
+  let x=clamp(p.x+dx/n*4.65*boost*dt,-half()-.36,half()+.36),y=clamp(p.y+dy/n*4.65*boost*dt,-deep()-.43,-.35);
   if(s.phase==='serve'&&s.server===0){const sign=s.right[0]===0?1:-1;x=sign*clamp(sign*x,.15,half()-.05);y=clamp(y,-longLine(),-shortLine()-.35);}
-  move(p,x,y,5,dt);p.jumpV-=9.81*dt;p.jump=Math.max(0,p.jump+p.jumpV*dt);if(!p.jump)p.jumpV=0;
+  move(p,x,y,5*boost,dt);p.dash=boost>1;p.jumpV-=9.81*dt;p.jump=Math.max(0,p.jump+p.jumpV*dt);if(!p.jump)p.jumpV=0;
+  if(s.phase==='feed')return;
   if(s.phase==='serve'){followServer();if(s.server!==0&&s.time>s.deadline)serve(s.server,'back',random()<.28);return;}
   const b=s.ball,old={...b};integrate(b,dt);
   const trail=s.lastShot?.trail;
@@ -463,6 +506,8 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    point(legal?team(s.last):1-team(s.last),legal?'코트 안 착지':'아웃');return;
   }
   recordImpactTrail(trail,old,b,s.time);
+  // When the shuttle entered the human's reach (for idealContact).
+  {const inReach=s.last>=2&&reachable(p,b);if(inReach&&!s.wasInReach)s.reachFrom=s.time;s.wasInReach=inReach;}
   if(s.pending&&s.time+1e-9>=s.pending.at){strike();if(s.last===0)return;}
   // The human moves freely; the partner reads where the human actually is. Stepping in to the
   // net makes the human the front player (partner drops back); retreating deep hands the net back.
@@ -478,14 +523,14 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   // Use the opponent's projected contact on our outgoing flight, then their actual contact on the return.
   const attackX=s.last>=2?s.players[s.last].hit?.x:s.plan?.target?.x;
   for(const a of s.players.slice(1)){
-   if(!active(a))continue;
+   if(!active(a)||settings.tutorial)continue;   // the tutorial coach only feeds
    const same=team(a.id)===0,dir=side(a.id),other=s.players[a.id^1],respond=s.plan?.actor===a.id;
    // Singles: the lone player recovers to the middle of its half, leaning toward the shuttle.
    const home=singles()?{x:clamp((attackX??b.x)*.22,-half()*.4,half()*.4),y:dir*deep()*.5}:homeSpot(s.form[team(a.id)],a,other,b,half(),scale(),a.id===1,attackX??b.x,input.viewX??0,s.lanes[team(a.id)]);
    const late=respond&&s.time>s.plan.target.at+.045&&dir*b.y>.2;
    const tx=late?clamp(b.x,-half()-.25,half()+.25):respond?s.plan.target.standX:home.x;
    const ty=late?dir*clamp(dir*b.y+.48,.34,deep()+.38):respond?s.plan.target.standY:home.y;
-   const skill=aiTier;
+   const skill=tierFor(a.id);
    const moving=!(respond&&s.time<s.plan.moveAt);
    move(a,tx,ty,moving?(respond?(skill?.speed??4.4):(skill?.speed??4.4)*.60):0,dt);
    if(!respond||!moving||s.time<s.plan.target.at-(s.plan.overhead?0:.045)||!reachable(a,b)||same&&s.pending)continue;
@@ -519,5 +564,5 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const lane of s.lanes)if(lane)lane.x*=rx;
   if(s.phase==='rally')forecast();
  }
- return {s,start,tick,jump,swing,preview,resize,reachable,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
+ return {s,start,tick,jump,swing,preview,resize,reachable,feed,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
 }

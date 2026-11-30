@@ -36,6 +36,10 @@ motion-lab/review/
 !/lobby/photos/
 !/lobby/photos/*.webp
 !/lobby/photos/credits.json
+!/lobby/icons/
+!/lobby/icons/*.png
+!/manifest.webmanifest
+!/third/crowd.js
 !/tests/ranks.test.mjs
 !/tests/rotation.test.mjs
 # Third-person view and the mobile page (2026-11-30).

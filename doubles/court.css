@@ -223,3 +223,27 @@ body.mobile #power-gauge .pg-bar i{height:13px}
 #arena:not(.lobby) #beta-note{display:none}
 body.mobile #beta-note{position:absolute;left:auto;top:50%;transform:translateY(-50%);width:auto;max-width:none;margin:0;grid-column:auto;grid-row:auto;right:max(12px,env(safe-area-inset-right));padding:6px 10px;font-size:11px}
 @media(orientation:portrait){body.mobile #beta-note{top:auto;bottom:16px;transform:none}}
+/* 12-01: the swing-power panel is replaced by the shot label at the racket. */
+body.third #power-hud{display:none!important}
+#shot-tag{position:absolute;z-index:3;pointer-events:none;font:900 italic 13px/1 Arial,sans-serif;letter-spacing:.06em;white-space:nowrap;color:#fff;
+ text-shadow:0 0 2px #000,0 1px 3px #000c,0 0 10px currentColor}
+#shot-tag[data-quality="PERFECT"]{color:#ffc94d}#shot-tag[data-quality="GOOD"]{color:#d7f65a}
+#shot-tag[data-quality="EARLY"]{color:#8fd3ff}#shot-tag[data-quality="LATE"]{color:#ff9a7a}#shot-tag[data-quality="SERVE"]{color:#f2f6f4}
+body.mobile #shot-tag{font-size:12px}
+
+/* App icon as the brand mark (user 2026-12-01). */
+.brand i{width:26px;height:26px;margin-right:8px;transform:none;background:url(/lobby/icons/mwg-64.png) center/cover no-repeat;border-radius:7px}
+/* 12-01: plain rectangle tier number (the slanted one crowded the left edge on phones). */
+.tier-index{clip-path:none;border-radius:3px}
+/* Tutorial / sensitivity setup (12-01). */
+#tutorial{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 90px);overflow:auto;padding:20px 22px;background:#0f1d26f0;border:1px solid #2c3b44;border-top:3px solid var(--lime);border-radius:3px;pointer-events:auto;box-shadow:0 18px 60px #0009}
+#tutorial .tut-k{font:800 11px/1 Arial,sans-serif;letter-spacing:.14em;color:var(--lime)}
+#tutorial h2{margin:8px 0 10px;font-size:26px;letter-spacing:-.05em}
+#tutorial p{margin:0 0 10px;color:#c6d0d1;line-height:1.6;font-size:14px}#tutorial .tut-sub{font-size:12.5px;color:var(--muted)}
+#tutorial .tut-art{display:flex;justify-content:center;margin:4px 0 12px}#tutorial .tut-art .move-art{width:168px;height:118px}
+#tutorial .tut-stats{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:6px}
+#tutorial .tut-stats li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;background:#13253199;border:1px solid #2c3b44;border-radius:2px;font-size:14px}
+#tutorial .tut-stats b{color:var(--muted);font-weight:600}
+#tutorial .tut-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#tutorial .tut-actions .primary{display:inline-flex;justify-content:center;text-decoration:none;min-width:140px}
+#tutorial .tut-actions button:not(.primary),#tutorial .tut-link{padding:12px 14px;background:none;border:1px solid #9fc0c840;color:#c6d0d1;border-radius:2px;font:inherit;cursor:pointer;text-decoration:none}

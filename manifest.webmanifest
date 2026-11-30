@@ -1,0 +1,12 @@
+{
+  "name": "Minton Web Game",
+  "short_name": "MWG",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#10171d",
+  "theme_color": "#10171d",
+  "icons": [
+    {"src": "/lobby/icons/mwg-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/lobby/icons/mwg-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

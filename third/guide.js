@@ -44,13 +44,21 @@ ${rk(132, 62, 112, 38)}${rk(188, 62, 208, 38)}${rk(140, 102, 108, 102)}${rk(180,
 <text class="g3-zrow" x="300" y="44" text-anchor="end">위</text><text class="g3-zrow" x="300" y="104" text-anchor="end">중간</text><text class="g3-zrow" x="300" y="164" text-anchor="end">아래</text></svg>`;
 };
 
+// One stroke's animated gesture card for the tutorial (same art as the stroke table).
+export function strokeArt(name, {mobile = false} = {}) {
+  const s = STROKES.find(x => x.name.startsWith(name));
+  return s ? art(s.path, {...s, press: mobile}) : '';
+}
+
 export function thirdGuide({mobile = false} = {}) {
   const move = mobile
     ? `<div class="keyset g3-pad"><span class="g3-stick"><i></i></span><em>왼쪽 아래 조이스틱 · 이동</em></div>
        <div class="keyset g3-pad"><span class="g3-drag"><i></i></span><em>오른쪽 화면 드래그 · 스윙</em></div>
+       <div class="keyset"><kbd class="cap wide">↗ ↗</kbd><em>조이스틱 같은 방향 두 번 · 대시</em></div>
        <div class="keyset"><kbd class="cap">Ⅱ</kbd><em>일시정지</em></div>`
     : `<div class="keyset"><span class="cap blank"></span><kbd class="cap">W</kbd><span class="cap blank"></span><kbd class="cap">A</kbd><kbd class="cap">S</kbd><kbd class="cap">D</kbd><em>이동</em></div>
        <div class="keyset"><kbd class="cap wide">SPACE</kbd><em>점프</em></div>
+       <div class="keyset"><kbd class="cap">W</kbd><kbd class="cap">W</kbd><em>같은 방향 두 번 · 대시</em></div>
        <div class="keyset"><kbd class="cap">ESC</kbd><em>메뉴</em></div>
        <div class="keyset mouse-key"><svg class="mouse-art g3-mouse" viewBox="0 0 64 84" aria-hidden="true"><rect class="body" x="8" y="6" width="48" height="72" rx="24"/><path class="seam" d="M32 6v30M8 36h48"/></svg><em>클릭 없이 <b class="r">흔들기</b>만</em></div>`;
   const act = mobile ? '드래그하고 손을 떼면' : '빠르게 흔들면';

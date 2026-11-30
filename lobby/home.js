@@ -62,7 +62,7 @@ function showAccount() {
 }
 const ready = accountRequest('me').catch(() => { authAvailable = false; });
 const names = { login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
-  multi:'멀티 플레이', view:'시점 선택', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
+  multi:'멀티 플레이', view:'게임 시작', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = {
   friends:'친구 추가와 초대 기능은 추후에 업데이트할 예정입니다.',
   alerts:'새 알림이 없습니다. 친구 초대 알림은 멀티 플레이 업데이트 후 제공됩니다.',
@@ -198,27 +198,28 @@ function show(name, mode = 'reset') {
   render(name);
 }
 // Viewpoint choice before a game (user 2026-11-30): third person (new, playable) or first person (in development).
+// Phones and tablets play the mobile page.
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
 let viewTarget = '/play/';
 function showView() {
   // Third person is the same game page seen from behind (?view=third), keeping the mode (e.g. practice).
-  const url = new URL(viewTarget, location.origin); url.searchParams.set('view', 'third');
-  const third = url.pathname + url.search, list = element('div', undefined, 'modes view-modes');
+  const list = element('div', undefined, 'modes view-modes');
   const option = (href, label, sub, iconName, chip) => {
     const a = element('a', undefined, 'mode'); a.href = href;
     const i = element('i'); i.append(icon(iconName)); const span = element('span'); span.append(element('strong', label), element('small', sub));
     a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
   };
-  body.append(element('p', '플레이할 시점을 고르세요.'));
-  // User 2026-11-30: short descriptions, small status chips (they put players off when large), racket / person icons.
-  list.append(option(third, '3인칭', '선수 뒤에서 보는 시점 · 단식·복식', 'racket', updateChip()),
-    option(viewTarget, '1인칭', '선수 눈높이 시점 · 미리 보기', 'person-standing', lockChip('개발 중')));
+  body.append(element('p', '바로 경기하거나, 먼저 내 감도를 맞춰 보세요.'));
+  // 12-01: first person is set aside (code and data kept); the second slot is the sensitivity setup - a tutorial that
+  // learns the player's timing and swing size. Phones use the mobile page.
+  const page = touchOnly ? '/m/' : '/play/', game = new URL(viewTarget.replace('/play/', page), location.origin);
+  const tutorial = new URL(page, location.origin); tutorial.searchParams.set('mode', 'tutorial');
+  list.append(option(game.pathname + game.search, '3인칭 경기', '선수 뒤에서 보는 시점 · 단식·복식', 'racket'),
+    option(tutorial.pathname + tutorial.search, '감도 설정', '튜토리얼로 내 타이밍·스윙 크기를 맞춤 설정', 'settings-2'));
   body.append(list);
 }
-// Phones and tablets go straight to the mobile third-person page (no first person there).
-const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
 document.querySelectorAll('a.mode[href^="/play/"]').forEach(a => a.addEventListener('click', event => {
   event.preventDefault();
-  if (touchOnly) { location.href = a.getAttribute('href').replace('/play/', '/m/'); return; }
   viewTarget = a.getAttribute('href'); show('view');
 }));
 function render(name) {

@@ -8,17 +8,21 @@ import { DatabaseSync } from 'node:sqlite';
 import { createAccounts } from '../lobby/accounts.mjs';
 import { createMatch, defaults } from '../doubles/simulation.js';
 
-test('AI practice repeats opponent feeds to the human without changing the score', () => {
-  const game = createMatch({...defaults}, () => .1, true);
-  game.start();
-  for (let feed = 0; feed < 3; feed++) {
-    assert.equal(game.s.server,2);
-    assert.equal(game.s.receiver,0);
-    for(let i=0;i<430 && game.s.phase==='serve';i++) game.tick(1/120);
-    assert.equal(game.s.lastShot.id,2);
-    for(let i=0;i<1500 && game.s.phase!=='serve';i++) game.tick(1/120);
-    assert.equal(game.s.phase,'serve');
-    assert.deepEqual(game.s.score,[0,0]);
+// 2026-12-01: AI practice keeps real scoring (service courts, consecutive serves) to a chosen 11 / 15 / 21.
+test('AI practice keeps real scoring and ends at the chosen target', () => {
+  for (const target of [11, 15]) {
+    const game = createMatch({...defaults, target, singles: true}, () => .1, true), s = game.s;
+    game.start();
+    let guard = 0;
+    while (s.phase !== 'over' && guard++ < 200) {
+      if (s.phase === 'serve' && s.server === 0) game.swing('fore', [{x:0,y:0,t:0},{x:0,y:-60,t:80}], .08);
+      for (let i = 0; i < 2400 && s.phase !== 'point' && s.phase !== 'over'; i++) game.tick(1/120);
+      for (let i = 0; i < 400 && s.phase === 'point'; i++) game.tick(1/120);
+    }
+    assert.equal(s.phase, 'over');
+    assert.equal(Math.max(...s.score), target);
+    // The human never returns, so after losing the serve the opponents keep serving, alternating service courts.
+    assert.equal(s.server >> 1, 1);
   }
 });
 

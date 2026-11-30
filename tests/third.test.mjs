@@ -41,7 +41,7 @@ test('third person: smash / drive timing fills the power gauge; full gauge makes
   const g=createMatch(settings,()=>.5,false),s=g.s;
   const strike=(gauge,z,pts)=>{
     g.start(0);s.phase='rally';s.last=2;s.serviceFlight=false;Object.assign(s.players[0],{x:0,y:-3});
-    Object.assign(s.ball,{x:.3,y:-2.6,z,vx:0,vy:-1,vz:0});s.gauge=gauge;s.plan=null;
+    Object.assign(s.ball,{x:.3,y:-2.6,z,vx:0,vy:-1,vz:0});s.gauge=gauge;s.plan={actor:0,human:{at:s.time+.065}};
     g.swing('fore',pts,.12,{distance:0});
     let call=null,after=null;for(let i=0;i<900&&!call;i++){g.tick(1/120,{});if(after===null&&s.lastShot)after=s.gauge;if(s.phase!=='rally')call=s.feedback;}
     return {shot:s.lastShot,after,call};
@@ -55,4 +55,24 @@ test('third person: smash / drive timing fills the power gauge; full gauge makes
   const drive=strike(0,1.3,side),powerDrive=strike(100,1.3,side);
   assert.equal(drive.shot.type,'drive');assert.ok(powerDrive.shot.boost&&powerDrive.shot.speed>drive.shot.speed*1.15);
   assert.match(powerDrive.call,/코트 안/);
+});
+
+test('12-01: an upward diagonal is still a clear and steers it; dash and serve wait work', () => {
+  const straight=readFlick(path(0,-100),.15,2.4,false),left=readFlick(path(-70,-95),.15,2.4,false),right=readFlick(path(70,-95),.15,2.4,false);
+  assert.equal(straight.type,'clear');assert.equal(left.type,'clear');assert.equal(right.type,'clear');
+  assert.ok(left.aim< -.3&&right.aim>.3&&Math.abs(straight.aim)<.05,`aims ${left.aim} ${straight.aim} ${right.aim}`);
+  assert.equal(readFlick(path(-70,-95),.15,.9,false).type,'lift');
+  // Diagonal smash / drop: downward up to ~40 degrees, steered to that side.
+  const dsm=readFlick(path(60,110),.15,2.4,false),ddr=readFlick(path(-28,45),.15,2.2,false);
+  assert.equal(dsm.type,'smash');assert.ok(dsm.aim>.25);assert.equal(ddr.type,'drop');assert.ok(ddr.aim<-.2);
+  // Dash: the same input moves twice as far with boost 2.
+  const run=boost=>{const g=createMatch({...defaults,singles:true},()=>.5,false);g.start(0);const p=g.s.players[0],x0=p.x;
+    for(let i=0;i<12;i++)g.tick(1/120,{x:-1,y:0,boost});return Math.abs(p.x-x0);};
+  assert.ok(run(2)>run(1)*1.6);
+  // Serve wait: the opponent serves after the set wait.
+  const h=createMatch({...defaults,singles:true,serveWait:1.5},()=>.5,true);h.start(0);
+  h.swing('fore',[{x:0,y:0,t:0},{x:0,y:-60,t:80}],.08);
+  for(let i=0;i<2400&&h.s.phase!=='point';i++)h.tick(1/120);
+  for(let i=0;i<400&&h.s.phase==='point';i++)h.tick(1/120);
+  assert.equal(h.s.server,2);assert.ok(Math.abs(h.s.deadline-h.s.time-1.5)<.02);
 });

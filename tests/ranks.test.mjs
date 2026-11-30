@@ -62,14 +62,11 @@ test('ranked play allows own tier and below; AI practice allows every tier', () 
   assert.ok(tiers.every((_, i) => selectable(i, { rank: 0, wins: 0 }, true)));
 });
 
-test('AI practice at a chosen tier keeps feeding without score or rank', () => {
-  const game = createMatch({ ...defaults }, () => .1, true);
-  game.start(7);
+test('AI practice at chosen partner / opponent tiers keeps score but never a rank', () => {
+  const game = createMatch({ ...defaults, target: 11 }, () => .1, true);
+  game.start(7, 2);
   assert.equal(game.s.rank, null);
-  for (let feed = 0; feed < 2; feed++) {
-    for (let i = 0; i < 430 && game.s.phase === 'serve'; i++) game.tick(1 / 120);
-    assert.equal(game.s.lastShot.id, 2);
-    for (let i = 0; i < 1500 && game.s.phase !== 'serve'; i++) game.tick(1 / 120);
-    assert.deepEqual(game.s.score, [0, 0]);
-  }
+  game.swing('fore', [{x:0,y:0,t:0},{x:0,y:-60,t:80}], .08);
+  for (let i = 0; i < 2400 && game.s.phase !== 'point'; i++) game.tick(1 / 120);
+  assert.equal(game.s.score[0] + game.s.score[1], 1);
 });

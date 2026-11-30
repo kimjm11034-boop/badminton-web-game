@@ -9,8 +9,8 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const clients = new Set();
 const review=createReviewService();
 const accounts=createAccounts(process.env.ASTRA_ACCOUNT_DB || path.join(root,'.local','accounts.sqlite'));
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
-const doublesFiles=new Set(['vendor/lucide/court.svg','third/figure.js','third/swing.js','third/config.js','third/guide.js','play3/index.html','m/index.html','doubles/arena.js','doubles/impact-audio.js', ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'),'doubles/match.js','doubles/simulation.js','doubles/court.js','doubles/player-motion.js','doubles/motion-rules.js','doubles/assets/clip-contacts.json','doubles/court.css','doubles/assets/racket.glb','doubles/assets/shuttle.glb','doubles/assets/player.glb','court-studio/athlete.glb',
+const mime = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
+const doublesFiles=new Set(['vendor/lucide/court.svg','third/figure.js','third/swing.js','third/config.js','third/guide.js','third/crowd.js','play3/index.html','m/index.html','doubles/arena.js','doubles/impact-audio.js', ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'),'doubles/match.js','doubles/simulation.js','doubles/court.js','doubles/player-motion.js','doubles/motion-rules.js','doubles/assets/clip-contacts.json','doubles/court.css','doubles/assets/racket.glb','doubles/assets/shuttle.glb','doubles/assets/player.glb','court-studio/athlete.glb',
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'vendor/jsm/'+s+'.js'),
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'node_modules/three/examples/jsm/'+s+'.js')]);
 const server = http.createServer(async (req, res) => {
@@ -36,7 +36,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, name);
     // 개발 서버에서는 게임에 필요한 정적 파일만 제공합니다.
     const catalogFile = /^motion-lab\/catalog\/(?:manifest|patterns|(?:pose|motion)-\d+-index|[A-Z]{3}-[A-Z]{3}-R[1-8]-(?:index|patterns|similar|\d+))\.json$/.test(name)
-      || doublesFiles.has(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || ['doubles/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
+      || doublesFiles.has(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['doubles/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
     if (name === 'motion-lab/catalog/motion-library.jsonl.gz') {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="motion-library.jsonl.gz"', 'Content-Length': data.length }); res.end(data); return;
