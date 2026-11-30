@@ -180,10 +180,10 @@ if(third){
  $('arena').append(pg);
  // Third-person guide: its own animated stroke table (third/guide.js), desktop or touch version.
  $('guides').innerHTML=thirdGuide({mobile});
- // Before play: third person is open for play while it is still being updated (user 2026-11-30).
+ // Before play (user 2026-11-30, 2nd pass): a short one-line note at the right edge, not a big panel.
  const feedback=document.querySelector('.feedback-link')?.href??'#',aside=document.createElement('aside');aside.id='beta-note';
- aside.innerHTML='<span class="beta-tag">업데이트 중</span><b>3인칭은 아직 미완성입니다</b><p>지금까지 만든 3인칭을 먼저 플레이할 수 있게 열어 두었습니다. 카메라, 흔들기 조작, 타법 판정, 캐릭터는 계속 다듬는 중이라 어색한 부분이 있을 수 있습니다.</p><p>플레이해 보고 불편했던 점을 남겨 주시면 다음 업데이트에 반영합니다.</p>';
- const link=document.createElement('a');link.href=feedback;link.target='_blank';link.rel='noopener noreferrer';link.textContent='플레이 피드백 남기기 →';aside.append(link);$('intro').append(aside);
+ aside.innerHTML='<span class="beta-tag">BETA</span><span>3인칭은 계속 다듬는 중이에요</span>';
+ const link=document.createElement('a');link.href=feedback;link.target='_blank';link.rel='noopener noreferrer';link.textContent='의견 보내기';aside.append(link);$('arena').append(aside);
 }
 function recentSpeed(t,window){let x=0,y=0;for(const h of flickHistory)if(t-h.t<=window){x+=h.dx;y+=h.dy;}return Math.hypot(x,y)/(window/1000);}
 function flickMove(dx,dy,t){
