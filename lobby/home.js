@@ -209,8 +209,9 @@ function showView() {
     a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
   };
   body.append(element('p', '플레이할 시점을 고르세요.'));
-  list.append(option(third, '3인칭', '플레이 가능 · 업데이트 중 (미완성) · 피드백 환영', 'play', updateChip()),
-    option(viewTarget, '1인칭', '선수 눈높이 · 개발 중 (미리 보기)', 'crosshair', lockChip('개발 중')));
+  // User 2026-11-30: short descriptions, small status chips (they put players off when large), racket / person icons.
+  list.append(option(third, '3인칭', '선수 뒤에서 보는 시점 · 단식·복식', 'racket', updateChip()),
+    option(viewTarget, '1인칭', '선수 눈높이 시점 · 미리 보기', 'person-standing', lockChip('개발 중')));
   body.append(list);
 }
 // Phones and tablets go straight to the mobile third-person page (no first person there).
