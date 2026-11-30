@@ -1377,3 +1377,13 @@
 - 배포(사용자 지시): 작업 트리 전체를 main에 커밋하고 푸시(Vercel이 vercel.json의 buildCommand로 빌드)
   - 포함: 다른 writer(GPT/Codex)가 커밋하지 않은 작업. 1인칭 라켓 준비 자세, player-motion.js, motion-rules.js, clip-contacts.json, 에셋 glb, 테스트, 문서·증거 이미지이며 모두 .gitignore 화이트리스트에 들어 있었음
   - court.js가 player-motion.js를 불러오기 때문에 이 파일들이 없으면 게임이 동작하지 않음
+- 배포 결과:
+  - 커밋 3f22311을 main에 푸시
+  - 커밋 직전 .gitignore 화이트리스트에 m/, third/, play3/, tests/third.test.mjs가 빠져 있어 추가함(없으면 Vercel 빌드가 실패했을 것)
+  - 스테이징된 파일만 내보내 빌드를 다시 해 보고 성공 확인
+  - Vercel 3개 프로젝트(badminton-web-game, -cica, -blt6) 모두 success
+  - 공개 주소 https://badminton-web-game.vercel.app 확인:
+    - /play/?view=third&play=singles: 3인칭 단식, 게이지 10칸, 업데이트 중 안내
+    - /play/: 1인칭 복식
+    - 휴대폰 에뮬레이션에서 /play/ → /m/ 리다이렉트, 모바일 경기 시작
+    - 로비 시점 선택(3인칭 /play/?view=third, 1인칭 /play/)
