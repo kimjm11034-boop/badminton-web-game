@@ -10,7 +10,7 @@ const clients = new Set();
 const review=createReviewService();
 const accounts=createAccounts(process.env.ASTRA_ACCOUNT_DB || path.join(root,'.local','accounts.sqlite'));
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
-const doublesFiles=new Set(['vendor/lucide/court.svg','doubles/arena.js','doubles/impact-audio.js', ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'),'doubles/match.js','doubles/simulation.js','doubles/court.js','doubles/court.css','doubles/assets/racket.glb','doubles/assets/shuttle.glb','doubles/assets/player.glb','court-studio/athlete.glb',
+const doublesFiles=new Set(['vendor/lucide/court.svg','third/figure.js','third/swing.js','third/config.js','third/guide.js','play3/index.html','m/index.html','doubles/arena.js','doubles/impact-audio.js', ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'),'doubles/match.js','doubles/simulation.js','doubles/court.js','doubles/player-motion.js','doubles/motion-rules.js','doubles/assets/clip-contacts.json','doubles/court.css','doubles/assets/racket.glb','doubles/assets/shuttle.glb','doubles/assets/player.glb','court-studio/athlete.glb',
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'vendor/jsm/'+s+'.js'),
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'node_modules/three/examples/jsm/'+s+'.js')]);
 const server = http.createServer(async (req, res) => {
@@ -18,6 +18,10 @@ const server = http.createServer(async (req, res) => {
   if(url.pathname.startsWith('/api/account/'))return accounts.handle(req,res,url);
   if(url.pathname==='/play'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
   if(url.pathname==='/play/')url.pathname+='index.html';
+  if(url.pathname==='/m'){res.writeHead(308,{Location:'/m/'+url.search});res.end();return;}
+  if(url.pathname==='/m/')url.pathname+='index.html';
+  if(url.pathname==='/play3'){res.writeHead(308,{Location:'/play3/'+url.search});res.end();return;}
+  if(url.pathname==='/play3/')url.pathname+='index.html';
   if(url.pathname.startsWith('/motion-lab/review/api/'))return review(req,res,url);
   if(url.pathname==='/motion-lab/review'){res.writeHead(308,{Location:'/motion-lab/review/'});res.end();return;}
   if(url.pathname==='/motion-lab/review/')url.pathname+='index.html';

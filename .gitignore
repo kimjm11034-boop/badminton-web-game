@@ -37,10 +37,35 @@ motion-lab/review/
 !/lobby/photos/*.webp
 !/lobby/photos/credits.json
 !/tests/ranks.test.mjs
+!/tests/rotation.test.mjs
+# Third-person view and the mobile page (2026-11-30).
+!/m/
+!/m/index.html
+!/third/
+!/third/*.js
+!/third/third.css
+!/play3/
+!/play3/index.html
+!/tests/third.test.mjs
+!/tests/focus.test.mjs
+!/doubles/player-motion.js
+!/doubles/motion-rules.js
+!/doubles/assets/clip-contacts.json
+!/doubles/evidence/
+!/doubles/evidence/sportarc-game.png
+!/doubles/evidence/sportarc-motion.png
+!/doubles/evidence/impact-trail.png
+!/tests/player-motion.test.mjs
+!/tools/
+!/tools/glb-node.mjs
+!/tools/build-guide.py
 
 # README and its screenshots
 !/README.md
 !/docs/
+!/docs/sportarc-motion-review.md
+!/docs/racket-head/
+!/docs/racket-head/*
 !/docs/images/
 !/docs/images/*.jpg
 __pycache__/

@@ -21,13 +21,14 @@ export function integrate(b, dt = DT) {
 export function trace(initial, dt = DT, maxTime = 7) {
   const b = { ...initial }; let netHeight = null, apex = b.z, t = 0, intercept = null;
   for (; t < maxTime && b.z > 0; t += dt) {
-    const prev = { ...b }; integrate(b, dt); apex = Math.max(apex, b.z);
-    if (prev.y * b.y <= 0 && prev.y !== b.y) {
-      const f = -prev.y / (b.y - prev.y); netHeight = prev.z + (b.z - prev.z) * f;
+    const x=b.x,y=b.y,z=b.z;
+    integrate(b, dt); apex = Math.max(apex, b.z);
+    if (y * b.y <= 0 && y !== b.y) {
+      const f = -y / (b.y - y); netHeight = z + (b.z - z) * f;
     }
     if (!intercept && b.vz < 0 && b.z <= 2.65) intercept = { x:b.x, y:b.y, z:b.z, time:t };
     if (b.z <= 0) {
-      const f = prev.z / (prev.z - b.z); b.x = prev.x + (b.x-prev.x)*f; b.y = prev.y + (b.y-prev.y)*f; b.z = 0;
+      const f = z / (z - b.z); b.x = x + (b.x-x)*f; b.y = y + (b.y-y)*f; b.z = 0;
     }
   }
   return { ...b, time:t, netHeight, apex, intercept };

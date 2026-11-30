@@ -16,6 +16,35 @@ function strikeAt(type,power,error,y=-3,z=2.4){
  assert.ok(s.lastShot);
  return {game,shot:s.lastShot,landing:trace(s.ball)};
 }
+test('player impact feedback grades contact and records just the first two metres of real flight',()=>{
+ for(const [error,grade] of [[0,'PERFECT'],[.12,'PERFECT'],[.14,'GOOD'],[.31,'GOOD'],[.43,'BAD']]){
+  const {game,shot}=strikeAt('smash',.8,error,-4,2.3);
+  const trail=shot.trail;
+  assert.equal(trail.grade,grade);
+  assert.deepEqual(trail.points[0],game.s.players[0].hit);
+  for(let i=0;i<120&&trail.endedAt==null;i++)game.tick(1/120);
+  assert.equal(trail.distance,2);
+  const arc=trail.points.slice(1).reduce((sum,p,i)=>{
+   const a=trail.points[i];return sum+Math.hypot(p.x-a.x,p.y-a.y,p.z-a.z);
+  },0);
+  assert.ok(arc>1.99&&arc<=2+1e-7);
+  const end={...trail.points.at(-1)};
+  for(let i=0;i<30;i++)game.tick(1/120);
+  assert.deepEqual(trail.points.at(-1),end);
+ }
+ const g=createMatch({...defaults});g.start();g.swing('fore',[{x:0,y:0,t:0}],.1);
+ assert.equal(g.s.lastShot.trail,undefined);
+});
+
+test('a net fault stops the impact trail at the net before the distance limit',()=>{
+ const {game,shot}=strikeAt('drive',.5,.32,-.4,1.1);
+ const ball=game.s.ball;
+ Object.assign(ball,{vx:0,vy:5,vz:0});
+ for(let i=0;i<120&&game.s.phase==='rally';i++)game.tick(1/120);
+ assert.ok(shot.trail.distance<2&&shot.trail.endedAt!=null);
+ assert.ok(Math.abs(shot.trail.points.at(-1).y)<1e-7);
+});
+
 test('one smash from the rear court: power scales pace, clean contact beats the same mistimed swing',()=>{
  for(const y of [-6,-5,-4]){
   const light=strikeAt('smash',.65,0,y,2.3),hard=strikeAt('smash',1,0,y,2.3),late=strikeAt('smash',1,.28,y,2.3);
@@ -91,7 +120,7 @@ test('drives from 2-5 m land 3-6 m past the net at any power or timing',()=>{
 });
 test('drive trajectory responds to impact timing, racket power and a low defensive contact',()=>{
  // Drive band 1.25-2.0 m: above the tape a clean drive leaves flat or downward.
- const clean=strikeAt('drive',.85,0,-3,1.9),mistimed=strikeAt('drive',.85,.28,-3,1.9),soft=strikeAt('drive',.3,0,-3,1.9);
+ const clean=strikeAt('drive',.85,0,-3,1.9),mistimed=strikeAt('drive',.85,.45,-3,1.9),soft=strikeAt('drive',.3,0,-3,1.9);
  assert.ok(clean.shot.angle<=0&&mistimed.shot.angle>0);
  assert.ok(clean.shot.speed>mistimed.shot.speed&&clean.shot.speed>soft.shot.speed);
  const defensive=strikeAt('drive',.85,0,-3,1.1);assert.ok(defensive.shot.angle>0&&defensive.landing.netHeight>1.524);
@@ -104,10 +133,10 @@ test('cuts from three to five metres land 1-3.5 m (attacking) or 1-3 m (defensiv
   assert.ok(short.landing.netHeight>1.524&&deep.landing.netHeight>1.524);
   // Defensive cut climbs over the tape; the attacking cut (1.25-2.0 m) leaves nearly straight.
   assert.ok(z<1.25?deep.shot.angle>10:Math.abs(deep.shot.angle)<6);
-  const early=strikeAt('cut',.85,-.28,y,z),late=strikeAt('cut',.85,.28,y,z);
+  const early=strikeAt('cut',.85,-.45,y,z),late=strikeAt('cut',.85,.45,y,z);
   assert.ok(early.landing.netHeight>deep.landing.netHeight+.25);
   // A late cut still graded GOOD skims the tape; only BAD timing catches the net.
-  for(const error of [.12,.2]){const good=strikeAt('cut',.85,error,y,z);assert.ok(good.landing.netHeight>1.524&&good.landing.netHeight<deep.landing.netHeight+1e-6);}
+  for(const error of [.12,.2,.28,.38]){const good=strikeAt('cut',.85,error,y,z);assert.ok(good.landing.netHeight>1.524&&good.landing.netHeight<deep.landing.netHeight+1e-6);}
   const {game}=late;
   for(let i=0;i<360&&game.s.phase==='rally';i++)game.tick(1/120);
   assert.deepEqual(game.s.score,[0,1]);assert.match(game.s.feedback,/네트/);
@@ -154,6 +183,56 @@ test('doubles gestures distinguish height, net position, continuous angle and cu
  assert.equal(readSwing(arc,.27,2,false).type,'slice');assert.equal(readSwing(arc,.27,.8,false).type,'block');
  assert.notEqual(readSwing([{x:0,y:0,t:0},{x:60,y:0,t:100},{x:60,y:60,t:200}],.2,2,false).type,'slice');
 });
+test('an early release waits for the incoming shuttle, a late release can hit now, and a distant one still misses',()=>{
+ function release(x,y,vy){
+  const game=createMatch({...defaults}),s=game.s;game.start();
+  Object.assign(s.players[0],{x:0,y:-3});
+  Object.assign(s,{phase:'rally',last:2,ball:{x,y,z:1.7,vx:0,vy,vz:0},plan:{actor:0,human:{at:.15}}});
+  const path=[{x:0,y:0,t:0},{x:65,y:6,t:120}],preview=game.preview(path,.12);
+  game.swing('fore',path,.12,{distance:.15});
+  for(let i=0;i<30&&!s.lastShot;i++)game.tick(1/120);
+  if(s.lastShot){assert.equal(s.lastShot.type,preview.type);assert.equal(s.lastShot.power,preview.power);}
+  return s.lastShot;
+ }
+ const early=release(0,-1,-7);
+ assert.ok(early.at>.065&&early.at<=.17);
+ assert.equal(release(0,-3.44,-8).at,0);
+ assert.equal(release(1.31,-2.7,0).id,0);
+ assert.equal(release(2.7,-1,-7),null);
+});
+
+test('defence covers either sideline against an attack and can intercept a smash during the wind-up',()=>{
+ function defend(type,speed,x,y=-2.7,vy=-2){
+  const game=createMatch({...defaults}),s=game.s;game.start();
+  Object.assign(s.players[0],{x:0,y:-3});
+  Object.assign(s,{phase:'rally',last:2,lastShot:{id:2,type,speed},serviceFlight:false,
+   ball:{x,y,z:1.1,vx:0,vy,vz:-1},plan:{actor:0,human:{at:.065}}});
+  game.swing(x<0?'back':'fore',[{x:0,y:0,t:0},{x:0,y:-36,t:120}],.12);
+  for(let i=0;i<24&&s.last!==0;i++)game.tick(1/120);
+  return s.last===0?s.lastShot:null;
+ }
+ for(const sign of [-1,1]){
+  assert.equal(defend('smash',160,sign*1.8)?.type,'block');
+  assert.equal(defend('drive',95,sign*1.8)?.type,'block');
+  assert.equal(defend('drive',42,sign*1.8),null);
+  assert.equal(defend('drop',80,sign*1.8),null);
+  assert.equal(defend('smash',160,sign*2.05),null);
+  const crossing=defend('smash',160,sign*1.85,-2,-42);
+  assert.ok(crossing?.at>0&&crossing.at<.065);
+ }
+});
+
+test('an 80% drive keeps its chosen lateral course and most of its pace 180 ms either side of contact',()=>{
+ const clean=strikeAt('drive',.8,0,-4,1.9);
+ for(const error of [-.18,.18]){
+  const shot=strikeAt('drive',.8,error,-4,1.9);
+  assert.equal(shot.shot.power,clean.shot.power);
+  assert.ok(shot.shot.speed>=.90*clean.shot.speed);
+  assert.ok(Math.abs(shot.landing.x-clean.landing.x)<.05);
+  assert.ok(Math.abs(shot.landing.y-clean.landing.y)<.55);
+ }
+});
+
 test('rackethand, physical reach, distinct timing speeds and jumping on a fixed return',()=>{
  function play(delay,far=false){
   const g=createMatch({...defaults}),s=g.s;g.start();const p=s.players[0];p.x=0;p.y=-3;
@@ -172,7 +251,24 @@ test('doubles AI serves, receives, swaps service courts and honors the doubles s
  for(let i=0;i<210&&s.last===0;i++)g.tick(1/120);assert.equal(s.last,2);
  Object.assign(s,{phase:'rally',ball:{x:2.9,y:4.6,z:.001,vx:0,vy:0,vz:-1},last:0,serviceFlight:false});g.tick(1/120);
  assert.deepEqual(s.score,[1,0]);for(let i=0;i<155;i++)g.tick(1/120);assert.equal(s.server,0);assert.ok(s.players[0].x<0);assert.equal(s.receiver,3);
- const x=s.players[0].x;g.resize(7,15);assert.ok(Math.abs(s.players[0].x-x*7/6.1)<1e-8);assert.equal(s.settings.length,15);
+ const x=s.players[0].x,initialWidth=s.settings.width;g.resize(7,15);assert.ok(Math.abs(s.players[0].x-x*7/initialWidth)<1e-8);assert.equal(s.settings.length,15);
+});
+
+test('the wider doubles alleys are playable on both sides and the sideline follows resizing',()=>{
+ for(const width of [defaults.width,6.1]){
+  for(const sign of [-1,1]){
+   const game=createMatch({...defaults},()=>.5),s=game.s;
+   game.start();s.server=2;s.deadline=3.5;game.resize(width,defaults.length);
+   for(let i=0;i<220;i++)game.tick(1/120,{x:sign});
+   assert.ok(Math.abs(s.players[0].x-sign*(width/2+.36))<1e-6);
+   for(const [x,inCourt] of [[3.45,width>6.9],[width/2,true],[width/2+.06,false]]){
+    Object.assign(s,{phase:'rally',last:0,serviceFlight:false,score:[0,0],
+      ball:{x:sign*x,y:4,z:.001,vx:0,vy:0,vz:-1}});
+    game.tick(1/120);
+    assert.deepEqual(s.score,inCourt?[1,0]:[0,1]);
+   }
+  }
+ }
 });
 
 test('opposing doubles server leaves a full preparation interval after players reset',()=>{

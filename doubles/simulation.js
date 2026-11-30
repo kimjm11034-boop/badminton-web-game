@@ -1,10 +1,15 @@
-import {COURT,clamp,integrate,shotVelocity,gestureMetrics,judgeTiming} from '../physics.js';
+import {COURT,clamp,integrate,shotVelocity,gestureMetrics,judgeTiming,timingRadius} from '../physics.js';
 import {tiers} from './ranks.js';
 
-export const defaults={width:6.10,length:13.40,eye:1.69,pitch:2,fov:72,bird:1.35,arc:1,backArc:1,sensitivity:1,swingLook:.30,volume:.8};
-export const shotNames={drive:'드라이브',clear:'클리어',drop:'드롭',smash:'스매시',lift:'언더 클리어',block:'수비 커트',slice:'공격 커트',net:'헤어핀',crossNet:'크로스 헤어핀',short:'쇼트 서브',long:'롱 서브'};
+// The first-person court adds lateral playing room while retaining the existing shot depths.
+// Pace scales the match clock; trajectory, drag and contact are integrated in simulation time.
+export const defaults={width:7.60,length:13.40,eye:1.69,pitch:2,fov:78,bird:.75,arc:1,backArc:1,sensitivity:1,swingLook:.30,volume:.8,pace:.75};
+export const shotNames={push:'푸시',drive:'드라이브',clear:'클리어',drop:'드롭',smash:'스매시',lift:'언더 클리어',block:'수비 커트',slice:'공격 커트',net:'헤어핀',crossNet:'크로스 헤어핀',short:'쇼트 서브',long:'롱 서브'};
 const side=id=>id<2?-1:1, team=id=>id>>1;
 export const overheadHeight=1.55;
+// Power gauge (third person): gain per smash / drive by timing grade, and the power-shot speed factors.
+// 6th round (user 2026-11-30): lower gains.
+export const POWER_GAIN={BAD:3,GOOD:8,PERFECT:15},POWER_SHOT={smash:1.35,drive:1.3};
 export const smashThreshold=.60;
 // Contact-height bands (user 2026-11-28): smash 2.0-2.5 m; drive and attacking cut 1.25-2.0 m.
 // Below 1.25 m a curved swing is a defensive cut. Between 1.55 and 2.0 m a hard downward
@@ -33,122 +38,384 @@ export function readSwing(points,seconds,height,front,release=height){
  const aim=tap?0:clamp(g.dx/Math.max(35,Math.hypot(g.dx,g.dy)),-1,1)*Math.min(1,.36+g.distance/100);
  return {...g,type,aim,curve,power};
 }
-export const contactQuality=error=>.32+.68*Math.exp(-((error/.255)**2));
+// Third-person swing reading (user 2026-11-30, 7th round: by row around the character). The contact height picks
+// the row - a late swing meets the shuttle lower, so a falling shuttle offers the top row first, then the middle,
+// then the bottom - and the swing picks the stroke in that row (forehand right / backhand left by the shuttle side):
+//   top    (>= 1.55 m): smash (big down, from 2.0 m), drop (short down), clear (up), drive (big sideways/diagonal),
+//                       push (down at the net), cut (small sideways/diagonal)
+//   middle (>= 0.8 m):  cut (small sideways/diagonal; cross hairpin at the net), drive (big sideways/diagonal),
+//                       under (up), hairpin (small at the net, not downward)
+//   bottom (< 0.8 m):   defence - under lift (up) and defensive cut (anything else)
+// "Sideways or diagonal" is more than ~27 degrees off vertical; small = under 50% power.
+export const LOW_ROW=.8;
+export function readFlick(points,seconds,height,front,release=height){
+ const g=readSwing(points,seconds,height,front,release);
+ const lateral=Math.abs(g.dx)>Math.abs(g.dy)*.5,down=!lateral&&g.dy>0,up=!lateral&&g.dy<0,small=g.power<.5,tap=g.distance<9;
+ const row=height>=overheadHeight?0:height>=LOW_ROW?1:2;
+ let type;
+ if(row===0){
+  if(tap)type=front?'push':'drop';
+  else if(lateral)type=small?'slice':'drive';
+  else if(up)type='clear';
+  else type=front?'push':g.power>=smashThreshold?(Math.max(height,release)>=smashHeight?'smash':'drive'):'drop';
+ }else if(row===1){
+  if(tap)type=front?'net':'block';
+  else if(lateral)type=small?(front?'crossNet':height>=attackCutHeight?'slice':'block'):'drive';
+  else if(front&&small&&!down)type='net';
+  else if(up)type='lift';
+  else type=g.power>=.45?'drive':front?'net':'block';
+ }else type=up?'lift':'block';
+ return {...g,type,row};
+}
+// Use the same forgiving clock for the aiming ring, scoring and shot flight.
+const adjustedError=seconds=>seconds/1.6;
+export const gradeContact=error=>judgeTiming(adjustedError(error));
+export const contactRing=error=>timingRadius(adjustedError(error));
+export function contactQuality(error){
+ const outsideSweetSpot=Math.max(0,Math.abs(error)-.06);
+ return .32+.68*Math.exp(-((outsideSweetSpot/.39)**2));
+}
+export const impactTrailLength=2;
+const trailSampleSpacing=.08;
+export const impactTrailCapacity=Math.ceil(impactTrailLength/trailSampleSpacing)+2;
+
+// Sample only travelled flight, including a partial final physics step at a collision or distance limit.
+function recordImpactTrail(trail,from,to,time,fraction=1){
+ if(!trail||trail.endedAt!=null)return;
+ const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+ const step=Math.hypot(dx,dy,dz);
+ if(!step)return;
+ const advance=Math.min(fraction*step,impactTrailLength-trail.distance);
+ const t=advance/step;
+ trail.distance+=advance;
+ const done=trail.distance>=impactTrailLength||fraction<1;
+ if(trail.distance-trail.sampled>=trailSampleSpacing||done){
+  trail.points.push({x:from.x+dx*t,y:from.y+dy*t,z:from.z+dz*t});
+  trail.sampled=trail.distance;
+ }
+ if(done)trail.endedAt=time;
+}
+// Aim (user 2026-11-28): at the swing, the distance in metres from the line of sight through the
+// screen centre to the shuttle. Hitting a centred shuttle (about 0 m) gives the full impact; the
+// impact fades smoothly outside the central 25 cm down to 55% at 1.2 m and beyond.
+export const focus={sharp:.25,blur:1.2,floor:.55};
+export function focusFactor(distance){
+ if(distance===undefined||distance===null||Number.isNaN(distance))return 1;
+ const t=clamp((distance-focus.sharp)/(focus.blur-focus.sharp),0,1);
+ return 1-(1-focus.floor)*t*t*(3-2*t);
+}
+// Doubles rotation (BWF doubles tactics, user 2026-11-28). A side that hits the shuttle up
+// (clear, lift, long serve) defends side by side; a side that hits down or plays at the net
+// attacks front and back. In front-back the front player owns the net, the rear player the
+// back court, and both may take the mid court. Side by side each player owns their half.
+// distances are metres from the net on a 6.7 m half court.
+export const rotation={front:2.6,rear:4.2,frontSpot:2.15,rearSpot:4.45,defenceSpot:3.75};
+const lifts=new Set(['clear','lift','long']);
+// Formation of the hitter's side right after a shot. `hitter`/`mate` are the two players of that
+// side (distance from the net = |y|).
+export function formationAfter(type,hitter,mate,scale=1){
+ const h=Math.abs(hitter.y),m=Math.abs(mate.y),front=rotation.front*scale;
+ if(lifts.has(type))return {mode:'defence',front:null};
+ if(type==='short'||type==='net'||type==='crossNet'||type==='push')return {mode:'attack',front:hitter.id};
+ // A smash from the back keeps the hitter at the back; a smash at the net (kill) keeps them in front.
+ if(type==='smash')return {mode:'attack',front:h<front?hitter.id:mate.id};
+ // Drop and attacking cut: in front of the partner -> take the net; behind -> stay back.
+ if(type==='drop'||type==='slice')return {mode:'attack',front:h<m-.3*scale?hitter.id:mate.id};
+ // A drive from the mid or back court is a side-by-side exchange; from the front it presses.
+ if(type==='drive')return h<front?{mode:'attack',front:hitter.id}:{mode:'defence',front:null};
+ // Defensive cut (block): the side switches to attack once someone follows it in to the net.
+ if(type==='block')return {mode:'transition',front:null,blocker:hitter.id};
+ return {mode:'defence',front:null};
+}
+// 0 when the shuttle at `b` is in player p's own zone, 1 when it is the partner's.
+export function duty(form,p,mate,b,scale=1){
+ const d=Math.abs(b.y);
+ if(form.mode==='attack'&&form.front!==null){
+  const isFront=form.front===p.id;
+  if(d<rotation.front*scale)return isFront?0:1;
+  if(d>rotation.rear*scale)return isFront?1:0;
+  return 0;
+ }
+ const mid=(p.x+mate.x)/2;
+ if(Math.abs(b.x-mid)<.3*scale||Math.abs(p.x-mate.x)<.2)return 0;
+ return (b.x-mid)*(p.x-mate.x)>0?0:1;
+}
+// Where an AI player waits when it is not the one hitting. Partners stand on opposite diagonals
+// (user 2026-11-28): the waiting player takes the other side of the court from its teammate and,
+// side by side, the other depth too. `followMate` is set for the human's partner, which reads the
+// human's real position; an AI pair anchors on its front player (which follows the shuttle).
+export function homeSpot(form,p,mate,ball,half,scale=1,followMate=false,attackX=0,viewX=0,lane=null){
+ const dir=side(p.id),bx=ball?ball.x:0,offCentre=Math.abs(mate.x)>half*.10;
+ const opposite=-Math.sign(mate.x);
+ // Shift toward the shuttle within the free lane while leaving its centre line clear.
+ const across=()=>opposite*clamp(Math.abs(mate.x)*.85+opposite*bx*.2,half*.12,half*.55);
+ if(form.mode==='attack'&&form.front!==null){
+  if(form.front===p.id)return {x:followMate&&offCentre?across():clamp(bx*.55,-half*.55,half*.55),y:dir*rotation.frontSpot*scale};
+  const netFollow=followMate&&(mate.shot==='net'||mate.shot==='crossNet')
+   ?clamp((rotation.front*scale-Math.abs(mate.y))/(1.4*scale),0,1):0;
+  let lateral=offCentre?across():clamp(bx*.40,-half*.45,half*.45);
+  if(lane?.id===p.id)lateral=.55*lateral+.45*lane.x;
+  return {x:lateral*(1-.25*netFollow),y:dir*(rotation.rearSpot+.65*netFollow)*scale};
+ }
+ // side by side: keep to the half away from the partner; the human's partner also mirrors depth
+ const laneOrder=Math.abs(mate.x-p.x)>.25?Math.sign(p.x-mate.x):(mate.x>0?-1:1);
+ const laneSide=lane?Math.sign(lane.x)*(p.id===lane.id?1:-1):0;
+ const sideSign=followMate&&offCentre?opposite:laneSide||laneOrder;
+ const base=rotation.defenceSpot*scale;
+ const depth=followMate?clamp(base+(base-Math.abs(mate.y))*.7,3.0*scale,4.7*scale):base;
+ if(!followMate||form.mode!=='defence')return {x:sideSign*half*.5,y:dir*depth};
+ // The straight defender covers the sideline. Their partner closes the seam from the free half.
+ const flank=clamp(Math.abs(attackX)/half,0,1);
+ const watching=clamp(viewX*Math.sign(attackX),0,1);
+ const pressure=flank*(.6+.4*watching);
+ const spacing=half*(.80-.23*pressure);
+ const fromMate=sideSign*(mate.x+sideSign*spacing);
+ const x=sideSign*clamp(fromMate,half*.04,half*(.50-.15*pressure));
+ const level=clamp(Math.abs(mate.y),2.9*scale,4.6*scale);
+ return {x,y:dir*(depth+(level-depth)*.55*pressure)};
+}
+
 function player(id){return {id,x:0,y:0,vx:0,vy:0,jump:0,jumpV:0,swing:-10,hand:'fore',shot:'drive'};}
 export function createMatch(settings={...defaults},random=Math.random,practice=false){
  const s={settings,players:Array.from({length:4},(_,i)=>player(i)),phase:'ready',score:[0,0],server:0,receiver:2,
-  right:[0,2],time:0,ball:null,rally:0,last:0,serviceFlight:false,plan:null,quality:null,feedback:'',event:0,swings:0};
- const half=()=>settings.width/2,deep=()=>settings.length/2;
- const shortLine=()=>1.98*deep()/6.7,longLine=()=>5.94*deep()/6.7;
+  right:[0,2],time:0,ball:null,rally:0,last:0,serviceFlight:false,plan:null,quality:null,feedback:'',event:0,swings:0,
+  landing:null,gauge:0,lanes:[null,null],form:[{mode:'defence',front:null},{mode:'defence',front:null}]};
+ // Singles (user 2026-11-30): players 1 and 3 sit out; the singles sidelines (5.18 of 6.10 m) bound play.
+ const singles=()=>!!settings.singles,active=p=>!singles()||p.id===0||p.id===2;
+ const half=()=>settings.width/2*(singles()?5.18/6.10:1),deep=()=>settings.length/2,scale=()=>deep()/6.7;
+ const shortLine=()=>1.98*deep()/6.7,longLine=()=>(settings.singles?6.7:5.94)*deep()/6.7;
  function signal(msg){s.feedback=msg;s.event++;}
  function setup(){
   if(practice){s.server=2;s.right=[0,2];}
   const serving=team(s.server),rightCourt=s.score[serving]%2===0;
-  s.receiver=rightCourt?s.right[1-serving]:(s.right[1-serving]^1);
+  s.receiver=singles()?2-s.server:rightCourt?s.right[1-serving]:(s.right[1-serving]^1);
   for(const p of s.players){
    const servingOrReceiving=p.id===s.server||p.id===s.receiver;
-   p.x=(p.id===s.right[team(p.id)]?1:-1)*-side(p.id)*half()*.47;
-   p.y=side(p.id)*deep()*(servingOrReceiving?.44:.71);p.vx=p.vy=p.jump=p.jumpV=0;p.swing=p.strikeAt=-10;p.hit=null;
+   // Singles: server and receiver stand in the right court on an even server score, the left on odd.
+   p.x=(singles()?(rightCourt?1:-1):(p.id===s.right[team(p.id)]?1:-1))*-side(p.id)*half()*.47;
+   p.y=side(p.id)*deep()*(servingOrReceiving?.44:.71);p.vx=p.vy=p.jump=p.jumpV=0;p.swing=p.strikeAt=-10;p.hit=null;p.jumpStroke=false;
+   if(!active(p)){p.x=0;p.y=side(p.id)*(deep()+6);}
   }
+  s.form=[{mode:'defence',front:null},{mode:'defence',front:null}];s.roleClock=0;s.lanes=[null,null];s.landing=null;
   s.phase='serve';s.deadline=s.time+(s.server>=2?3.5:1.15);s.rally=0;s.quality=null;s.serviceFlight=false;s.plan=null;s.pending=null;
   followServer();signal(s.server===0?'내 서브 · 클릭하면 시작':s.receiver===0?'리시브 준비':s.server===1?'파트너 서브':'상대 서브');
  }
  function followServer(){const p=s.players[s.server];s.ball={x:p.x+.14*-side(p.id),y:p.y-side(p.id)*.94,z:1.10,vx:0,vy:0,vz:0};}
- let opponent=null;
- function start(rank=null){opponent=tiers[rank]??null;s.rank=opponent&&!practice?rank:null;s.score=[0,0];s.server=0;s.right=[0,2];s.lastShot=null;setup();}
+ let aiTier=null;
+ function start(rank=null){aiTier=tiers[rank]??null;s.rank=aiTier&&!practice?rank:null;s.score=[0,0];s.gauge=0;s.server=0;s.right=[0,2];s.lastShot=null;setup();}
  function point(winner,why){
+  s.landing=null;
+  if(s.lastShot?.trail)s.lastShot.trail.endedAt??=s.time;
   if(practice){
    s.phase='point';s.deadline=s.time+1.25;s.plan=null;s.ball=null;s.pending=null;
    signal('다음 리시브 준비 · '+why);return;
   }
   s.score[winner]++;const serving=team(s.server);
-  if(winner===serving)s.right[winner]^=1;
+  if(singles())s.server=winner*2;
+  else if(winner===serving)s.right[winner]^=1;
   else s.server=s.score[winner]%2===0?s.right[winner]:(s.right[winner]^1);
   s.phase=(s.score[winner]>=21&&s.score[winner]-s.score[1-winner]>=2)||s.score[winner]>=30?'over':'point';
   signal((winner?'상대 득점':'우리 팀 득점')+' · '+why);s.deadline=s.time+1.25;s.plan=null;s.ball=null;s.pending=null;
  }
- function reachable(p,b){
-  return side(p.id)*b.y>.04&&b.z>.12+p.jump*.55&&b.z<2.54+p.jump&&Math.hypot(b.x-p.x,(b.y-p.y)*1.05)<1.23&&side(p.id)*(b.y-p.y)<.43;
+ function reachable(p,b,assisted=p.id===0){
+  const shot=s.lastShot;
+  const defending=assisted&&p.id===0&&s.last>=2&&!s.serviceFlight
+   &&(shot?.type==='smash'||(shot?.type==='drive'&&shot.speed>=60));
+  const reach=assisted?1.43:1.23;
+  const lateral=defending?1.95:reach,forward=defending?1.60:reach/1.05;
+  const behind=defending?.72:assisted?.54:.43,height=assisted?2.67:2.54;
+  const dy=b.y-p.y;
+  return side(p.id)*b.y>.04&&b.z>.12+p.jump*.55&&b.z<height+p.jump
+   &&side(p.id)*dy<behind&&Math.hypot((b.x-p.x)/lateral,dy/forward)<1;
  }
  function forecast(){
   const b={...s.ball},receiving=1-team(s.last),options=[];
-  for(let t=0;t<5&&b.z>.08;t+=1/80){
-   integrate(b,1/80);
-   if(b.y*(receiving?1:-1)<.20||b.z>2.52)continue;
-   options.push({x:b.x,y:b.y,z:b.z,at:s.time+t+1/80});
+  const dt=1/120;
+  s.landing=null;
+  for(let t=dt;t<=7;t+=dt){
+   const x=b.x,y=b.y,z=b.z;
+   integrate(b,dt);
+   if(y*b.y<=0&&y!==b.y&&z+(b.z-z)*y/(y-b.y)<COURT.net)break;
+   if(b.z<=0){
+    const f=z/(z-b.z);
+    s.landing={x:x+(b.x-x)*f,y:y+(b.y-y)*f};
+    break;
+   }
+   if(b.y*(receiving?1:-1)<.20||b.z>2.52||b.z<=.12)continue;
+   options.push({x:b.x,y:b.y,z:b.z,vz:b.vz,at:s.time+t});
   }
-  const candidates=s.players.filter(p=>team(p.id)===receiving&&(!s.serviceFlight||p.id===s.receiver));
+  const F=s.form[receiving],lane=s.lanes[receiving],depth=Math.abs(s.landing?.y??0);
+  const lifted=lifts.has(s.lastShot?.type);
+  const deepLift=lifted&&F.mode==='attack'&&F.front!==null&&depth>=rotation.rear*scale();
+  const midBall=depth>=rotation.front*scale()&&depth<=rotation.rear*scale();
+  if(!s.serviceFlight&&!lifted&&(s.lastShot?.type==='drive'||midBall))Object.assign(F,{mode:'defence',front:null});
+  const candidates=s.players.filter(p=>active(p)&&team(p.id)===receiving&&(!s.serviceFlight||p.id===s.receiver));
   const best=candidates.map(p=>{
-   let cost=Infinity,chosen=null;
+   let cost=Infinity,chosen=null,priority=Infinity;
    for(const b of options){
     const x=clamp(b.x,-half()-.25,half()+.25),y=side(p.id)*clamp(side(p.id)*b.y+.48,.34,deep()+.38);
     const dist=Math.hypot(x-p.x,y-p.y),time=b.at-s.time;
-    const skill=p.id>=2?opponent:null;
-    const late=Math.max(0,dist-.76-Math.max(0,time-(skill?.reaction??.10))*(skill?.speed??4.2));
-    const c=late*4+dist*.24+Math.abs(b.z-1.8)*.40+time*.19;
-    if(c<cost){cost=c;chosen={...b,standX:x,standY:y};}
+    const skill=p.id===0?null:aiTier;
+    const travel=Math.max(0,time-(skill?.reaction??.10))*(p.id===0?4.65:skill?.speed??4.4);
+    const fraction=dist>0?Math.min(1,travel/dist):1;
+    const canReach=time>=(skill?.reaction??0)&&reachable({id:p.id,x:p.x+(x-p.x)*fraction,y:p.y+(y-p.y)*fraction,jump:0},b);
+    const late=Math.max(0,dist-.76-travel);
+    const mate=s.players[p.id^1];
+    const rearBall=deepLift&&F.front!==p.id&&Math.abs(b.y)>=rotation.rear*scale();
+    const inLane=F.mode==='defence'&&lane&&Math.abs(b.x-lane.x)<half()*.55;
+    const zoneCost=inLane?(p.id===lane.id?0:1):duty(F,p,mate,b,scale());
+    const order=canReach?(rearBall?0:1):2;
+    const c=late*4+dist*.24+Math.abs(b.z-1.8)*.40+time*.19+zoneCost*.85;
+    if(order<priority||order===priority&&c<cost){cost=c;priority=order;chosen={...b,standX:x,standY:y};}
    }
-   return {id:p.id,cost,chosen};
-  }).filter(c=>c.chosen).sort((a,b)=>(a.cost-(a.id===0?.24:0))-(b.cost-(b.id===0?.24:0)));
+   return {id:p.id,cost,priority,chosen};
+  }).filter(c=>c.chosen).sort((a,b)=>a.priority-b.priority||(a.cost-(a.id===0?.24:0))-(b.cost-(b.id===0?.24:0)));
   s.plan=best.length?{actor:best[0].id,target:best[0].chosen,human:best.find(c=>c.id===0)?.chosen}:null;
-  if(s.plan && s.plan.actor>=2 && opponent){
-   s.plan.moveAt=s.time+opponent.reaction;
-   s.plan.miss=random()<opponent.miss;
+  // Lifted to: the player going back to hit is the rear attacker, the partner takes the net.
+  if(s.plan&&F.mode==='attack'&&(F.front===null||
+   deepLift&&F.front===s.plan.actor&&best[0].priority===1&&Math.abs(s.plan.target.y)>=rotation.rear*scale()))F.front=s.plan.actor^1;
+  if(s.plan&&deepLift&&best[0].priority===0)s.plan.rearCover=true;
+  if(s.plan && s.plan.actor!==0 && aiTier){
+   s.plan.moveAt=s.time+aiTier.reaction;
+   s.plan.miss=random()<aiTier.miss;
+  }
+  if(lifted && s.plan?.actor>0 && !s.plan.miss){
+   const athlete=s.players[s.plan.actor],dir=side(athlete.id);
+   // Search the descending flight before the default, chest-height interception.
+   // A player still running at the takeoff instant plays the grounded stroke instead.
+   for(const b of options){
+    if(b.at>s.plan.target.at)break;
+    if(b.vz>=0||b.z<2.18||b.z>2.48||dir*b.y<rotation.rear*scale())continue;
+    const backhand=(b.x-athlete.x)*-dir<-.65;
+    const standX=clamp(b.x+dir*(backhand?-.32:.32),-half()-.25,half()+.25);
+    const standY=dir*clamp(dir*b.y+.35,.34,deep()+.38);
+    const approach=Math.hypot(standX-athlete.x,standY-athlete.y)/(aiTier?.speed??4.4);
+    if(b.at-s.time-approach-(aiTier?.reaction??.10)<.40)continue;
+    const attack=aiTier?.attack??.26;
+    const roll=random();
+    const variation=(roll-attack)/(1-attack);
+    s.plan.overhead=roll<attack?'smash':variation<.35?'drop':variation<.58?'slice':'clear';
+    s.plan.jumpSmash=s.plan.overhead==='smash'&&!backhand;
+    s.plan.hand=backhand?'back':'fore';
+    s.plan.target={...b,standX,standY};
+    break;
+   }
   }
  }
- function launch(id,type,target,hand,error=0,serve=false,power=.7){
+ function launch(id,type,target,hand,error=0,serve=false,power=.7,aim=1,boost=false){
   const p=s.players[id],b=s.ball;
-  const mapped={short:'serveShort',long:'serveLong',crossNet:'net'}[type]||type;
+  const mapped={short:'serveShort',long:'serveLong',crossNet:'net',push:'drive'}[type]||type;
   const stretch=Math.hypot(b.x-p.x,b.y-p.y-.46);
-  const quality=id===0&&!serve?contactQuality(error)*(1-.15*clamp((stretch-.50)/.72,0,1)):1;
+  const quality=id===0&&!serve?contactQuality(error)*(1-.15*clamp((stretch-.50)/.72,0,1))*aim:1;
   // Shorten the intended landing before solving. Scaling a solved drop velocity
   // afterwards destroys the clearance it was selected for.
   const shaped=['drive','smash','slice','block','drop','clear'].includes(mapped);
   const targetWithTiming=shaped?target:{x:target.x,y:target.y*(.70+.30*quality)};
   const origin={...b,drag:COURT.drag};
-  let v=shotVelocity(origin,targetWithTiming,mapped,shaped?power:power*quality,shaped?{quality,error}:null);
+  let v=shotVelocity(origin,targetWithTiming,mapped,shaped?power:power*quality,shaped?{quality,error:adjustedError(error)}:null);
   if(!shaped&&(v.prediction.netHeight??0)<1.58&&mapped!=='drop'){
    const loft=shotVelocity(origin,targetWithTiming,'block');
    if((loft.prediction.netHeight??0)>(v.prediction.netHeight??0))v=loft;
   }
+  if(boost)v=boosted(origin,v,targetWithTiming,mapped==='smash'?POWER_SHOT.smash:POWER_SHOT.drive);
   Object.assign(b,{vx:v.vx,vy:v.vy,vz:v.vz,drag:v.drag??COURT.drag,brake:v.brake??0,early:v.early??false,dir:v.dir??0});
+  const hitterSide=team(id),shot=formationAfter(type,p,s.players[id^1],scale());
+  // Remember the rear stroke's course through the opponent's reply and the flat exchange.
+  const rearStroke=['smash','drop','slice','clear'].includes(type)&&Math.abs(p.y)>=rotation.rear*scale();
+  if(rearStroke&&(type!=='clear'||s.lanes[hitterSide]?.id!==id)){
+   const course=v.prediction.x;
+   s.lanes[hitterSide]={id,x:Math.abs(course)>.2?clamp(course,-half(),half()):p.x*.5};
+  }else if(!rearStroke&&(type!=='drive'||shot.mode==='attack'||s.lanes[hitterSide]?.id!==id))s.lanes[hitterSide]=null;
+  // An AI that blocks follows its block in to the net; after the human's block the partner
+  // waits side by side until the human steps in (or stays back).
+  if(shot.mode==='transition'&&id!==0)Object.assign(shot,{mode:'attack',front:id});
+  s.form[hitterSide]=shot;
+  if(lifts.has(type)){
+   const receiving=s.form[1-hitterSide];
+   const front=receiving.mode==='attack'?receiving.front:null;
+   s.form[1-hitterSide]={mode:'attack',front};
+  }
   s.last=id;s.serviceFlight=serve;s.phase='rally';s.rally++;s.quality=id===0&&!serve?quality:null;
   Object.assign(p,{swing:s.time,strikeAt:s.time,shot:type,hand,hit:{x:b.x,y:b.y,z:b.z}});
-  s.lastShot={id,type,hand,power,speed:v.speed*3.6,angle:v.angle,error,at:s.time};forecast();
+  s.lastShot={id,type,hand,power,speed:v.speed*3.6,angle:v.angle,error,at:s.time,boost};
+  if(id===0&&!serve){
+   const timing=gradeContact(error);
+   let grade='GOOD';
+   if(timing==='BAD'||quality<.60)grade='BAD';
+   else if(timing==='PERFECT'&&quality>=.82)grade='PERFECT';
+   s.lastShot.trail={grade,distance:0,sampled:0,endedAt:null,points:[{x:b.x,y:b.y,z:b.z}]};
+  }
+  forecast();
   signal((id===0?'나':id===1?'파트너':'상대 '+(id-1))+' · '+shotNames[type]);
+ }
+ // Power shot: the same direction k times faster, then lowered step by step until it lands back near the planned
+ // depth while still clearing the net - faster and harder, but a well-timed defence can still reach it.
+ function boosted(origin,v,target,K){
+  const fly=(k,vz,brake)=>{const q={...origin,vx:v.vx*k,vy:v.vy*k,vz,drag:v.drag??COURT.drag,brake,early:v.early??false,dir:v.dir??Math.sign(v.vy)};let net=Infinity;
+   for(let i=0;i<1600&&q.z>0;i++){const y0=q.y;integrate(q,1/240);if(y0*q.y<=0&&y0!==q.y)net=q.z;}return {x:q.x,y:q.y,net};};
+  const ok=r=>r.net>=COURT.net+.05&&Math.abs(r.y)<=Math.min(deep(),Math.abs(target.y)+.3)&&Math.abs(r.x)<=half();
+  for(let k=K;k>=1.1-1e-9;k-=.05)for(let i=0;i<=24;i++){
+   const vz=v.vz*k-i*.3;let brake=v.brake??0,r=fly(k,vz,brake);if(r.net<COURT.net+.05)break;
+   // A braked stroke (drive) turns over sooner with a stronger brake, as the physics solver does.
+   if(!ok(r)&&brake>0){let lo=brake,hi=brake+8;for(let n=0;n<18;n++){const m=(lo+hi)/2;if(Math.abs(fly(k,vz,m).y)>Math.abs(target.y))lo=m;else hi=m;}brake=hi;r=fly(k,vz,brake);}
+   if(ok(r)){const vx=v.vx*k,vy=v.vy*k;return {...v,vx,vy,vz,brake,speed:Math.hypot(vx,vy,vz)};}
+  }
+  return v;
  }
  function serve(id,hand='fore',long=false,power=.7){
   const p=s.players[id],r=s.players[s.receiver],dir=-side(id);
   // Target the diagonal service box even if the human receiver has moved away.
-  const rx=Math.sign((s.receiver===s.right[team(r.id)]?1:-1)*-side(r.id));
+  const rx=singles()?Math.sign((s.score[team(id)]%2===0?1:-1)*-side(r.id)):Math.sign((s.receiver===s.right[team(r.id)]?1:-1)*-side(r.id));
   const target={x:rx*half()*.45,y:dir*(long?longLine()-(1-power)*1.25-.1:shortLine()+.32+power*.55)};
   s.serviceSign=rx;followServer();launch(id,long?'long':'short',target,hand,0,true,power);
  }
- function contactPoint(){
+ function contactSample(){
   const b={...s.ball};
-  for(let i=0;i<8;i++)integrate(b,.065/8);
-  return b;
+  const p=s.players[0],incoming=team(s.last)!==0;
+  let crossing;
+  // A fast smash can enter and leave the extended reach within the swing wind-up.
+  // Check the same fixed ticks used by the live match and strike at a real intermediate position.
+  for(let i=1;i<=8;i++){
+   integrate(b,1/120);
+   if(i<8&&incoming&&reachable(p,b))crossing={ball:{...b},delay:i/120};
+  }
+  const normal={ball:b,delay:.065};
+  if(!incoming||reachable(p,b))return normal;
+  // A late release can still meet the real shuttle before it leaves arm's reach.
+  if(reachable(p,s.ball))return {ball:s.ball,delay:0};
+  if(crossing)return crossing;
+  // Keep an early release briefly, only if the incoming shuttle actually enters reach.
+  const ahead={...b};
+  for(let i=1;i<=12&&ahead.z>.12;i++){
+   integrate(ahead,1/120);
+   if(reachable(p,ahead))return {ball:ahead,delay:(8+i)/120};
+  }
+  return normal;
  }
  function preview(points,seconds,projected){
   const b=s.ball,p=s.players[0];
   if(!b)return null;
-  const contact=projected??(s.phase==='rally'?contactPoint():b);
-  const g=readSwing(points,seconds,contact.z,Math.abs(contact.y)<shortLine()&&Math.abs(p.y)<shortLine()+.48,b.z);
+  const contact=projected??(s.phase==='rally'?contactSample().ball:b);
+  const g=(settings.view==='third'?readFlick:readSwing)(points,seconds,contact.z,Math.abs(contact.y)<shortLine()&&Math.abs(p.y)<shortLine()+.48,b.z);
   if(s.phase==='serve')g.type=g.dy< -25?'long':'short';
   return g;
  }
- function swing(hand,points,seconds){
+ function swing(hand,points,seconds,view={}){
   if(!['serve','rally'].includes(s.phase)||s.pending)return;
-  const p=s.players[0],b=s.ball,projected=s.phase==='rally'?contactPoint():b,g=preview(points,seconds,projected);
+  const p=s.players[0],b=s.ball,sample=s.phase==='rally'?contactSample():{ball:b,delay:0};
+  const projected=sample.ball,g=preview(points,seconds,projected);
   p.aim=g.aim;p.cutSign=Math.sign(g.dx)||1;
   if(s.phase==='serve'){if(s.server===0){s.swings++;serve(0,hand,g.type==='long',g.power);}return;}
   p.swing=s.time;p.strikeAt=s.time+.065;p.hand=hand;p.shot=g.type;p.hit=null;s.swings++;
   if(team(s.last)===0||s.serviceFlight&&s.receiver!==0||!reachable(p,projected)&&!reachable(p,b)){signal(team(s.last)===0?'상대 코트로 넘어가는 중':s.serviceFlight&&s.receiver!==0?'파트너 리시브':'헛스윙 · 콕 가까이 이동');return;}
   p.hit={x:projected.x,y:projected.y,z:projected.z};
-  s.pending={hand,g,at:p.strikeAt,error:p.strikeAt-(s.plan?.human?.at??p.strikeAt)};
+  const error=p.strikeAt-(s.plan?.human?.at??p.strikeAt);
+  p.strikeAt=s.time+sample.delay;
+  s.pending={hand,g,at:p.strikeAt,error,centre:view.distance};
+  if(sample.delay===0)strike();
  }
  function strike(){
-  const {hand,g,error}=s.pending,p=s.players[0],b=s.ball;s.pending=null;
+  const {hand,g,error,centre}=s.pending,p=s.players[0],b=s.ball,aim=focusFactor(centre);s.pending=null;
   if(team(s.last)===0||!reachable(p,b)){p.hit=null;signal('헛스윙 · 타점에 닿지 않았습니다');return;}
   let x=b.x+g.aim*half()*1.42;
   if(g.type==='crossNet')x=b.x+Math.sign(g.dx)*half()*(.8+Math.abs(g.aim)*.75);
@@ -157,14 +424,21 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   // impact spread every stroke over its whole range from any contact position:
   // smash / clear 4-6, drop 1-2, drive 3-6 (4-6 from below the tape), attacking cut 1-3.5,
   // defensive cut 1-3. A weak or mistimed stroke lands at the short end.
-  const impact=.35+.65*clamp((contactQuality(error)-.58)/.42,0,1);
+  const impact=(.35+.65*clamp((contactQuality(error)-.58)/.42,0,1))*aim;
   const span=(near,far,amount)=>(near+(far-near)*clamp(amount,0,1)*impact)/6.7;
-  const depth={net:.11+.10*power,crossNet:.12+.12*power,lift:.57+.38*power,
+  // Push (third person): a flat downward push from the net into the mid court, 2.5-4.5 m.
+  const depth={push:span(2.5,4.5,power),net:.11+.10*power,crossNet:.12+.12*power,lift:.57+.38*power,
    smash:span(4,6,(power-smashThreshold)/(1-smashThreshold)),clear:span(4,6,power),drop:span(1,2,power/smashThreshold),
    drive:span(b.z<COURT.net+.05?4:3,6,power),
    // The smallest semicircle the game reads as a cut is about 20% power.
    slice:span(1,3.5,(power-.2)/.8),block:span(1,3,(power-.2)/.8)}[g.type];
-  launch(0,g.type,{x:clamp(x,-half()+.1,half()-.1),y:deep()*depth},hand,error,false,power);
+  // Power gauge (third person, user 2026-11-30): smash and drive timing fills it (BAD a little, GOOD more,
+  // PERFECT most); when full, the next smash or drive is a power shot and empties it.
+  const gauged=settings.view==='third'&&['smash','drive'].includes(g.type),powerShot=gauged&&s.gauge>=100;
+  launch(0,g.type,{x:clamp(x,-half()+.1,half()-.1),y:deep()*depth},hand,error,false,power,aim,powerShot);
+  s.lastShot.centre=Number.isFinite(centre)?centre:null;
+  if(powerShot){s.gauge=0;signal('POWER '+shotNames[g.type]+'!');}
+  else if(gauged)s.gauge=Math.min(100,s.gauge+POWER_GAIN[gradeContact(error)]);
  }
  function move(p,x,y,speed,dt){
   const dx=x-p.x,dy=y-p.y,n=Math.hypot(dx,dy),step=Math.min(n,speed*dt);
@@ -180,44 +454,70 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   move(p,x,y,5,dt);p.jumpV-=9.81*dt;p.jump=Math.max(0,p.jump+p.jumpV*dt);if(!p.jump)p.jumpV=0;
   if(s.phase==='serve'){followServer();if(s.server!==0&&s.time>s.deadline)serve(s.server,'back',random()<.28);return;}
   const b=s.ball,old={...b};integrate(b,dt);
-  if(old.y*b.y<=0&&old.y!==b.y){const u=old.y/(old.y-b.y);if(old.z+(b.z-old.z)*u<1.524){point(1-team(s.last),'네트');return;}}
+  const trail=s.lastShot?.trail;
+  if(old.y*b.y<=0&&old.y!==b.y){const u=old.y/(old.y-b.y);if(old.z+(b.z-old.z)*u<1.524){recordImpactTrail(trail,old,b,s.time,u);point(1-team(s.last),'네트');return;}}
   if(b.z<=0){
    const k=old.z/(old.z-b.z),lx=old.x+(b.x-old.x)*k,ly=old.y+(b.y-old.y)*k;
    const legal=Math.abs(lx)<=half()+.02&&Math.abs(ly)<=deep()+.02&&ly*side(s.last)<0&&(!s.serviceFlight||(lx*s.serviceSign>=-.02&&Math.abs(ly)>=shortLine()-.02&&Math.abs(ly)<=longLine()+.02));
+   recordImpactTrail(trail,old,b,s.time,k);
    point(legal?team(s.last):1-team(s.last),legal?'코트 안 착지':'아웃');return;
   }
-  if(s.pending&&s.time>=s.pending.at){strike();if(s.last===0)return;}
+  recordImpactTrail(trail,old,b,s.time);
+  if(s.pending&&s.time+1e-9>=s.pending.at){strike();if(s.last===0)return;}
+  // The human moves freely; the partner reads where the human actually is. Stepping in to the
+  // net makes the human the front player (partner drops back); retreating deep hands the net back.
+  const F=s.form[0],d=Math.abs(p.y),k=scale();
+  // A front player standing a little deep has not overtaken the rear attacker.
+  const rearAttacking=F.front===0&&s.lanes[0]?.id===1;
+  const rearBoundary=rearAttacking?Math.max(rotation.rear*k+.1,Math.abs(s.players[1].y)+.35*k):rotation.rear*k+.1;
+  const wantFront=F.mode==='transition'?d<rotation.front*k:F.mode==='attack'&&F.front!==null?(F.front===0?d<rearBoundary:d<rotation.front*k-.2):null;
+  if(wantFront!==null&&(F.mode==='transition'||wantFront!==(F.front===0))&&s.plan?.actor!==1){
+   s.roleClock+=dt;
+   if(s.roleClock>.25){s.form[0]={mode:'attack',front:wantFront?0:1};s.roleClock=0;}
+  }else s.roleClock=0;
+  // Use the opponent's projected contact on our outgoing flight, then their actual contact on the return.
+  const attackX=s.last>=2?s.players[s.last].hit?.x:s.plan?.target?.x;
   for(const a of s.players.slice(1)){
+   if(!active(a))continue;
    const same=team(a.id)===0,dir=side(a.id),other=s.players[a.id^1],respond=s.plan?.actor===a.id;
-   const tx=respond?s.plan.target.standX:clamp(-other.x*.72+(other.x>0?-.38:.38),-half()*.78,half()*.78);
-   const ty=respond?s.plan.target.standY:dir*deep()*(Math.abs(other.y)<deep()*.49?.73:.39);
-   const skill=same?null:opponent;
+   // Singles: the lone player recovers to the middle of its half, leaning toward the shuttle.
+   const home=singles()?{x:clamp((attackX??b.x)*.22,-half()*.4,half()*.4),y:dir*deep()*.5}:homeSpot(s.form[team(a.id)],a,other,b,half(),scale(),a.id===1,attackX??b.x,input.viewX??0,s.lanes[team(a.id)]);
+   const late=respond&&s.time>s.plan.target.at+.045&&dir*b.y>.2;
+   const tx=late?clamp(b.x,-half()-.25,half()+.25):respond?s.plan.target.standX:home.x;
+   const ty=late?dir*clamp(dir*b.y+.48,.34,deep()+.38):respond?s.plan.target.standY:home.y;
+   const skill=aiTier;
    const moving=!(respond&&s.time<s.plan.moveAt);
    move(a,tx,ty,moving?(respond?(skill?.speed??4.4):(skill?.speed??4.4)*.60):0,dt);
-   if(!respond||s.time<s.plan.target.at-.045||!reachable(a,b)||same&&s.pending)continue;
+   if(!respond||!moving||s.time<s.plan.target.at-(s.plan.overhead?0:.045)||!reachable(a,b)||same&&s.pending)continue;
    if(s.plan.miss)continue;
-   if(same&&!s.serviceFlight&&reachable(p,b)&&s.time<s.plan.target.at+.18)continue;
+   if(same&&!s.serviceFlight&&!s.plan.rearCover&&reachable(p,b,false)&&s.time<s.plan.target.at+.18)continue;
    const t=random(),underAttack=s.lastShot?.type==='smash';
    let type=b.z>2.0&&t<(skill?.attack??.26)?'smash':Math.abs(b.y)<shortLine()&&t<.38?'net':b.z<1.48?'lift':t<.46?'drive':t<.65?'drop':'clear';
-   if(underAttack&&b.z<overheadHeight&&t<.55)type='block';
+   if(s.plan.overhead&&b.z>=2)type=s.plan.overhead;
+   else if(underAttack&&b.z<overheadHeight&&t<.55)type='block';
    else if(type==='drop'&&b.z>=overheadHeight&&Math.abs(b.y)>=shortLine())type='slice';
    const humanLane=p.x*.65+(random()-.5)*half()*.88;
-   let destX=!same&&random()<.63?humanLane:(random()-.5)*half()*1.65;
+   let destX=!same&&random()<.63?humanLane:(random()-.5)*half()*1.65;   // half() is the singles width in singles
    if(skill){
+    const defenders=(same?s.players.slice(2):s.players.slice(0,2)).filter(active);
     if(random()<skill.placement){
      const edges=[-half()+.24,0,half()-.24];
-     const gap=x=>Math.min(...s.players.slice(0,2).map(q=>Math.hypot(x-q.x,(-deep()*.65-q.y)*.40)));
+     const gap=x=>Math.min(...defenders.map(q=>Math.hypot(x-q.x,(-dir*deep()*.65-q.y)*.40)));
      destX=edges.reduce((best,x)=>gap(x)>gap(best)?x:best);
-    }else destX=destX*skill.placement+p.x*(1-skill.placement);
+    }else destX=destX*skill.placement+defenders[0].x*(1-skill.placement);
    }
    const cpuPower=type==='smash'?.62+.37*(skill?.attack??.35):.40+.47*(skill?.placement??.5);
    const depth={net:.16,drop:.21,smash:.83,drive:.65,lift:.88,clear:.89,block:.24,slice:.30}[type];
-   launch(a.id,type,{x:clamp(destX,-half()+.12,half()-.12),y:-dir*deep()*depth},(b.x-a.x)*-dir<0?'back':'fore',0,false,cpuPower);break;
+   a.jumpStroke=type==='smash'&&!!s.plan.jumpSmash;
+   const hand=s.plan.overhead&&b.z>=2?s.plan.hand:(b.x-a.x)*-dir<0?'back':'fore';
+   launch(a.id,type,{x:clamp(destX,-half()+.12,half()-.12),y:-dir*deep()*depth},hand,0,false,cpuPower);break;
   }
  }
  function resize(w,l){const rx=w/settings.width,ry=l/settings.length;settings.width=w;settings.length=l;
+  if(s.lastShot?.trail&&(rx!==1||ry!==1))delete s.lastShot.trail;
   for(const q of [...s.players,...(s.ball?[s.ball]:[])]){q.x*=rx;q.y*=ry;if('vx' in q){q.vx*=rx;q.vy*=ry;}}
+  for(const lane of s.lanes)if(lane)lane.x*=rx;
   if(s.phase==='rally')forecast();
  }
- return {s,start,tick,jump,swing,preview,resize,reachable,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:judgeTiming};
+ return {s,start,tick,jump,swing,preview,resize,reachable,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
 }

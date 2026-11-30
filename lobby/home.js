@@ -30,6 +30,7 @@ function icon(name, className = 'icon') {
   use.setAttribute('href', '/vendor/lucide/lobby.svg#' + name);
   svg.append(use); return svg;
 }
+function updateChip() { const chip = element('span', '업데이트 중', 'update-chip'); return chip; }
 function lockChip(text = '잠금') {
   const chip = element('span', undefined, 'lock-chip');
   chip.append(icon('lock'), text); return chip;
@@ -61,7 +62,7 @@ function showAccount() {
 }
 const ready = accountRequest('me').catch(() => { authAvailable = false; });
 const names = { login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
-  multi:'멀티 플레이', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
+  multi:'멀티 플레이', view:'시점 선택', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = {
   friends:'친구 추가와 초대 기능은 추후에 업데이트할 예정입니다.',
   alerts:'새 알림이 없습니다. 친구 초대 알림은 멀티 플레이 업데이트 후 제공됩니다.',
@@ -179,7 +180,7 @@ function showShop() {
 function showSettings() {
   const key = 'astra-doubles-settings';
   function read() { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } }
-  for (const [name, label, min, max] of [['sensitivity','마우스 감도',.25,2.5],['swingLook','스윙 중 시점 감도',.05,.8],['volume','타구 음량',0,1]]) {
+  for (const [name, label, min, max] of [['sensitivity','마우스 감도',.25,2.5],['swingLook','스윙 중 시점 감도',.05,.8],['volume','타구 음량',0,1],['pace','게임 속도',.6,1]]) {
     const wrap = element('label',label,'field'), input = element('input'), value = element('output');
     input.type='range'; input.min=min; input.max=max; input.step=.05; input.value=read()[name] ?? defaults[name]; input.setAttribute('aria-label',label);
     const display=()=>{value.textContent=name==='sensitivity'?Number(input.value).toFixed(2)+'×':Math.round(input.value*100)+'%';};
@@ -196,6 +197,29 @@ function show(name, mode = 'reset') {
   else trail[trail.length - 1] = name;
   render(name);
 }
+// Viewpoint choice before a game (user 2026-11-30): third person (new, playable) or first person (in development).
+let viewTarget = '/play/';
+function showView() {
+  // Third person is the same game page seen from behind (?view=third), keeping the mode (e.g. practice).
+  const url = new URL(viewTarget, location.origin); url.searchParams.set('view', 'third');
+  const third = url.pathname + url.search, list = element('div', undefined, 'modes view-modes');
+  const option = (href, label, sub, iconName, chip) => {
+    const a = element('a', undefined, 'mode'); a.href = href;
+    const i = element('i'); i.append(icon(iconName)); const span = element('span'); span.append(element('strong', label), element('small', sub));
+    a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
+  };
+  body.append(element('p', '플레이할 시점을 고르세요.'));
+  list.append(option(third, '3인칭', '플레이 가능 · 업데이트 중 (미완성) · 피드백 환영', 'play', updateChip()),
+    option(viewTarget, '1인칭', '선수 눈높이 · 개발 중 (미리 보기)', 'crosshair', lockChip('개발 중')));
+  body.append(list);
+}
+// Phones and tablets go straight to the mobile third-person page (no first person there).
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
+document.querySelectorAll('a.mode[href^="/play/"]').forEach(a => a.addEventListener('click', event => {
+  event.preventDefault();
+  if (touchOnly) { location.href = a.getAttribute('href').replace('/play/', '/m/'); return; }
+  viewTarget = a.getAttribute('href'); show('view');
+}));
 function render(name) {
   title.textContent = names[name]; body.replaceChildren(); panel.dataset.panel = name;
   if (!panel.open) panel.showModal();
@@ -203,6 +227,7 @@ function render(name) {
   if (name==='login' || name==='register') return showAuth(name==='register');
   if (name==='profile') return showProfile();
   if (name==='settings') return showSettings();
+  if (name==='view') return showView();
   if (name==='achievements') {
     const progress=readProgress(),list=element('ul',undefined,'rows');
     body.append(element('p','이 브라우저에서 달성한 기록입니다.'));

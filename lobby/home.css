@@ -50,3 +50,8 @@ dialog[data-panel=shop]{width:min(660px,calc(100% - 30px))}dialog[data-panel=pro
 .price{display:grid;justify-items:end;gap:5px;flex:none}.price b{display:inline-flex;align-items:center;gap:4px;font:700 13px Arial;color:#ffe08a}.price b .icon{width:14px;height:14px}.price em{font-style:normal;font-size:11px;font-weight:800;color:#15230d;background:var(--lime);padding:4px 8px;border-radius:2px}
 #panel-body .note{font-size:11.5px;color:#8ea0a5;margin-top:12px}
 
+
+.view-modes{margin-top:10px}#panel-body .view-modes a.mode,#panel-body .view-modes a.mode *{text-decoration:none}.view-modes .mode{min-height:64px;color:#fff}.view-modes .mode strong{color:#fff}.view-modes .mode small{color:#bcd0d4}.view-modes .mode .icon{color:var(--lime)}.view-modes .mode:first-child{background:var(--lime)}.view-modes .mode:first-child strong,.view-modes .mode:first-child small,.view-modes .mode:first-child .icon{color:#15230d}.view-modes .lock-chip{margin-left:auto}
+
+/* Third person is playable while still being updated (user 2026-11-30). */
+.update-chip{flex:none;font-size:11px;font-weight:700;color:#182012;background:#ffcf5a;border-radius:999px;padding:3px 8px;margin-left:auto}

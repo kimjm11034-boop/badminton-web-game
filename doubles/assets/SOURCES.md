@@ -14,7 +14,7 @@ Stanislas Perrin이 2002년에 촬영한 깃털 셔틀콕 사진을 사용했다
 
 라켓은 기존 [Astra-Court Blender 프로젝트](../../court-studio/Astra-Court.blend)에서 분리해 내보냈다. 세로 21줄과 가로 23줄, 나선형 그립, 샤프트와 프레임이 들어 있다. 1인칭 포핸드와 백핸드가 사용하는 타점은 그립 원점에서 455 mm 떨어진 스트링 중심이다. 값은 라켓 GLB 노드의 stringBedHeight에 저장했다.
 
-파트너와 상대 두 명은 새 선수 메시를 공유한다. 가상 선수 정면 원화를 TripoSR로 복원한 뒤 Blender에서 몸통과 유니폼을 기존 리그의 기준 자세에 맞췄다. 얼굴, 손가락, 코트화는 기존 GameMog/MakeHuman 기반 메시를 보완에 사용했다. 66개 관절의 이름과 초기 바인딩 행렬, 기존 67클립의 관절·라켓 애니메이션 샘플은 비교 테스트로 확인했다. 뒷면과 깊이는 단일 시점 추정이다. [편집용 선수 파일](player-source/Athlete.blend) · [게임용 메시](player.glb) · [세 자세 렌더](../evidence/player-motions.png) · [기존 모션 출처](../../court-studio/SOURCES.md)
+파트너와 상대 두 명은 같은 선수 메시를 공유한다. 2026-11-28에 사용자가 준 A자 정면 원화([입력](player-source/trellis-input.png), 이전 [원화](player-source/concept.png)와 같은 디자인)를 [TRELLIS](https://github.com/microsoft/TRELLIS)(Microsoft, MIT 라이선스)의 Hugging Face 공개 Space(trellis-community/TRELLIS, seed 1234, mesh_simplify 0.7, 텍스처 2048)로 3D 변환했다. [생성 원본](player-source/trellis-athlete.glb)은 정점 18,993개·삼각형 30,684개다. `tools/player_v3_prepare.py`가 정면 정사영 렌더([이미지](player-source/trellis-front.png))에서 MediaPipe로 관절을 찾고([좌표](player-source/trellis-landmarks.json)) 텍스처 색으로 유니폼 면(상대 팀 색 변환 대상)을 나누며, `tools/build-player-v3.mjs`가 기존 66본 골격에 맞춘다: 기존 관절→새 관절 박판 스플라인으로 기존 스킨 몸을 옮겨 가까운 정점의 가중치를 옮기고, 기존 뼈 방향에 새 뼈 길이를 쓴 바인드 자세로 메시를 다시 세운다. 67개 클립의 회전은 그대로이며 루트·쇄골 이동과 라켓 키는 새 길이에 맞게 다시 계산했다. 뒷면과 손가락은 단일 이미지 추정이라 단순하다. 이전 TripoSR 복원 메시와 [편집용 파일](player-source/Athlete.blend)은 git 이력과 player-source에 남아 있다. [기존 모션 출처](../../court-studio/SOURCES.md)
 
 ## 경기장과 소리
 
