@@ -1948,3 +1948,12 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 운영 D1에 0002_ranked_log.sql 적용(--remote). 게임 서버 mwg-server 배포(버전 49093838-3abf-4996-bfe3-64f449922090).
 - 커밋 c6be6ac main 푸시 → Vercel 자동 배포 확인: gear.js(스타터 화이트)·simulation.js(pressure) 새 버전, /play/·/m/·/api 200, 마스터 로그인 standing {rank, wins, streak}.
 - .gitignore에 tests/three-keys·gear·pressure 허용 추가. 배포 전 npm test 109/109. writer: Claude.
+
+## 2026-12-04 · Claude · 모바일·조작법 안내 갱신, GitHub 정리, 배포
+
+- 사용자 요청: 모바일도 업데이트, 모바일과 웹 조작법 업데이트, 파일 정리한 대로 GitHub 내용 다시 정리, 배포.
+- 안내 문구: 로비 게임 시작 설명(PC: 방향키·W/Q/E·Shift·Space·코스·5단계 / 모바일: 고정 조이스틱·버튼·조이스틱 방향 코스), 로비 튜토리얼 카드 '샷을 골라 코치와 레슨 · 내 타이밍 익히기', play/index.html 예전 마우스 안내 문장 삭제, m/index.html '드래그 → 스윙' 표시 삭제. 모바일 가로 화면 안내 문구를 점수판 아래로 조금 내림.
+- README 다시 정리: 소개(키보드 3키·코스·5단계·랠리 압박·레슨·장비·강등), 스크린샷 7장 새로 찍음(match, lesson, controls, shop, match-intro, mobile, lobby; follow-through 유지, tier-select·profile 삭제), 게임 모드(튜토리얼=레슨), 조작법(키보드 기본·마우스·모바일), 타구표는 마우스용으로 표시, 타이밍 5단계 표, 랠리 압박, 등급·승급·강등, 상점과 장비, 프로젝트 구조(gear.js·racket-model.js 등), 에셋(라켓 모델), 로드맵, 테스트 배지 109.
+- docs/SYSTEMS.md: 새 파일·함수(gear.js, masters.js, racket-model.js, pressure·killChance·gradeFive·laneX·aimShot·레슨·강등)와 '자주 하는 작업' 줄 추가.
+- GitHub 저장소 설명을 '1인칭 …'에서 '배드민턴 간단 웹 온라인 게임 · Three.js · 키보드 3키 조작 · 레슨 · 온라인 대전 · 8단계 등급'으로, 토픽 first-person 제거·multiplayer·cloudflare-workers 추가.
+- 검증: npm test 109/109, build. 서버 코드 변경 없음(웹만 배포). writer: Claude.

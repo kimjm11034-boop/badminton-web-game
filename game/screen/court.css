@@ -336,7 +336,7 @@ body.mobile #arena #power-gauge .pg-head span{display:inline;font-size:11px;colo
 body.mobile #arena #power-gauge .pg-bar{display:flex;gap:2px;padding:4px;background:rgba(9,17,23,.6);border-radius:7px;filter:none;box-shadow:none}
 body.mobile #arena #power-gauge .pg-bar i{width:9px;height:12px;transform:none;border:0;border-radius:2px;background:#ffffff1c;box-shadow:none;animation:none}
 body.mobile #arena #power-gauge .pg-bar s{inset:auto 0 0 0;width:100%;height:calc(var(--f,0)*100%);border-radius:2px;box-shadow:none}
-body.mobile #arena #match-hud{top:calc(max(8px,env(safe-area-inset-top)) + 56px);text-shadow:0 1px 4px #000c}
+body.mobile #arena #match-hud{top:calc(max(8px,env(safe-area-inset-top)) + 70px);text-shadow:0 1px 4px #000c}
 body.mobile #arena #call{font-size:clamp(15px,4vw,20px);font-weight:700;letter-spacing:-.02em}
 body.mobile #arena #detail{font-size:11.5px;color:#d7e0e1}
 body.mobile #arena #rally{font-size:10.5px}

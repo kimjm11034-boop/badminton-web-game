@@ -263,8 +263,8 @@ function showView() {
   list.append(option(game.pathname + game.search, '싱글 플레이', '단식·복식 · 상대 난이도 선택 · 21점 승급전', 'racket'), multi);
   body.append(list);
   body.append(element('p', touchOnly
-    ? '왼쪽 아래 조이스틱으로 움직이고, 오른쪽 화면을 드래그해 스윙합니다. 드래그 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.'
-    : 'WASD로 움직이고, 마우스를 클릭 없이 흔들어 스윙합니다(설정에서 방향키 + 키보드 샷으로 바꿀 수 있습니다). 흔드는 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.', 'view-help'));
+    ? '왼쪽 아래 조이스틱으로 움직이고, 오른쪽 아래 공격 · 올리기 · 놓기 버튼으로 칩니다. 콕 위치에 맞는 샷이 알아서 나가고, 누르는 순간 조이스틱 방향(왼쪽 · 가운데 · 오른쪽)이 코스입니다. 타이밍은 EARLY · GOOD · PERFECT · BAD · LATE 5단계입니다.'
+    : '방향키로 움직이고 W 공격 · Q 올리기 · E 놓기로 칩니다(Shift 대시, Space 점프). 콕 위치에 맞는 샷이 알아서 나가고, 누르는 순간 ← ↑ → 가 코스입니다. 타이밍은 EARLY · GOOD · PERFECT · BAD · LATE 5단계입니다. 설정에서 키를 바꾸거나 마우스 흔들기로 바꿀 수 있습니다.', 'view-help'));
 }
 // Multi play (12-02, 2nd round): 친구 초대 (a room code friends share) or 빠른 대전 (random players online, 21 points).
 // Both offer singles and doubles; the game server (Cloudflare) runs the match, so everyone sees the same rally.

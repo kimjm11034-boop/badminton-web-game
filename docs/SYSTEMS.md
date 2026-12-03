@@ -7,24 +7,27 @@
 
 | 시스템 | 폴더 | 파일 | 맡는 일 | 관련 테스트 |
 |---|---|---|---|---|
-| 경기 규칙·AI·물리 | `game/rules/` | `simulation.js` | 득점·서브 순서, 타구 판정(readFlick·keyShot), 착지 계산, AI 이동·로테이션·타구, 연습 피드 | `doubles`, `rotation`, `focus`, `multiplayer` |
+| 경기 규칙·AI·물리 | `game/rules/` | `simulation.js` | 득점·서브 순서, 타구 판정(readFlick·**keyShot 3키**), 타이밍 5단계·삑샷(`gradeFive`), 코스(`laneX`·`aimShot`), **랠리 압박**(`pressure`·`killChance`), 장비 효과(`gearEffect`), 착지 계산, AI 이동·로테이션·타구, **레슨 코치**(`feed`·`lesson`·`coachReturn`) | `doubles`, `rotation`, `focus`, `multiplayer`, `three-keys`, `pressure` |
 | | | `physics.js` | 셔틀 비행(항력·적분), 샷별 발사 조건 | `physics`, `controls-v2`, `v6` |
-| | | `ranks.js` | 8단계 등급, 승급, AI 연습 강화(`practiceSkill`) | `ranks` |
-| 경기 화면·입력·HUD | `game/screen/` | `match.js` | 경기 시작·메뉴·설정·난이도 모달, 마우스 플릭·키보드·모바일 입력, HUD(점수·파워·타이밍), 튜토리얼, 온라인 진행 | (브라우저 확인) |
+| | | `ranks.js` | 8단계 등급, 승급·**3연패 강등**(`applyResult`·`replay`), AI 연습 강화(`practiceSkill`) | `ranks` |
+| | | `gear.js` | 상점 장비 목록: 라켓·신발 능력치, 유니폼, 그립 색, 코스튬 (서버도 id로 조회) | `gear` |
+| | | `masters.js` | 개발자 마스터 계정 이름 | `lobby` |
+| 경기 화면·입력·HUD | `game/screen/` | `match.js` | 경기 시작·메뉴·설정·난이도 모달, **키보드(기본)·마우스·모바일 버튼** 입력과 키 설정, HUD(점수·파워·판정), **레슨**(샷 선택 창·코치·콕 남기기), 온라인 진행(내 위치 우선·화면 보간) | (브라우저 확인) |
 | | | `court.css` | 경기 화면 스타일 | |
-| 3D 장면·카메라·선수 | `game/render/` | `court.js` | 코트·경기장 렌더, **카메라(`preset`·`chase`)**, 내 라켓 표시(`poseOwn`), 착지 표시, 타격 효과 | `racket-face`(일부) |
+| 3D 장면·카메라·선수 | `game/render/` | `court.js` | 코트·경기장 렌더, **카메라(`preset`·`chase`)**, 내 라켓 표시(`poseOwn`), 착지 표시, **바닥의 콕(미끄러짐·레슨 때 남기기)**, 콕을 가리는 선수 반투명 | `racket-face`(일부) |
+| | | `racket-model.js` | 내 라켓 모델(참고 디자인 시트: 프레임·네온 띠·스트링·그립) | |
 | | | `arena.js` · `crowd.js` | 관중석·전광판 · 관중 | |
-| | | `figure.js` | 장난감 선수 몸(머리·몸통·손·발) | |
+| | | `figure.js` | 장난감 선수 몸(머리·몸통·손·발), 유니폼 색(`paintFigure`), 코스튬(`dressHead`) | |
 | | | `player-motion.js` · `motion-rules.js` | 상대·파트너 모션(클립 재생·발놀림·타점 맞춤) | `player-motion`, `doubles-player` |
 | 라켓 스윙 | `game/racket/` | `swing.js` | 내 라켓의 **준비 자세·콕 추적·백스윙·스윙 경로·임팩트 면 정렬·팔로스루와 마무리 유지·손 도달 48cm**, 마우스 제스처 추적 | `racket-face`, `third` |
 | | | `config.js` | 스윙 감도 등 조정값 | |
-| 튜토리얼·조작법 그림 | `game/guide/` | `guide.js` | 조작법 창 애니메이션·튜토리얼 안내 | |
+| 조작법 그림 | `game/guide/` | `guide.js` | 조작법 창: 키보드 3키·타이밍 5단계·코스 그림, 마우스 타법표, 모바일 버튼 | |
 | 타구음 | `game/audio/` | `impact-audio.js` | 타구음 재생(세기·거리·방향) | |
 | 온라인 | `game/online/` | `online.js` | 방·빠른 대전 소켓 클라이언트 | `multiplayer` |
 | 모델·소리 | `game/assets/` | `*.glb`, `audio/`, `clip-contacts.json` | 선수·라켓·셔틀 모델, 타구음. 제작 원본은 `player-source/`, `source/` (서버·배포 제외) | |
-| 로비 | `lobby/` | `home.js` · `home.css` · `catalog.js` · `spotlight.js` · `progress.js` · `sync.js` · `accounts.mjs` | 첫 화면 메뉴, 상점·보상, 프로필, 계정 동기화, 로컬 계정 API | `lobby`, `ranks` |
+| 로비 | `lobby/` | `home.js` · `home.css` · `catalog.js` · `spotlight.js` · `progress.js` · `sync.js` · `accounts.mjs` | 첫 화면 메뉴, **상점(장비 장착)**·등급 보상, 프로필, 계정 동기화(설정·장비), 로컬 계정 API | `lobby`, `ranks` |
 | 페이지 진입점 | `index.html` · `play/` · `m/` | | 로비 · 경기(PC) · 경기(모바일). URL은 유지 | |
-| 멀티 서버 | `server/` | `src/*.js`, `wrangler.toml` | Cloudflare Worker(계정·방·대기열). `game/rules/`를 그대로 가져다 쓴다 | `multiplayer` |
+| 멀티 서버 | `server/` | `src/*.js`, `migrations/*.sql`, `wrangler.toml` | Cloudflare Worker(계정·등급 기록·방·대기열). `game/rules/`를 그대로 가져다 쓴다. DB 변경은 `wrangler d1 migrations apply mwg --remote` | `multiplayer` |
 | 개발·배포 | 루트 · `tools/` | `dev-server.mjs` · `tools/build-playtest.mjs` · `vercel.json` | 로컬 서버(5173) · 배포 빌드 · Vercel 설정. `game/` 아래 런타임 파일은 **자동 허용·자동 배포** | |
 | 제작 도구 | `tools/` | 모델·모션 제작 스크립트 | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
 | 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음 | |
@@ -34,6 +37,10 @@
 
 | 하고 싶은 것 | 열 곳 |
 |---|---|
+| 키보드 샷 종류·코스·판정·파워 | `game/rules/simulation.js` → `keyShot`, `laneX`, `gradeFive`, `GRADE_EFFECT`; 키 입력은 `game/screen/match.js` → `keyboardShot` |
+| 랠리 압박·득점 확률 | `game/rules/simulation.js` → `pressure`, `killChance` |
+| 상점 장비·능력치 | `game/rules/gear.js` (목록), `simulation.js` → `gearEffect` (효과), `lobby/home.js` → `showShop` (화면) |
+| 레슨(튜토리얼) | `game/screen/match.js` → `LESSONS`·`startLesson`·`tutTick`, `simulation.js` → `FEEDS`·`coachReturn` |
 | 라켓 준비 자세·추적·스윙 모양·면 각도 | `game/racket/swing.js` (+ 넘겨주는 값은 `game/render/court.js`의 `poseOwn` 아래 `toyMotion.update` 호출부) |
 | 카메라 거리·높이·시야 | `game/render/court.js` → `preset()`, `chase()` |
 | 상대·파트너 AI 실력, 로테이션 | `game/rules/simulation.js` (AI 이동·타구), `game/rules/ranks.js` (등급 수치) |
