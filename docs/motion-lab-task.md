@@ -1826,4 +1826,4 @@
 - 장비 능력치 효과는 원래 구현되어 있지 않아(미리 보기) 장착만 저장된다.
 - 로컬(wrangler dev D1)에 두 계정 생성, 로그인 master:true 확인. 브라우저: 로비 'kimjaemin 초심 마스터', 상점 장착 동작(.cache/master-shop.png), 난이도 8개 모두 열림.
 - 검증: npm test 94/94(tests/lobby 마스터 테스트 추가), wrangler deploy --dry-run.
-- 상태: 운영 서버·사이트에는 아직 배포하지 않음(운영 계정 생성은 배포 후). writer: Claude.
+- 배포(사용자 요청): 커밋 a61aa08 main 푸시(Vercel 자동 배포, masters.js 반영 확인), mwg-server 버전 debf6de2-eec5-47d6-a6fb-a1f1fe5a4262. 운영 서버에 두 계정 생성(201), 로그인 master:true 확인. writer: Claude.
