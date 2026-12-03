@@ -1816,3 +1816,14 @@
 - 커밋 94c9f1c(main, 109개 파일: Wii식 스윙·영상식 준비 자세, AI 전 등급 상향, 시스템별 폴더 정리·1인칭 보관, 카메라 뒤로·화각 +4°, README, 멀티 서버 소스) → origin/main 푸시. Vercel 자동 배포 확인: https://badminton-web-game.vercel.app 의 game/racket/swing.js(WII.cross)·court.js(h 4.11·back 5.4) 새 버전, /play/ 200, /api 프록시 200.
 - 게임 서버: game/rules(ranks.js) 변경을 반영하려고 server에서 npx wrangler deploy. mwg-server 버전 1332a066-45b0-4747-8534-f41669d9c74d.
 - 커밋 전 npm test 93/93. writer: Claude.
+
+## 2026-12-03 · Claude · 개발자 마스터 계정 2개
+
+- 사용자 요청: 개발자 전용 마스터 계정 2개(kimjaemin, kimjaemin1). 로그인하면 상점 등 모든 기능을 쓸 수 있게.
+- game/rules/masters.js(신규): MASTER_ACCOUNTS 이름 목록, isMaster, minPassword(마스터 이름만 4자 이상 허용, 일반 계정은 그대로 8자). 비밀번호는 코드·문서에 두지 않고 계정 DB에 솔트+해시로만 저장된다.
+- server/src/accounts.js, lobby/accounts.mjs: 프로필에 master 표시, 비밀번호 길이 검사에 minPassword 적용.
+- lobby/home.js·home.css: 마스터 배지, 상점 코인 ∞·모든 장비 열림·카테고리별 장착(astra-equipment, lobby/sync.js로 계정 동기화), 등급 보상 전부 '사용 가능'. game/screen/match.js: 랭크 경기 모든 등급 선택 가능(승급 집계는 내 등급 경기만, 서버 규칙 그대로).
+- 장비 능력치 효과는 원래 구현되어 있지 않아(미리 보기) 장착만 저장된다.
+- 로컬(wrangler dev D1)에 두 계정 생성, 로그인 master:true 확인. 브라우저: 로비 'kimjaemin 초심 마스터', 상점 장착 동작(.cache/master-shop.png), 난이도 8개 모두 열림.
+- 검증: npm test 94/94(tests/lobby 마스터 테스트 추가), wrangler deploy --dry-run.
+- 상태: 운영 서버·사이트에는 아직 배포하지 않음(운영 계정 생성은 배포 후). writer: Claude.

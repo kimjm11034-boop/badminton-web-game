@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { standing, tiers, winsToPromote } from '../game/rules/ranks.js';
+import { isMaster, minPassword } from '../game/rules/masters.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -51,6 +52,7 @@ export function createAccounts(file) {
     const user = db.prepare('SELECT name FROM accounts WHERE id=?').get(account);
     user.logins = db.prepare('SELECT at FROM logins WHERE account=? ORDER BY id DESC LIMIT 5').all(account).map(row => row.at);
     user.standing = career(account);
+    user.master = isMaster(user.name);
     return user;
   }
   async function readJson(req) {
@@ -100,7 +102,7 @@ export function createAccounts(file) {
       const data = await readJson(req);
       const name = typeof data?.name === 'string' ? data.name.trim().normalize('NFC') : '';
       const password = data?.password;
-      if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < 8 || password.length > 128)
+      if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < minPassword(name) || password.length > 128)
         deny(400, '아이디는 한글·영문·숫자·밑줄 2~20자, 비밀번호는 8~128자로 입력하세요.');
       let account = db.prepare('SELECT * FROM accounts WHERE name=?').get(name);
       const registering = action === 'register';

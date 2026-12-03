@@ -2,6 +2,7 @@
 // `data`, the player's saved settings / tutorial calibration / achievements (12-02).
 // Passwords: PBKDF2-SHA256 (Workers' WebCrypto; 100k iterations is the platform maximum), per-account salt.
 import {standing, tiers, winsToPromote} from '../../game/rules/ranks.js';
+import {isMaster, minPassword} from '../../game/rules/masters.js';
 
 const cookieName = 'astra_session', week = 7 * 24 * 3600, DATA_LIMIT = 32 * 1024;
 const enc = new TextEncoder();
@@ -41,7 +42,7 @@ async function profile(env, account) {
   const user = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first();
   const {results} = await env.DB.prepare('SELECT at FROM logins WHERE account = ? ORDER BY id DESC LIMIT 5').bind(account).all();
   const online = await env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(account).first();
-  return {name: user.name, logins: results.map(r => r.at), standing: await career(env, account), online: {games: online.games, wins: online.wins}};
+  return {name: user.name, master: isMaster(user.name), logins: results.map(r => r.at), standing: await career(env, account), online: {games: online.games, wins: online.wins}};
 }
 async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
@@ -93,7 +94,7 @@ export async function handleAccount(request, env, action) {
     throttle(request.headers.get('CF-Connecting-IP') || 'local');
     const data = await readJson(request);
     const name = typeof data?.name === 'string' ? data.name.trim().normalize('NFC') : '', password = data?.password;
-    if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < 8 || password.length > 128)
+    if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < minPassword(name) || password.length > 128)
       deny(400, '아이디는 한글·영문·숫자·밑줄 2~20자, 비밀번호는 8~128자로 입력하세요.');
     const registering = action === 'register';
     let account = await env.DB.prepare('SELECT * FROM accounts WHERE name = ?').bind(name).first();

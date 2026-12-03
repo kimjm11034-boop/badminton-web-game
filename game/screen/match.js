@@ -160,9 +160,9 @@ function refreshRank(){
 const bar=(label,value)=>`<span class="stat"><em>${label}</em><i style="--v:${Math.max(.06,Math.min(1,value)).toFixed(2)}"></i></span>`;
 function renderTiers(){
  const list=$('tier-list');list.replaceChildren();
- $('tier-note').textContent=practice?'AI 연습은 모든 난이도를 고를 수 있습니다. 승급에는 집계되지 않습니다.':'내 등급 '+tiers[progress.rank].name+'부터 초심까지 고를 수 있습니다. 내 등급 경기만 승급에 집계됩니다.';
+ $('tier-note').textContent=account?.master&&!practice?'마스터 계정 · 모든 등급을 고를 수 있습니다. 내 등급 경기만 승급에 집계됩니다.':practice?'AI 연습은 모든 난이도를 고를 수 있습니다. 승급에는 집계되지 않습니다.':'내 등급 '+tiers[progress.rank].name+'부터 초심까지 고를 수 있습니다. 내 등급 경기만 승급에 집계됩니다.';
  tiers.forEach((tier,i)=>{
-  const open=selectable(i,progress,practice),mine=!practice&&i===progress.rank,cleared=!practice&&i<progress.rank;
+  const open=selectable(i,progress,practice)||Boolean(account?.master),mine=!practice&&i===progress.rank,cleared=!practice&&i<progress.rank;
   const li=document.createElement('li'),row=document.createElement('button');
   const current=picking==='mate'?chosenMate:chosen;
   row.type='button';row.className='tier-row'+(i===current?' chosen':'')+(mine?' mine':'');row.disabled=!open;
@@ -181,7 +181,7 @@ setChosen(chosen);setMate(chosenMate);
 accountCall('me').then(user=>{
  if(!user?.standing)return;
  account=user;const followed=chosen===progress.rank;progress=user.standing;
- if(!matchId&&(followed||!selectable(chosen,progress,practice)))setChosen(progress.rank);else refreshRank();
+ if(!matchId&&(followed||!(selectable(chosen,progress,practice)||user.master)))setChosen(progress.rank);else refreshRank();
 }).catch(()=>{});
 // The learned profile shapes real games only (the tutorial measures the raw swing).
 settings.calib=tutorial?null:calib;

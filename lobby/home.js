@@ -54,6 +54,7 @@ async function accountRequest(action, values) {
   showAccount();
 }
 // "아이디 B조" — the tier earned in single play follows the signed-in name.
+function masterBadge() { const badge = element('em', '마스터', 'tier master'); return badge; }
 function tierBadge(standing) {
   const badge = element('em', tiers[standing.rank].name, 'tier');
   badge.dataset.rank = standing.rank;
@@ -61,7 +62,7 @@ function tierBadge(standing) {
 }
 function showAccount() {
   if (!user) { accountLabel.textContent = '로그인'; return; }
-  accountLabel.replaceChildren(user.name, ' ', tierBadge(user.standing));
+  accountLabel.replaceChildren(user.name, ' ', tierBadge(user.standing), ...(user.master ? [' ', masterBadge()] : []));
 }
 const ready = accountRequest('me').catch(() => { authAvailable = false; });
 const names = { login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
@@ -121,6 +122,7 @@ function showProfile() {
   }
   const heading = element('h3', user.name + ' ', 'profile-name');
   heading.append(tierBadge(user.standing));
+  if (user.master) heading.append(masterBadge());
   body.append(heading, rankCard(user.standing), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   for (const time of user.logins) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
@@ -130,43 +132,57 @@ function showProfile() {
     try { await accountRequest('logout',{}); if (logout.isConnected) show('profile', 'replace'); }
     catch (err) { status.textContent = err.message; logout.disabled = false; }
   });
-  body.append(list,logout,status,rewardList(user.standing));
+  body.append(list,logout,status,rewardList(user.standing, user.master));
 }
 // Profile cosmetics per tier: shown as a roadmap, all locked until the progression update.
-function rewardList(standing) {
+function rewardList(standing, master = false) {
   const box = element('section', undefined, 'rewards');
   box.append(element('h3', '등급 보상 · 프로필 꾸미기'),
-    element('p', '승급할 때마다 프로필을 꾸밀 수 있는 보상을 얻습니다. 아직 모든 보상이 잠겨 있으며 추후 업데이트할 예정입니다.'));
+    element('p', master ? '마스터 계정 · 모든 등급 보상이 열려 있습니다.' : '승급할 때마다 프로필을 꾸밀 수 있는 보상을 얻습니다. 아직 모든 보상이 잠겨 있으며 추후 업데이트할 예정입니다.'));
   const list = element('ol', undefined, 'reward-list');
   for (const reward of rewards) {
-    const item = element('li', undefined, standing.rank >= reward.tier ? 'reached' : '');
+    const item = element('li', undefined, master || standing.rank >= reward.tier ? 'reached' : '');
     const tile = element('span', undefined, 'reward-icon'); tile.append(icon(reward.icon));
     const copy = element('span', undefined, 'reward-copy');
     copy.append(element('strong', reward.name), element('small', tiers[reward.tier].name + ' 승급 시 획득 · ' + reward.detail));
-    item.append(tile, copy, lockChip('추후 업데이트'));
+    item.append(tile, copy, master ? element('em', '사용 가능', 'open-chip') : lockChip('추후 업데이트'));
     list.append(item);
   }
   box.append(list); return box;
 }
 // Shop preview: coins from wins buy equipment. Everything except the starter kit is locked for now.
+// Master accounts (12-03): unlimited coins, every item unlocked and equippable (saved per category, synced).
+const equipKey = 'astra-equipment';
+function readEquipment() { try { return JSON.parse(localStorage.getItem(equipKey)) || {}; } catch { return {}; } }
 function showShop() {
+  const master = Boolean(user?.master), equipped = readEquipment();
   const wallet = element('div', undefined, 'wallet');
-  const coins = element('span', undefined, 'coins'); coins.append(icon('coins'), element('b', '0'), ' 코인');
-  wallet.append(coins, element('small', '경기에서 이길수록 코인을 얻어 장비를 살 수 있습니다. 코인과 구매 기능은 추후 업데이트할 예정입니다.'), lockChip());
+  const coins = element('span', undefined, 'coins'); coins.append(icon('coins'), element('b', master ? '∞' : '0'), ' 코인');
+  if (master) wallet.append(coins, element('small', '마스터 계정 · 모든 장비가 열려 있어 바로 장착할 수 있습니다.'), masterBadge());
+  else wallet.append(coins, element('small', '경기에서 이길수록 코인을 얻어 장비를 살 수 있습니다. 코인과 구매 기능은 추후 업데이트할 예정입니다.'), lockChip());
   const tabs = element('div', undefined, 'shop-tabs'); tabs.setAttribute('role', 'tablist');
   const shelf = element('ul', undefined, 'shelf');
   function open(category) {
     for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.id === category.id));
     shelf.replaceChildren();
+    const current = master ? (equipped[category.id] ?? category.items.find(i => i.owned)?.name) : null;
     for (const item of category.items) {
-      const row = element('li', undefined, item.owned ? 'owned' : 'locked');
+      const row = element('li', undefined, item.owned || master ? 'owned' : 'locked');
       const preview = element('span', undefined, 'preview'); preview.append(icon(category.icon));
       const copy = element('span', undefined, 'item-copy');
       const specs = element('span', undefined, 'specs');
       for (const [k, v] of item.specs) specs.append(element('span', k + ' ' + v));
       copy.append(element('strong', item.name), specs, element('small', item.effect));
       const side = element('span', undefined, 'price');
-      if (item.owned) side.append(element('em', '장착 중'));
+      if (master) {
+        if (item.name === current) side.append(element('em', '장착 중'));
+        else side.append(button('장착', () => {
+          equipped[category.id] = item.name;
+          try { localStorage.setItem(equipKey, JSON.stringify(equipped)); } catch {}
+          queueSync(); open(category);
+        }, 'equip'));
+      }
+      else if (item.owned) side.append(element('em', '장착 중'));
       else { const cost = element('b'); cost.append(icon('coins'), item.price.toLocaleString('ko-KR')); side.append(cost, lockChip()); }
       row.append(preview, copy, side); shelf.append(row);
     }
@@ -176,7 +192,7 @@ function showShop() {
     tab.setAttribute('role', 'tab'); tab.append(icon(category.icon), category.name);
     tab.onclick = () => open(category); tabs.append(tab);
   }
-  body.append(wallet, tabs, shelf, element('p', '모든 장비는 미리 보기입니다. 능력치 효과와 구매는 업데이트 후 적용됩니다.', 'note'));
+  body.append(wallet, tabs, shelf, element('p', master ? '장착한 장비는 계정에 저장됩니다. 능력치 효과는 업데이트 후 경기에 적용됩니다.' : '모든 장비는 미리 보기입니다. 능력치 효과와 구매는 업데이트 후 적용됩니다.', 'note'));
   open(shop[0]);
 }
 function showSettings() {

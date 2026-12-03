@@ -72,3 +72,8 @@ dialog[data-panel=view],dialog[data-panel=multi]{width:min(560px,calc(100% - 30p
 /* 12-02: multi play - match length picker */
 .target-pick{display:flex;gap:6px;margin:4px 0 12px}.target-pick button{flex:1;padding:9px 0;border:1px solid #63808c;border-radius:3px;color:#cbdade;background:#0b1b24}.target-pick button[aria-pressed=true]{border-color:var(--lime);color:var(--lime);font-weight:bold}
 .seg-field{display:grid;gap:5px;margin:6px 0 4px}.seg-field small{color:#cbdade;font-size:13px}
+
+/* Master account (12-03) */
+.tier.master{background:linear-gradient(90deg,#7c5cff,#3fd0ff);color:white}
+.open-chip{flex:none;font-style:normal;font-size:11px;font-weight:800;color:#15230d;background:var(--lime);padding:4px 8px;border-radius:2px}
+.price .equip{font:800 11px/1 inherit;padding:6px 10px;border:1px solid #ddff5888;border-radius:2px;background:transparent;color:var(--lime);cursor:pointer}.price .equip:hover{background:#ddff5822}

@@ -63,3 +63,22 @@ test('account sessions survive reopening, record successful logins and invalidat
     assert.notEqual(stored.prepare('SELECT token FROM sessions').get().token,nextCookie.split('=')[1]);
   } finally { stored.close(); }
 });
+
+test('master accounts: short password allowed only for the master names, profile flagged master', async t => {
+  const { isMaster, minPassword } = await import('../game/rules/masters.js');
+  assert.ok(isMaster('kimjaemin') && isMaster('KimJaemin1') && !isMaster('kimjaemin2') && !isMaster(null));
+  assert.equal(minPassword('kimjaemin'), 4); assert.equal(minPassword('someone'), 8);
+  const dir = await mkdtemp(path.join(tmpdir(), 'astra-master-'));
+  const accounts = createAccounts(path.join(dir, 'accounts.sqlite'));
+  const server = http.createServer((req, res) => accounts.handle(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); await rm(dir, { recursive: true, force: true }); });
+  const root = 'http://127.0.0.1:' + server.address().port + '/api/account/';
+  const send = (action, data) => fetch(root + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  assert.equal((await send('register', { name: 'ordinary', password: 'abcd' })).status, 400);
+  const made = await send('register', { name: 'kimjaemin', password: 'abcd' });
+  assert.equal(made.status, 201);
+  assert.equal((await made.json()).user.master, true);
+  const other = await send('register', { name: 'ordinary', password: 'abcdefgh' });
+  assert.equal((await other.json()).user.master, false);
+});

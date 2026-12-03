@@ -3,7 +3,7 @@
 // Guests keep everything in this browser only, as before.
 //   - On sign-in the lobby pulls the account copy: the newer side wins for settings and calibration, achievements merge.
 //   - Every local change queues a push (debounced); it is skipped for guests.
-const KEYS = ['astra-third-settings', 'astra-mobile-settings', 'astra-doubles-settings', 'astra-calibration', 'astra-court-achievements'];
+const KEYS = ['astra-third-settings', 'astra-mobile-settings', 'astra-doubles-settings', 'astra-calibration', 'astra-court-achievements', 'astra-equipment'];
 const SIGNED = 'astra-account', CHANGED = 'astra-sync-changed';
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
