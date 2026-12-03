@@ -1809,3 +1809,10 @@
 - 사용자 요청: 카메라 거리 조금 더 뒤로, 화각 조금만 더 넓게.
 - game/render/court.js preset(): 같은 내려다보는 각도를 유지하도록 높이를 거리 비율로 함께 올리고 0.6 m 뒤로, 화각 +4°. PC h 3.65→4.11·back 4.8→5.4·fov 50→54, 모바일 가로 h 4.15→4.63·back 5.2→5.8·fov 54→58, 모바일 세로 h 7.6→8.25·back 7.0→7.6·fov 74→78.
 - 확인: npm test 93/93, 1280×720 연습 화면 캡처(.cache/swing-ref/cam-after.png). 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-03 · Claude · 배포 (사용자 요청)
+
+- 사용자 요청: "배포해줘".
+- 커밋 94c9f1c(main, 109개 파일: Wii식 스윙·영상식 준비 자세, AI 전 등급 상향, 시스템별 폴더 정리·1인칭 보관, 카메라 뒤로·화각 +4°, README, 멀티 서버 소스) → origin/main 푸시. Vercel 자동 배포 확인: https://badminton-web-game.vercel.app 의 game/racket/swing.js(WII.cross)·court.js(h 4.11·back 5.4) 새 버전, /play/ 200, /api 프록시 200.
+- 게임 서버: game/rules(ranks.js) 변경을 반영하려고 server에서 npx wrangler deploy. mwg-server 버전 1332a066-45b0-4747-8534-f41669d9c74d.
+- 커밋 전 npm test 93/93. writer: Claude.
