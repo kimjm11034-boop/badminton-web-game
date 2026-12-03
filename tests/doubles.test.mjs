@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMatch,defaults,readSwing,contactQuality} from '../doubles/simulation.js';
-import {trace,integrate} from '../physics.js';
+import {createMatch,defaults,readSwing,contactQuality} from '../game/rules/simulation.js';
+import {trace,integrate} from '../game/rules/physics.js';
 const stroke=(dx,dy,z,net=false)=>readSwing([{x:0,y:0,t:0},{x:dx,y:dy,t:150}],.15,z,net);
 function strikeAt(type,power,error,y=-3,z=2.4){
  const game=createMatch({...defaults}),s=game.s;game.start();

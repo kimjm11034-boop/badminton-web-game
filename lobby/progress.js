@@ -1,3 +1,4 @@
+import { queueSync } from './sync.js';
 const storageKey = 'astra-court-achievements';
 export const achievements = [
   ['firstServe', '첫 서비스', '싱글 플레이에서 직접 첫 서브 넣기'],
@@ -20,5 +21,6 @@ export function recordShot(shot, rally) {
   if (!keys.some(key => !progress[key])) return;
   for (const key of keys) progress[key] ||= Date.now();
   try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch {}
+  queueSync();
 }
 

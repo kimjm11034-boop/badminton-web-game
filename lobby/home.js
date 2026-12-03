@@ -1,8 +1,9 @@
 import { achievements, readProgress } from './progress.js';
-import { defaults } from '../doubles/simulation.js';
-import {career,tiers,winsToPromote} from '../doubles/ranks.js';
+import { defaults } from '../game/rules/simulation.js';
+import {career,tiers,winsToPromote} from '../game/rules/ranks.js';
 import './spotlight.js';
 import { rewards, shop } from './catalog.js';
+import { markSignedIn, pullAccountData, queueSync } from './sync.js';
 
 const panel = document.querySelector('#panel');
 const body = document.querySelector('#panel-body');
@@ -48,6 +49,8 @@ async function accountRequest(action, values) {
   const data = await response.json();
   if (!response.ok) throw Error(data.error || '계정 정보를 불러오지 못했습니다.');
   user = data.user;
+  // 12-02: signed-in players keep settings, tutorial calibration and achievements on the account.
+  if (user) { markSignedIn(user.name); pullAccountData(); } else markSignedIn(null);
   showAccount();
 }
 // "아이디 B조" — the tier earned in single play follows the signed-in name.
@@ -62,12 +65,11 @@ function showAccount() {
 }
 const ready = accountRequest('me').catch(() => { authAvailable = false; });
 const names = { login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
-  multi:'멀티 플레이', view:'게임 시작', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
+  multi:'멀티 플레이', friend:'친구 초대', quick:'빠른 대전', view:'게임 시작', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = {
   friends:'친구 추가와 초대 기능은 추후에 업데이트할 예정입니다.',
   alerts:'새 알림이 없습니다. 친구 초대 알림은 멀티 플레이 업데이트 후 제공됩니다.',
-  multi:'멀티 플레이는 추후에 업데이트할 예정입니다. 지금은 싱글 플레이와 AI 연습을 이용할 수 있습니다.',
-  privacy:'계정을 만들면 이 게임 서버의 데이터베이스에 아이디, 비밀번호 검증값, 최근 로그인 성공 시각 20건을 저장합니다. 비밀번호는 계정별 솔트를 사용해 해시로 저장합니다. 로그인 유지 쿠키는 7일간 유효하며 로그아웃하면 해당 세션이 해제됩니다. 설정과 도전과제는 이 브라우저에 저장됩니다. 계정 정보에 대한 문의는 아래 연락처로 보내 주세요.',
+  privacy:'계정을 만들면 이 게임 서버의 데이터베이스에 아이디, 비밀번호 검증값, 최근 로그인 성공 시각 20건을 저장합니다. 비밀번호는 계정별 솔트를 사용해 해시로 저장합니다. 로그인 유지 쿠키는 7일간 유효하며 로그아웃하면 해당 세션이 해제됩니다. 로그인하면 게임 설정, 튜토리얼 감도, 도전과제, 온라인 대전 기록도 계정에 저장되어 다른 기기에서 이어집니다. 게스트의 설정과 도전과제는 이 브라우저에만 저장됩니다. 계정 정보에 대한 문의는 아래 연락처로 보내 주세요.',
   terms:'로컬 플레이테스트 버전입니다. 싱글 플레이와 AI 연습은 게스트로도 이용할 수 있습니다. 다른 사람의 계정을 이용하거나 타인의 플레이를 방해하는 행위는 삼가 주세요.',
   contact:'플레이 중 겪은 문제나 개선 의견을 보내 주세요.'
 };
@@ -184,7 +186,7 @@ function showSettings() {
     const wrap = element('label',label,'field'), input = element('input'), value = element('output');
     input.type='range'; input.min=min; input.max=max; input.step=.05; input.value=read()[name] ?? defaults[name]; input.setAttribute('aria-label',label);
     const display=()=>{value.textContent=name==='sensitivity'?Number(input.value).toFixed(2)+'×':Math.round(input.value*100)+'%';};
-    input.oninput=()=>{display();try { localStorage.setItem(key,JSON.stringify({...read(),[name]:Number(input.value)})); } catch {}};
+    input.oninput=()=>{display();try { localStorage.setItem(key,JSON.stringify({...read(),[name]:Number(input.value)})); } catch {} queueSync();};
     display();wrap.append(value,input);body.append(wrap);
   }
 }
@@ -201,35 +203,90 @@ function show(name, mode = 'reset') {
 // Phones and tablets play the mobile page.
 const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
 let viewTarget = '/play/';
+function modeOption(href, label, sub, iconName, chip) {
+  const a = element('a', undefined, 'mode'); a.href = href;
+  const i = element('i'); i.append(icon(iconName)); const span = element('span'); span.append(element('strong', label), element('small', sub));
+  a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
+}
 function showView() {
   // Third person is the same game page seen from behind (?view=third), keeping the mode (e.g. practice).
   const list = element('div', undefined, 'modes view-modes');
-  const option = (href, label, sub, iconName, chip) => {
-    const a = element('a', undefined, 'mode'); a.href = href;
-    const i = element('i'); i.append(icon(iconName)); const span = element('span'); span.append(element('strong', label), element('small', sub));
-    a.append(i, span); if (chip) a.append(chip); a.append(icon('chevron-right')); return a;
-  };
+  const option = modeOption;
+  // 12-02: "게임 시작" asks single or multi play first; single play enters the game page.
   const page = touchOnly ? '/m/' : '/play/', game = new URL(viewTarget.replace('/play/', page), location.origin);
-  // AI practice keeps its previous window: third-person match + sensitivity setup (user 2026-12-01: only the
-  // single-play window was to change).
-  if (game.searchParams.get('mode') === 'practice') {
-    const tutorial = new URL(page, location.origin); tutorial.searchParams.set('mode', 'tutorial');
-    body.append(element('p', '바로 경기하거나, 먼저 내 감도를 맞춰 보세요.'));
-    list.append(option(game.pathname + game.search, '훈련 모드', '실전처럼 점수 내며 연습 · 11·15·21점 · 파트너·상대 난이도', 'racket'),
-      option(tutorial.pathname + tutorial.search, '감도 설정 실험', '튜토리얼로 내 타이밍·스윙 크기를 맞춤 설정', 'settings-2'));
-    body.append(list);
-    return;
-  }
-  // Single play (12-01, 2nd): one way in - a third-person badminton game - with a short description under it.
-  body.append(element('p', '선수 뒤에서 코트를 보며 치는 배드민턴입니다.'));
-  list.append(option(game.pathname + game.search, '코트 입장', '단식·복식 · 상대 난이도 선택', 'racket'));
+  body.append(element('p', '선수 뒤에서 코트를 보며 치는 배드민턴입니다. 플레이 방식을 고르세요.'));
+  const multi = option('#', '멀티 플레이', '친구 초대 · 빠른 대전 · 단식/복식', 'users-round');
+  multi.addEventListener('click', event => { event.preventDefault(); show('multi', 'push'); });
+  list.append(option(game.pathname + game.search, '싱글 플레이', '단식·복식 · 상대 난이도 선택 · 21점 승급전', 'racket'), multi);
   body.append(list);
   body.append(element('p', touchOnly
     ? '왼쪽 아래 조이스틱으로 움직이고, 오른쪽 화면을 드래그해 스윙합니다. 드래그 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.'
-    : 'WASD로 움직이고, 마우스를 클릭 없이 흔들어 스윙합니다. 흔드는 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.', 'view-help'));
+    : 'WASD로 움직이고, 마우스를 클릭 없이 흔들어 스윙합니다(설정에서 방향키 + 키보드 샷으로 바꿀 수 있습니다). 흔드는 방향과 콕 높이에 따라 스매시·클리어·드롭·커트·드라이브·헤어핀이 나갑니다. 타이밍이 좋을수록 강하게 맞습니다.', 'view-help'));
 }
+// Multi play (12-02, 2nd round): 친구 초대 (a room code friends share) or 빠른 대전 (random players online, 21 points).
+// Both offer singles and doubles; the game server (Cloudflare) runs the match, so everyone sees the same rally.
+function onlineGo(params) {
+  const page = touchOnly ? '/m/' : '/play/', u = new URL(viewTarget.replace('/play/', page), location.origin);
+  u.searchParams.delete('mode');
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  location.href = u.pathname + u.search;
+}
+function segmented(label, values, initial, onPick) {
+  const wrap = element('div', undefined, 'seg-field'), pick = element('div', undefined, 'target-pick');
+  pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', label);
+  for (const [value, text] of values) {
+    const b = element('button', text); b.type = 'button'; b.setAttribute('aria-pressed', String(value === initial));
+    b.onclick = () => { onPick(value); for (const c of pick.children) c.setAttribute('aria-pressed', String(c === b)); };
+    pick.append(b);
+  }
+  wrap.append(element('small', label), pick); return wrap;
+}
+const FORMATS = [['singles', '단식 1:1'], ['doubles', '복식 2:2']];
+const accountNote = () => element('p', user ? user.name + ' 이름으로 대전하며 온라인 전적이 계정에 저장됩니다.' : '게스트로 대전합니다. 로그인하면 아이디로 표시되고 전적이 계정에 저장됩니다.', 'view-help');
+async function showMulti() {
+  await ready;
+  if (!authAvailable) { body.append(element('p', '지금은 게임 서버에 연결할 수 없어 멀티 플레이를 이용할 수 없습니다.', 'error')); return; }
+  const list = element('div', undefined, 'modes view-modes');
+  const friend = modeOption('#', '친구 초대', '친구들을 초대하여 서로 대결하세요', 'user-round-plus');
+  const quick = modeOption('#', '빠른 대전', '배드민턴 실력을 뽐낼 기회! 지금 접속한 사람과 바로 대결', 'trophy');
+  friend.addEventListener('click', e => { e.preventDefault(); show('friend', 'push'); });
+  quick.addEventListener('click', e => { e.preventDefault(); show('quick', 'push'); });
+  list.append(friend, quick); body.append(list, accountNote());
+}
+async function showFriend() {
+  await ready;
+  let target = 21, format = 'singles';
+  body.append(element('p', '친구와 단식이나 복식으로 겨룹니다. 방을 만들어 코드를 보내거나, 받은 코드로 들어가세요.'));
+  body.append(element('h3', '방 만들기'),
+    segmented('경기 방식', FORMATS, format, v => { format = v; note.hidden = v !== 'doubles'; }),
+    segmented('점수', [[11, '11점'], [15, '15점'], [21, '21점']], target, v => { target = v; }));
+  const note = element('p', '복식은 2~4명이 들어올 수 있고, 모두 준비하면 시작합니다. 빈 자리는 AI가 맡습니다.', 'view-help'); note.hidden = true;
+  body.append(note, button('방 만들기', () => onlineGo({ online: 'create', target, format }), 'submit'));
+  const form = element('form'), wrap = element('label', '방 코드', 'field'), input = element('input'), error = element('p', '', 'error');
+  input.name = 'code'; input.required = true; input.minLength = 5; input.maxLength = 5; input.autocomplete = 'off'; input.placeholder = '예: K7QX2';
+  input.style.textTransform = 'uppercase'; input.style.letterSpacing = '.2em';
+  wrap.append(input); form.append(wrap, error, element('button', '입장', 'submit'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    const code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 5) { error.textContent = '방 코드 5자리를 입력하세요.'; return; }
+    onlineGo({ online: code });
+  };
+  body.append(element('h3', '코드로 입장'), form, accountNote());
+}
+async function showQuick() {
+  await ready;
+  let format = 'singles';
+  body.append(element('p', '지금 접속해 있는 사람과 무작위로 만나 21점 경기를 합니다.'),
+    segmented('경기 방식', FORMATS, format, v => { format = v; note.textContent = hint(); }));
+  const hint = () => format === 'doubles' ? '4명이 모이면 시작합니다. 20초가 지나도 덜 모이면 2명 이상일 때 빈 자리는 AI가 맡습니다.' : '상대 한 명이 들어오면 바로 시작합니다.';
+  const note = element('p', hint(), 'view-help');
+  body.append(note, button('대전 찾기', () => onlineGo({ online: 'quick', format }), 'submit'), accountNote());
+}
+// "게임 시작" opens the single / multi choice; AI 연습 and 튜토리얼 enter their pages directly (12-02).
 document.querySelectorAll('a.mode[href^="/play/"]').forEach(a => a.addEventListener('click', event => {
   event.preventDefault();
+  if (a.hasAttribute('data-direct')) { location.href = touchOnly ? a.getAttribute('href').replace('/play/', '/m/') : a.getAttribute('href'); return; }
   viewTarget = a.getAttribute('href'); show('view');
 }));
 function render(name) {
@@ -240,6 +297,9 @@ function render(name) {
   if (name==='profile') return showProfile();
   if (name==='settings') return showSettings();
   if (name==='view') return showView();
+  if (name==='multi') return showMulti();
+  if (name==='friend') return showFriend();
+  if (name==='quick') return showQuick();
   if (name==='achievements') {
     const progress=readProgress(),list=element('ul',undefined,'rows');
     body.append(element('p','이 브라우저에서 달성한 기록입니다.'));

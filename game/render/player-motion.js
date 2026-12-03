@@ -10,7 +10,7 @@
 //   6. grip        - racket rolls in the fingers for forehand/backhand, fingers relax and squeeze
 import * as T from 'three';
 import * as R from './motion-rules.js';
-import {attackCutHeight,overheadHeight} from './simulation.js';
+import {attackCutHeight,overheadHeight} from '../rules/simulation.js';
 
 const LOWER = /^(root|pelvis[LR]|upperleg0[12][LR]|lowerleg0[12][LR]|foot[LR])$/;
 const RACKET = /^Racket/;

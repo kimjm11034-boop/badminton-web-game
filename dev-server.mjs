@@ -10,18 +10,33 @@ const clients = new Set();
 const review=createReviewService();
 const accounts=createAccounts(process.env.ASTRA_ACCOUNT_DB || path.join(root,'.local','accounts.sqlite'));
 const mime = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
-const doublesFiles=new Set(['vendor/lucide/court.svg','third/figure.js','third/swing.js','third/config.js','third/guide.js','third/crowd.js','play3/index.html','m/index.html','doubles/arena.js','doubles/impact-audio.js', ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'),'doubles/match.js','doubles/simulation.js','doubles/court.js','doubles/player-motion.js','doubles/motion-rules.js','doubles/assets/clip-contacts.json','doubles/court.css','doubles/assets/racket.glb','doubles/assets/shuttle.glb','doubles/assets/player.glb','court-studio/athlete.glb',
+// Game files are served by folder (12-03 reorganisation): anything under game/ except the heavy authoring sources.
+const gameFile=name=>/^game\/(?!assets\/(?:player-source|source)\/)[\w\-./]+\.(?:js|css|glb|wav|json|webp|png)$/.test(name);
+const doublesFiles=new Set(['vendor/lucide/court.svg','m/index.html','lobby/sync.js','court-studio/athlete.glb',
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'vendor/jsm/'+s+'.js'),
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'node_modules/three/examples/jsm/'+s+'.js')]);
+async function proxyApi(req,res,url){
+  try{
+    const chunks=[];for await(const c of req)chunks.push(c);
+    const headers={};for(const k of ['cookie','content-type','origin','sec-fetch-site'])if(req.headers[k])headers[k]=req.headers[k];
+    const r=await fetch(process.env.MWG_WORKER+url.pathname+url.search,{method:req.method,headers,body:['GET','HEAD'].includes(req.method)?undefined:Buffer.concat(chunks)});
+    const out={'Content-Type':r.headers.get('content-type')||'application/json','Cache-Control':'no-store'};
+    const cookie=r.headers.get('set-cookie');if(cookie)out['Set-Cookie']=cookie;
+    res.writeHead(r.status,out);res.end(Buffer.from(await r.arrayBuffer()));
+  }catch(e){res.writeHead(502,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'게임 서버에 연결하지 못했습니다.'}));}
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  // 12-02: with MWG_WORKER set (e.g. http://127.0.0.1:8787, `npm run dev` in server/), every /api/* request goes to
+  // the Cloudflare Worker - the same proxying Vercel does in production - so accounts and rooms use the real server.
+  if(process.env.MWG_WORKER&&url.pathname.startsWith('/api/'))return proxyApi(req,res,url);
   if(url.pathname.startsWith('/api/account/'))return accounts.handle(req,res,url);
   if(url.pathname==='/play'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
   if(url.pathname==='/play/')url.pathname+='index.html';
   if(url.pathname==='/m'){res.writeHead(308,{Location:'/m/'+url.search});res.end();return;}
   if(url.pathname==='/m/')url.pathname+='index.html';
-  if(url.pathname==='/play3'){res.writeHead(308,{Location:'/play3/'+url.search});res.end();return;}
-  if(url.pathname==='/play3/')url.pathname+='index.html';
+  // The old standalone third-person page was archived (archive/third-prototype); keep its address working.
+  if(url.pathname==='/play3'||url.pathname==='/play3/'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
   if(url.pathname.startsWith('/motion-lab/review/api/'))return review(req,res,url);
   if(url.pathname==='/motion-lab/review'){res.writeHead(308,{Location:'/motion-lab/review/'});res.end();return;}
   if(url.pathname==='/motion-lab/review/')url.pathname+='index.html';
@@ -36,12 +51,12 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, name);
     // 개발 서버에서는 게임에 필요한 정적 파일만 제공합니다.
     const catalogFile = /^motion-lab\/catalog\/(?:manifest|patterns|(?:pose|motion)-\d+-index|[A-Z]{3}-[A-Z]{3}-R[1-8]-(?:index|patterns|similar|\d+))\.json$/.test(name)
-      || doublesFiles.has(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['doubles/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
+      || doublesFiles.has(name) || gameFile(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
     if (name === 'motion-lab/catalog/motion-library.jsonl.gz') {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="motion-library.jsonl.gz"', 'Content-Length': data.length }); res.end(data); return;
     }
-    if ((!catalogFile && !['index.html', 'style.css', 'game.js', 'physics.js', 'motion.js', 'footwork-clips.js', 'renderer3d.js', 'vendor/three.module.js', 'vendor/three.core.js', 'data/player-motion-bank.js', 'data/footwork-reference.json', 'data/pose-contact-sheet.jpg', 'motion-lab/index.html', 'motion-lab/lab.css', 'motion-lab/lab.js', 'motion-lab/catalog-ui.js', 'motion-lab/clips.js', 'motion-lab/rig.js', 'motion-lab/athlete.js', 'motion-lab/stage.js', 'motion-lab/learned-model.js', 'motion-lab/learned-samples.js', 'motion-lab/learned-rig.js'].includes(name)) || !file.startsWith(root)) throw new Error('not allowed');
+    if ((!catalogFile && !['index.html', 'vendor/three.module.js', 'vendor/three.core.js', 'motion-lab/index.html', 'motion-lab/lab.css', 'motion-lab/lab.js', 'motion-lab/catalog-ui.js', 'motion-lab/clips.js', 'motion-lab/rig.js', 'motion-lab/athlete.js', 'motion-lab/stage.js', 'motion-lab/learned-model.js', 'motion-lab/learned-samples.js', 'motion-lab/learned-rig.js'].includes(name)) || !file.startsWith(root)) throw new Error('not allowed');
     const data = await readFile(file);
     res.writeHead(200, { 'Content-Type': path.extname(file)==='.webp'?'image/webp':mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data);
   } catch { res.writeHead(404); res.end('Not found'); }

@@ -5,8 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createAccounts } from '../lobby/accounts.mjs';
-import { standing, tiers, winsToPromote, promotionMatch, selectable } from '../doubles/ranks.js';
-import { createMatch, defaults } from '../doubles/simulation.js';
+import { standing, tiers, winsToPromote, promotionMatch, selectable } from '../game/rules/ranks.js';
+import { createMatch, defaults } from '../game/rules/simulation.js';
 
 test('standing promotes after ten wins per tier and stops at 국가대표', () => {
   assert.deepEqual(standing([]), { rank: 0, wins: 0 });
@@ -69,4 +69,16 @@ test('AI practice at chosen partner / opponent tiers keeps score but never a ran
   game.swing('fore', [{x:0,y:0,t:0},{x:0,y:-60,t:80}], .08);
   for (let i = 0; i < 2400 && game.s.phase !== 'point'; i++) game.tick(1 / 120);
   assert.equal(game.s.score[0] + game.s.score[1], 1);
+});
+
+test('AI practice opponents play sharper than the same tier in a ranked game', async () => {
+  const { practiceSkill } = await import('../game/rules/ranks.js');
+  for (const t of tiers) {
+    const p = practiceSkill(t);
+    assert.ok(p.speed > t.speed && p.reaction < t.reaction && p.miss < t.miss && p.attack >= t.attack && p.placement >= t.placement, t.name);
+  }
+  const ranked = createMatch({ ...defaults }, () => .5, false), drill = createMatch({ ...defaults }, () => .5, true);
+  ranked.start(3); drill.start(3);
+  assert.equal(ranked.s.aiSkill.speed, tiers[3].speed);
+  assert.ok(drill.s.aiSkill.speed > tiers[3].speed && drill.s.aiSkill.miss < tiers[3].miss);
 });

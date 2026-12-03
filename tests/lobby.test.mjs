@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createAccounts } from '../lobby/accounts.mjs';
-import { createMatch, defaults } from '../doubles/simulation.js';
+import { createMatch, defaults } from '../game/rules/simulation.js';
 
 // 2026-12-01: AI practice keeps real scoring (service courts, consecutive serves) to a chosen 11 / 15 / 21.
 test('AI practice keeps real scoring and ends at the chosen target', () => {

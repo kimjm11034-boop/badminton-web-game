@@ -1,4 +1,8 @@
-const profile = (name, speed, reaction, miss, attack, placement, blurb) => ({name, speed, reaction, miss, attack, placement, blurb});
+// 12-03 (user): every AI tier one step sharper - partner and opponents, ranked and practice alike.
+const SHARPER = {speed: 1.08, reaction: .8, miss: .7, attack: .05, placement: .06};
+const profile = (name, speed, reaction, miss, attack, placement, blurb) => ({name, speed: speed * SHARPER.speed,
+  reaction: reaction * SHARPER.reaction, miss: miss * SHARPER.miss, attack: Math.min(.9, attack + SHARPER.attack),
+  placement: Math.min(.99, placement + SHARPER.placement), blurb});
 export const tiers = [
   profile('초심', 2.35,.34,.31,.04,.06,'느린 발과 잦은 실수. 랠리에 익숙해지는 단계'),
   profile('D조', 2.95,.28,.23,.09,.13,'기본 리턴은 하지만 코스가 단조롭습니다'),
@@ -10,6 +14,11 @@ export const tiers = [
   profile('국가대표', 6.65,.018,.004,.80,.98,'거의 모든 공을 받아내는 최상위 상대'),
 ];
 export const winsToPromote = 10;
+// AI practice (user 12-03): every opponent plays sharper than the same tier in a ranked game.
+export function practiceSkill(t) {
+  return {...t, speed:t.speed*1.12, reaction:t.reaction*.75, miss:t.miss*.6,
+    attack:Math.min(.92,t.attack+.08), placement:Math.min(.99,t.placement+.10)};
+}
 const prefix = 'minton-ranked-win:';
 export function career(storage) {
   const wins = tiers.map(()=>0);

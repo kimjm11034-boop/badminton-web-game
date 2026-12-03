@@ -2,5 +2,8 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "node tools/build-playtest.mjs",
-  "outputDirectory": ".cache/playtest-public"
+  "outputDirectory": ".cache/playtest-public",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://mwg-server.mwg-server.workers.dev/api/:path*" }
+  ]
 }

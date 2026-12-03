@@ -5,7 +5,7 @@ export function createImpactAudio(){
  function activate(){
   try{context??=new AudioContext();context.resume().catch(()=>{});}catch{return;}
   loading??=Promise.all(['touch','drive','power'].map(async name=>{
-   const response=await fetch('/doubles/assets/audio/'+name+'.wav');
+   const response=await fetch('/game/assets/audio/'+name+'.wav');
    if(!response.ok)throw Error('Audio '+response.status);
    return [name,await context.decodeAudioData(await response.arrayBuffer())];
   })).then(entries=>{buffers=Object.fromEntries(entries);}).catch(()=>{loading=null;});

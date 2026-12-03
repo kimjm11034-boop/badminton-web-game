@@ -1,0 +1,33 @@
+# Minton Web Game server on Cloudflare (user decision 2026-12-02: option B).
+#   accounts  - Worker + D1 (SQLite)            /api/account/*
+#   rooms     - Durable Object per room code    /api/room/*, /ws/room/:code
+#   queue     - one Durable Object for quick match  /api/match/quick, /ws/queue
+# The website (Vercel) proxies /api/* here so the session cookie stays first-party; game sockets connect directly.
+name = "mwg-server"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Pages allowed to call the API (comma separated). Add the Vercel domains when deploying.
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://badminton-web-game.vercel.app"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mwg"
+database_id = "5f46acbd-1970-4002-b308-09ea4f62eb76"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "QUEUE"
+class_name = "Queue"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Queue"]

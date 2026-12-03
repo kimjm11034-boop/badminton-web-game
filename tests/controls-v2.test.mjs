@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classify,serviceLayout,validServiceLanding} from '../physics.js';
+import {classify,serviceLayout,validServiceLanding} from '../game/rules/physics.js';
 const g=(dx,dy,speed=800,duration=.1)=>({dx,dy,speed,peak:speed,distance:Math.hypot(dx,dy),duration,power:.8});
 test('overhead controls follow attack down / defence up mapping',()=>{
  assert.equal(classify(g(0,90),2.7,-4),'smash');

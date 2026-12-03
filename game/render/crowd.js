@@ -1,5 +1,5 @@
 // Cheering crowd in the stands (user 2026-12-01): spectators in many shirt colours sit on the seats of
-// doubles/arena.js buildStands and cheer - bobbing and clapping, jumping, waving flags or thunder sticks. They
+// game/render/arena.js buildStands and cheer - bobbing and clapping, jumping, waving flags or thunder sticks. They
 // cheer harder for a moment after each point. Instanced meshes, so ~1000 people cost a handful of draw calls.
 import * as T from 'three';
 

@@ -1,8 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMatch,defaults,readFlick} from '../doubles/simulation.js';
+import {createMatch,defaults,readFlick,keyShot} from '../game/rules/simulation.js';
+import {createRacketMotion,GRIP_REACH} from '../game/racket/swing.js';
 
-// Third-person swing table (user 2026-11-30): the swing alone picks the stroke (third/guide.js).
+test('toy racket keeps the hand within reach even on extreme assists and a missed overhead',()=>{
+  for(const hz of [30,60,120]){
+    const motion=createRacketMotion(.8),p={swing:-10,shot:'smash'},s={time:0,plan:{actor:0}};
+    const dt=1/hz,target={x:-.8,y:2,z:-1,at:.5};
+    for(let i=0;i<hz*2;i++){
+      s.time=i*dt;
+      if(i===hz/2){p.swing=s.time;p.strikeAt=s.time+.1;}
+      const hit=i<hz*.6?target:null;
+      const pose=motion.update(s,p,dt,target,hit,i<hz/2,{x:1,y:-1});
+      assert.ok(Object.values(pose).every(Number.isFinite));
+      assert.ok(Math.hypot(pose.x,pose.y,pose.z)<=GRIP_REACH+1e-10);
+    }
+  }
+});
+
+test('confirmation of a pending stroke continues the same path and a second stroke starts from the current pose',()=>{
+  const a=createRacketMotion(.8),b=createRacketMotion(.8),dt=1/120;
+  const pa={swing:0,strikeAt:.10,shot:'drive'},pb={...pa},hit={x:.65,y:.09,z:-.52};
+  let previous;
+  for(let i=0;i<56;i++){
+    const s={time:i*dt,lastShot:null};
+    if(i>=12){pa.swing=.10;s.lastShot={id:0,at:.10};}
+    const left=a.update(s,pa,dt,null,hit,false,null);
+    const right=b.update(s,pb,dt,null,hit,false,null);
+    assert.deepEqual(left,right);
+    previous={...left};
+  }
+  pa.swing=.47;pa.strikeAt=.55;
+  const next=a.update({time:.47},pa,dt,null,hit,false,{x:-1,y:0});
+  for(const k of Object.keys(previous))assert.ok(Math.abs(previous[k]-next[k])<1e-8,k);
+});
+
+// Third-person swing table (user 2026-11-30): the swing alone picks the stroke (game/guide/guide.js).
 const path=(dx,dy,n=6)=>Array.from({length:n+1},(_,i)=>({x:dx*i/n,y:dy*i/n,t:i*25}));
 const read=(points,z,front=false)=>readFlick(points,.15,z,front).type;
 
@@ -78,7 +111,7 @@ test('12-01: an upward diagonal is still a clear and steers it; dash and serve w
 });
 
 test('12-01: opponents keep feeding the human at high tiers, pushed hits come out short, close smashes are harder to return', async () => {
-  const {trace} = await import('../physics.js');
+  const {trace} = await import('../game/rules/physics.js');
   // (a) Top tier, doubles: most opponent shots land near the human, not only in gaps.
   let mine = 0, total = 0, seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -110,4 +143,19 @@ test('12-01: opponents keep feeding the human at high tiers, pushed hits come ou
     return n ? miss / n : 0; };
   const near = missRate(-1.6), far = missRate(-5.6);
   assert.ok(near > far + .15, `miss near ${near} far ${far}`);
+});
+
+test('12-02 keyboard: one key per shot, impossible shots fall back, a forced swing plays the chosen stroke', () => {
+  assert.equal(keyShot('smash', 2.4, false), 'smash'); assert.equal(keyShot('smash', 1.8, false), 'drive');
+  assert.equal(keyShot('clear', 1.0, false), 'lift'); assert.equal(keyShot('drop', 1.0, false), 'block');
+  assert.equal(keyShot('net', 1.0, false), 'block'); assert.equal(keyShot('net', .6, true), 'net');
+  assert.equal(keyShot('push', 1.8, true), 'push'); assert.equal(keyShot('push', 1.8, false), 'drive');
+  assert.equal(keyShot('net', 1.4, true), 'push'); assert.equal(keyShot('drive', .5, false), 'block'); assert.equal(keyShot('drive', 1.1, false), 'drive');
+  const g = createMatch({...defaults, view: 'third', singles: true}, () => .5, false), s = g.s; g.start(0);
+  Object.assign(s.players[0], {x: 0, y: -3});
+  Object.assign(s, {phase: 'rally', last: 2, serviceFlight: false, ball: {x: .3, y: -2.6, z: 2.5, vx: 0, vy: -1, vz: 0}, plan: {actor: 0, human: {at: s.time + .065}}});
+  g.swing('fore', [{x: 0, y: 0, t: 0}], .3, {distance: 0, force: {type: 'smash', power: .9, aim: .75}});
+  for (let i = 0; i < 12 && !s.lastShot; i++) g.tick(1 / 120, {});
+  assert.equal(s.lastShot.type, 'smash'); assert.ok(Math.abs(s.lastShot.power - .9) < 1e-9);
+  assert.ok(s.ball.vx > 0, 'aim right sends it right');
 });

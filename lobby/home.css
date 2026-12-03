@@ -57,7 +57,7 @@ dialog[data-panel=shop]{width:min(660px,calc(100% - 30px))}dialog[data-panel=pro
 .update-chip{flex:none;font-size:11px;font-weight:700;color:#182012;background:#ffcf5a;border-radius:999px;padding:3px 8px;margin-left:auto}
 /* View choice, 2nd pass (user 2026-11-30): wider window so each description fits on one line (shorter buttons),
    and quiet, small status chips. */
-dialog[data-panel=view]{width:min(560px,calc(100% - 30px))}
+dialog[data-panel=view],dialog[data-panel=multi]{width:min(560px,calc(100% - 30px))}
 .view-modes .mode{min-height:0;padding-top:12px;padding-bottom:12px}.view-modes .mode small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .view-modes .update-chip,.view-modes .lock-chip{font-size:10px;font-weight:600;padding:2px 6px;opacity:.8}
 .view-modes .update-chip{background:#15230d1f;color:#15230d;border:1px solid #15230d40}
@@ -69,3 +69,6 @@ dialog[data-panel=view]{width:min(560px,calc(100% - 30px))}
 /* App icon as the brand mark (user 2026-12-01). */
 .brand i{width:26px;height:26px;margin-right:8px;transform:none;background:url(/lobby/icons/mwg-64.png) center/cover no-repeat;border-radius:7px}
 .view-help{margin:12px 0 0;font-size:13px;line-height:1.65;color:#aebdc0}
+/* 12-02: multi play - match length picker */
+.target-pick{display:flex;gap:6px;margin:4px 0 12px}.target-pick button{flex:1;padding:9px 0;border:1px solid #63808c;border-radius:3px;color:#cbdade;background:#0b1b24}.target-pick button[aria-pressed=true]{border-color:var(--lime);color:var(--lime);font-weight:bold}
+.seg-field{display:grid;gap:5px;margin:6px 0 4px}.seg-field small{color:#cbdade;font-size:13px}

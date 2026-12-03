@@ -3,7 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { standing, tiers, winsToPromote } from '../doubles/ranks.js';
+import { standing, tiers, winsToPromote } from '../game/rules/ranks.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';

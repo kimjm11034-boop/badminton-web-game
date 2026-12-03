@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import * as R from '../doubles/motion-rules.js';
-import {createRacketReady} from '../doubles/player-motion.js';
+import * as R from '../game/render/motion-rules.js';
+import {createRacketReady} from '../game/render/player-motion.js';
 
 test('a descending incoming shuttle changes preparation without requesting a swing', () => {
   const s={phase:'rally',last:2,receiver:0,players:[{x:0,y:-3,jump:0}],ball:{x:.55,y:-2,z:2.4},settings:{arc:1,backArc:1}};
@@ -30,9 +30,9 @@ test('match GLB gives backhand clear and drop different exits and preserves the 
   const T = await import('three');
   const {clone} = await import('three/examples/jsm/utils/SkeletonUtils.js');
   const {loadGlb} = await import('../tools/glb-node.mjs');
-  const {analyzeLibrary, createPlayerMotion} = await import('../doubles/player-motion.js');
-  const glb = await loadGlb('doubles/assets/player.glb');
-  const catalog = JSON.parse(await readFile('doubles/assets/clip-contacts.json', 'utf8'));
+  const {analyzeLibrary, createPlayerMotion} = await import('../game/render/player-motion.js');
+  const glb = await loadGlb('game/assets/player.glb');
+  const catalog = JSON.parse(await readFile('game/assets/clip-contacts.json', 'utf8'));
   const library = analyzeLibrary(clone(glb.scene), glb.animations, catalog);
   function sample(shot, jump) {
     const model = clone(glb.scene), group = new T.Group();
@@ -132,7 +132,7 @@ test('runtime: layered controller on the 66-bone athlete keeps feet, racket and 
   const T = await import('three');
   const {clone} = await import('three/examples/jsm/utils/SkeletonUtils.js');
   const {loadGlb} = await import('../tools/glb-node.mjs');
-  const {analyzeLibrary, createPlayerMotion, mirrorClip} = await import('../doubles/player-motion.js');
+  const {analyzeLibrary, createPlayerMotion, mirrorClip} = await import('../game/render/player-motion.js');
   const glb = await loadGlb('court-studio/athlete.glb');
   const catalog = JSON.parse(await readFile('court-studio/catalog.json', 'utf8'));
   const lib = analyzeLibrary(clone(glb.scene), glb.animations, catalog);

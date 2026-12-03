@@ -22,16 +22,16 @@ const OVERHEAD = ['smash', 'high-clear', 'flat-clear', 'drop', 'cut', 'jump-smas
 // Ready stance arms from the user's ready-position blueprint (tools/overhead-pose.mjs READY).
 const READY_ARMS = /^((upperarm01|lowerarm01|wrist|upperleg01|lowerleg01)\.|spine0[234]$)/;
 const LUNGE = ['lunge', 'hairpin', 'back-hairpin', 'under', 'back-under', 'push', 'back-push', 'net-kill', 'defence', 'back-defence'];
-const contacts = JSON.parse(readFileSync(new URL('../doubles/assets/clip-contacts.json', import.meta.url), 'utf8'));
-// Earliest instant (s before contact) the overhead key poses reach (doubles/assets/overhead-keys.json).
-const keyDoc = JSON.parse(readFileSync(new URL('../doubles/assets/overhead-keys.json', import.meta.url), 'utf8'));
+const contacts = JSON.parse(readFileSync(new URL('../game/assets/clip-contacts.json', import.meta.url), 'utf8'));
+// Earliest instant (s before contact) the overhead key poses reach (game/assets/overhead-keys.json).
+const keyDoc = JSON.parse(readFileSync(new URL('../game/assets/overhead-keys.json', import.meta.url), 'utf8'));
 const keyStart = Math.max(...keyDoc.keys.map(k => k.half - k.at), ...(keyDoc.frames?.keys || []).map(k => (keyDoc.frames.fade ?? .15) - k.at)) + .02;
 const duration = ({doc}, clip) => Math.max(...clip.samplers.map(s => doc.accessors[s.input].max[0]));
 
 test('the generated player keeps the 66-bone rig and the clips, with its own fitted bind pose', () => {
   // Body: image-to-3D from the A-pose concept (user 2026-11-28), rigged by tools/build-player-v3.mjs.
   const source = readGlb('../court-studio/athlete.glb');
-  const player = readGlb('../doubles/assets/player.glb');
+  const player = readGlb('../game/assets/player.glb');
   const floats = (g, i) => { const b = g.payload(i); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
   const bones = ({doc}) => doc.skins[0].joints.map(j => doc.nodes[j].name);
   assert.deepEqual(bones(player), bones(source));
@@ -53,7 +53,7 @@ test('the generated player keeps the 66-bone rig and the clips, with its own fit
     // (tools/overhead-pose.mjs) from 0.60 to 0.04 s before contact. Translations (root, clavicles,
     // racket) are rescaled or re-held for the new bone lengths.
     // Overhead clips: the blueprint's key poses (t1 load ... t4 follow-through) from the pose lab key
-    // file, all after `keyStart` before the game's contact (doubles/assets/clip-contacts.json).
+    // file, all after `keyStart` before the game's contact (game/assets/clip-contacts.json).
     const loading = OVERHEAD.includes(clip.name) ? contacts.find(c => c.id === clip.name).contact * duration(player, clip) : null;
     for (const [j, sampler] of clip.samplers.entries()) {
       assert.ok(player.payload(sampler.input).equals(source.payload(old.samplers[j].input)), clip.name);

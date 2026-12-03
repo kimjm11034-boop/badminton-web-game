@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {classify,judgeTiming,predictContactTime,timingRadius} from '../physics.js';
+import {classify,judgeTiming,predictContactTime,timingRadius} from '../game/rules/physics.js';
 const g=(length,speed=100)=>({dx:0,dy:length,distance:length,speed,peak:speed,duration:.7,power:.5});
 test('short drag drops even fast, long drag smashes even slow',()=>{
  assert.equal(classify(g(30,2000),2.8,-4),'drop');assert.equal(classify(g(100,30),2.8,-4),'smash');

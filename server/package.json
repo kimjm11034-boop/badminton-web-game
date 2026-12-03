@@ -1,0 +1,14 @@
+{
+  "name": "mwg-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply mwg --local",
+    "db:remote": "wrangler d1 migrations apply mwg --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

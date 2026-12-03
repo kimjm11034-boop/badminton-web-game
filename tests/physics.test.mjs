@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {integrate,trace,gestureMetrics,shotVelocity,groundWinner,matchWon,predictIntercept} from '../physics.js';
+import {integrate,trace,gestureMetrics,shotVelocity,groundWinner,matchWon,predictIntercept} from '../game/rules/physics.js';
 
 test('quadratic drag slows fast shots and terminal descent stays bounded',()=>{
  const b={x:0,y:0,z:20,vx:60,vy:0,vz:0};integrate(b);assert.ok(b.vx<60);

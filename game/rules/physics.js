@@ -118,7 +118,7 @@ export function serviceLayout(server,points){
 }
 export function validServiceLanding(ball,layout){return ball.y*layout.side<=-1.98&&ball.y*layout.side>=-6.72&&ball.x*layout.receiver.x>=0&&Math.abs(ball.x)<=2.61;}
 // Stroke shapes (user 2026-11-28). The landing distance past the net comes from power and
-// impact (doubles/simulation.js); each stroke keeps its own shape before the net and its
+// impact (game/rules/simulation.js); each stroke keeps its own shape before the net and its
 // brake (see integrate) sets where it comes down:
 //  smash  - straight and downward, power = pace;     clear - apex 6-8 m, natural flight;
 //  drop   - contact is the highest point, skims the tape and dies;

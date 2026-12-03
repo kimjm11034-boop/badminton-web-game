@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMatch, defaults, focusFactor, focus } from '../doubles/simulation.js';
+import { createMatch, defaults, focusFactor, focus } from '../game/rules/simulation.js';
 
 test('centre distance: full impact within 25 cm, graded down to the floor at 1.2 m and beyond', () => {
   assert.equal(focusFactor(0), 1);

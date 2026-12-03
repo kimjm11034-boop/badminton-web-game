@@ -1,0 +1,197 @@
+{
+ "note": "Overhead key poses from the user's forehand-clear blueprint (2026-11-28). Edited in motion-lab/pose/, written into the clips by tools/overhead-pose.mjs. Directions are [right, up, forward] in the pelvis-heading frame; yaw in degrees (racket hip back from square); at/half in seconds from contact.",
+ "clips": [
+  "smash",
+  "high-clear",
+  "flat-clear",
+  "drop",
+  "cut",
+  "jump-smash"
+ ],
+ "keys": [
+  {
+   "name": "준비 자세",
+   "label": "1. 준비 자세 — 라켓을 몸 앞에 들고 무릎을 굽혀 정면으로 섬",
+   "at": -0.72,
+   "half": 0.2,
+   "targets": {
+    "yaw": 0,
+    "torso": [
+     0,
+     0.89,
+     0.46
+    ],
+    "shoulders": [
+     1,
+     0,
+     0
+    ],
+    "upperarmR": [
+     0.12,
+     -0.85,
+     0.5
+    ],
+    "forearmR": [
+     -0.32,
+     0.34,
+     0.88
+    ],
+    "racket": [
+     -0.4,
+     0.84,
+     0.36
+    ],
+    "upperarmL": [
+     -0.55,
+     -0.78,
+     0.3
+    ],
+    "forearmL": [
+     -0.3,
+     0.05,
+     0.95
+    ],
+    "thighR": [
+     0.24,
+     -0.78,
+     0.58
+    ],
+    "shinR": [
+     0.1,
+     -0.96,
+     -0.25
+    ],
+    "thighL": [
+     -0.24,
+     -0.78,
+     0.58
+    ],
+    "shinL": [
+     -0.1,
+     -0.96,
+     -0.25
+    ]
+   },
+   "ref": [
+    0,
+    0.27
+   ]
+  },
+  {
+   "name": "스윙 시작",
+   "label": "2. 스윙 시작 — 몸을 옆으로 돌리고 라켓 손을 낮게, 반대 팔은 앞으로",
+   "at": -0.4,
+   "half": 0.2,
+   "targets": {
+    "upperarmR": [
+     0.3,
+     -0.92,
+     -0.2
+    ],
+    "forearmR": [
+     0.05,
+     0.1,
+     0.99
+    ],
+    "racket": [
+     0,
+     0.97,
+     0.24
+    ],
+    "upperarmL": [
+     -0.05,
+     0.22,
+     0.97
+    ],
+    "forearmL": [
+     -0.05,
+     0.24,
+     0.97
+    ]
+   },
+   "ref": [
+    0.26,
+    0.5
+   ]
+  },
+  {
+   "name": "스윙",
+   "label": "3. 스윙 — 팔을 위로 뻗어 셔틀을 침 (임팩트, 면이 열림)",
+   "at": 0,
+   "half": 0.22,
+   "targets": {
+    "upperarmR": [
+     0.55,
+     0.83,
+     0
+    ],
+    "forearmR": [
+     0.05,
+     0.99,
+     0.05
+    ],
+    "racket": [
+     -0.25,
+     0.93,
+     -0.25
+    ],
+    "upperarmL": [
+     -0.35,
+     0.55,
+     0.76
+    ],
+    "forearmL": [
+     -0.33,
+     0.57,
+     0.75
+    ]
+   },
+   "ref": [
+    0.49,
+    0.74
+   ]
+  },
+  {
+   "name": "스윙 마무리",
+   "label": "4. 스윙 마무리 — 라켓이 높게 앞으로 넘어가며 멈춤",
+   "at": 0.3,
+   "half": 0.2,
+   "targets": {
+    "upperarmR": [
+     0.45,
+     0.45,
+     0.77
+    ],
+    "forearmR": [
+     0,
+     0.86,
+     0.51
+    ],
+    "racket": [
+     -0.1,
+     0.94,
+     0.32
+    ],
+    "upperarmL": [
+     -0.8,
+     0.35,
+     0.49
+    ],
+    "forearmL": [
+     -0.8,
+     0.36,
+     0.48
+    ]
+   },
+   "ref": [
+    0.72,
+    1
+   ]
+  }
+ ],
+ "frames": {
+  "mode": "pose",
+  "fade": 0.3,
+  "keys": []
+ }
+}

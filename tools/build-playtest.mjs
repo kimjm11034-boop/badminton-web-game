@@ -1,4 +1,4 @@
-import {copyFile, mkdir, readFile, rm} from 'node:fs/promises';
+import {copyFile, mkdir, readFile, readdir, rm} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -12,17 +12,26 @@ async function publish(source, destination = source) {
 // Photos listed in credits.json are the only ones published; clear withdrawn ones from earlier builds.
 await rm(resolve(output, 'lobby/photos'), {recursive: true, force: true});
 const gallery=JSON.parse(await readFile(resolve(root,'lobby/photos/credits.json'),'utf8'));
-for (const name of ['index.html', 'play/index.html', 'play3/index.html', 'm/index.html', 'manifest.webmanifest', ...[512,192,180,64,32].map(n=>'lobby/icons/mwg-'+n+'.png'), ...['config','shuttle','figure','swing','timing','game','guide','crowd'].map(n=>'third/'+n+'.js'), 'third/third.css','lobby/home.js','lobby/home.css','lobby/progress.js','lobby/spotlight.js','lobby/catalog.js','lobby/photos/credits.json',...[gallery.backdrop,...gallery.players].map(p=>'lobby/photos/'+p.file),'doubles/ranks.js','vendor/lucide/lobby.svg','physics.js', 'doubles/arena.js', 'doubles/impact-audio.js', 'vendor/lucide/court.svg',
-  ...['touch','drive','power'].map(n=>'doubles/assets/audio/'+n+'.wav'), 'doubles/match.js', 'doubles/simulation.js', 'doubles/court.css', 'doubles/player-motion.js', 'doubles/motion-rules.js', 'doubles/assets/clip-contacts.json',
-  'vendor/three.module.js', 'vendor/three.core.js', 'doubles/assets/racket.glb', 'doubles/assets/shuttle.glb', 'doubles/assets/player.glb']) {
+// Game: every runtime file under game/ (12-03 reorganisation), without the heavy authoring sources and notes.
+await rm(resolve(output, 'game'), {recursive: true, force: true});
+const runtime = /\.(?:js|css|glb|wav|json|webp|png)$/;
+for (const entry of await readdir(resolve(root, 'game'), {recursive: true, withFileTypes: true})) {
+  if (!entry.isFile() || !runtime.test(entry.name)) continue;
+  const rel = resolve(entry.parentPath ?? entry.path, entry.name).slice(resolve(root).length + 1).replaceAll('\\', '/');
+  if (/^game\/assets\/(?:player-source|source)\//.test(rel)) continue;
+  await publish(rel);
+}
+for (const name of ['index.html', 'play/index.html', 'm/index.html', 'manifest.webmanifest', ...[512,192,180,64,32].map(n=>'lobby/icons/mwg-'+n+'.png'),
+  'lobby/home.js','lobby/home.css','lobby/progress.js','lobby/spotlight.js','lobby/catalog.js','lobby/sync.js','lobby/photos/credits.json',
+  ...[gallery.backdrop,...gallery.players].map(p=>'lobby/photos/'+p.file),'vendor/lucide/lobby.svg','vendor/lucide/court.svg',
+  'vendor/three.module.js', 'vendor/three.core.js']) {
   await publish(name);
 }
 for (const module of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js']) {
   await publish('vendor/jsm/' + module);
 }
-await publish('doubles/court.js');
 await publish('court-studio/build/ATTRIBUTION.txt', 'licenses/athlete.txt');
 await publish('vendor/THREE-LICENSE', 'licenses/three.txt');
 await publish('vendor/lucide/LICENSE','licenses/lucide.txt');
-await publish('doubles/assets/audio/SOURCE.txt','licenses/impact-audio.txt');
+await publish('game/assets/audio/SOURCE.txt','licenses/impact-audio.txt');
 console.log(output);

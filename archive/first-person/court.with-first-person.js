@@ -2,10 +2,11 @@ import * as T from 'three';
 import {buildStands,arenaScoreboard} from './arena.js';
 import {GLTFLoader} from '/vendor/jsm/loaders/GLTFLoader.js';
 import {clone} from '/vendor/jsm/utils/SkeletonUtils.js';
-import {impactTrailCapacity,gradeContact} from './simulation.js';
+import {impactTrailCapacity,gradeContact} from '../rules/simulation.js';
 import {analyzeLibrary,createPlayerMotion,createRacketReady} from './player-motion.js';
-import {createFigure,PELVIS} from '../third/figure.js';
-import {createCrowd} from '../third/crowd.js';
+import {createFigure,PELVIS} from './figure.js';
+import {createRacketMotion,gripReachScale,LEAVE} from '../racket/swing.js';
+import {createCrowd} from './crowd.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const mat=(color,roughness=.78)=>new T.MeshStandardMaterial({color,roughness});
@@ -118,9 +119,9 @@ export async function createCourt(canvas,settings){
  const shadow=new T.Mesh(new T.CircleGeometry(.075,20),new T.MeshBasicMaterial({color:'#18382e',transparent:true,opacity:.55,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  const loader=new GLTFLoader();
  const [glb,racketAsset,shuttleAsset]=await Promise.all([
-  loader.loadAsync('/doubles/assets/player.glb'),
-  loader.loadAsync('/doubles/assets/racket.glb'),
-  loader.loadAsync('/doubles/assets/shuttle.glb'),
+  loader.loadAsync('/game/assets/player.glb'),
+  loader.loadAsync('/game/assets/racket.glb'),
+  loader.loadAsync('/game/assets/shuttle.glb'),
  ]);
  const shuttle=shuttleAsset.scene;scene.add(shuttle);
  const own=racketAsset.scene.getObjectByName('FirstPersonRacket');
@@ -137,10 +138,10 @@ export async function createCourt(canvas,settings){
  const figures=third?[0,1,2,3].map(i=>{const f=createFigure({jersey:JERSEY[i],racket:false,width:.86,shadow:false});scene.add(f.root);
   if(mobile){f.body.scale.setScalar(1.1);for(const foot of f.feet)foot.scale.setScalar(1.1);f.hand.scale.setScalar(1.15);}return f;}):[];
  const gait=[0,0];
- // Layered motion controller (doubles/player-motion.js): stroke timing on the planned contact,
+ // Layered motion controller (game/render/player-motion.js): stroke timing on the planned contact,
  // directional footwork with walk/run pace, reaching for the contact point, planted feet,
  // head on the shuttle. Contact fractions come from the clip catalog.
- const library=analyzeLibrary(clone(glb.scene),glb.animations,await fetch('/doubles/assets/clip-contacts.json').then(r=>r.json()));
+ const library=analyzeLibrary(clone(glb.scene),glb.animations,await fetch('/game/assets/clip-contacts.json').then(r=>r.json()));
  const actors=[];
  const finishes=[];
  const pearl=new T.MeshStandardMaterial({color:'#e5e7e4',roughness:.48,metalness:.08});
@@ -205,25 +206,19 @@ export async function createCourt(canvas,settings){
  // the head does not smear it across the court.
  const ownTrail=swingTrail(eye);
  const preparation=createRacketReady(), windupGrip=V(),windupQ=new T.Quaternion();
- let winding=false;
- let zoom=0,idleQ=false;const holdG=V(.27,-.5,-.42),trackG=V(),holdQ=new T.Quaternion(),readyQ=new T.Quaternion(),eyeQ=new T.Quaternion(),basis=new T.Matrix4();
- const OVERHEAD=new Set(['clear','smash','drop','slice','push']),OVER_T=.46;
- let ohSwing=null,faceOpen=0;const ohGrip=V(),ohHead=V(),shoulder=V(),tmpA=V(),tmpB=V(),tmpC=V(),tmpD=V();
- const camR=V(),camU=V(),camF=V(),rX=V(),rY=V(),rZ=V(),chest=V(),gW=V(),dW=V(),hW=V(),zG=V(),zD=V(),toBall=V();
- // Zone of the coming contact around the character: side (fore = right of the body) and row by height
- // (0 high >= 1.55 m, 1 middle >= 0.8 m, 2 low), with a weight that grows as the contact gets close in time.
- function readyZone(s,p){
-  const c=s.phase==='rally'&&(s.last>>1)===1?s.plan?.human:null;
-  if(!c)return {w:0};
-  const left=c.at-s.time;
-  return {fore:c.x-p.x>=-.12,row:c.z>=1.55?0:c.z>=.8?1:2,w:T.MathUtils.clamp((1-left)/.6,0,1)};
+ let zoom=0,twist=0,pendingDir=null,lastToySwing=-10;
+ const toyMotion=third?createRacketMotion(stringBedHeight*RS):null;
+ const faceLocal=V(),leaveLocal=V(),toyAnchor=V(),toyYaw=new T.Quaternion(),toyInvYaw=new T.Quaternion(),toyFace=new T.Euler(0,0,0,'YXZ');
+ const toyUp=V(0,1,0),contactLocal=V(),targetLocal=V(),eyeInv=new T.Quaternion();
+ function inToySpace(out,point){
+  return out.set(point.x,point.z,-point.y).sub(toyAnchor).applyQuaternion(toyInvYaw);
  }
  let yaw=0,lookPitch=0,previousTime=0;const point=V(),aim=V(),grip=V(),dir=V();
  let targetYaw=0,targetPitch=0,turnToShuttle=false,previousPhase=null;
  const serviceOffset=V();
  const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
  let lastSurface;
- function render(s,held,hand2={x:0,y:0}){
+ function render(s,held,_handOffset,winding=false){
   if(settings.surface!==lastSurface){
    for(const f of finishes)f.mesh.material=settings.surface==='study'?f.study:f.uniform;
    lastSurface=settings.surface;
@@ -257,11 +252,11 @@ export async function createCourt(canvas,settings){
    actor.group.position.set(q.x,0,-q.y);actor.group.rotation.y=i===0?Math.PI:0;
    actor.group.updateMatrixWorld(true);
    actor.ctl.update({me:q,now:s.time,phase:s.phase,server:s.server,receiver:s.receiver,plan:s.plan,ball:s.ball,deadline:s.deadline,length:s.settings.length},dt);
-   if(actor.racketNode){actor.group.updateMatrixWorld(true);
-    actor.trail.update(s.time,actor.racketNode.localToWorld(V(0,.40,0)),actor.racketNode.localToWorld(V(0,.58,0)),q.shot==='smash'&&s.time-q.swing<.5?'#ff9a4d':'#dff1ff');}
    if(third){poseFigure(figures[i+1],actor);
     // A partner behind us can come right up to the camera: hide it there instead of filling the screen.
     const close=cam.position.distanceTo(figures[i+1].body.position)<2.6;figures[i+1].root.visible=!close;if(actor.bigRacket)actor.bigRacket.visible=!close;}
+   const trailRacket=actor.bigRacket??actor.racketNode;
+   if(trailRacket)actor.trail.update(s.time,trailRacket.localToWorld(V(0,.40,0)),trailRacket.localToWorld(V(0,.58,0)),q.shot==='smash'&&s.time-q.swing<.5?'#ff9a4d':'#dff1ff');
   }
   shuttle.visible=shadow.visible=!!b;
   updateTrail(s);
@@ -272,119 +267,72 @@ export async function createCourt(canvas,settings){
    shadow.position.set(b.x,.012,-b.y);shadow.scale.setScalar(third?2.2:1);}
   showLanding(s);showBurst(s);
   if(crowd){const on=settings.crowd!=='off';crowd.visible=on;if(on)crowd.update(s.time,s.phase==='point'?1:0,mobile?2:1);}
-  const elapsed=s.time-p.strikeAt,hand=held?.hand||p.hand,sign=hand==='back'?-1:1;
-  const back=hand==='back',arc=back?settings.backArc:settings.arc,overhead=['clear','smash','drop','slice','push'].includes(p.shot);
-  const low=['lift','block','net','crossNet','short','long'].includes(p.shot),cut=p.shot==='slice'||p.shot==='block';
-  let roll=sign*.15;
-  // Camera-local grip path. The string-bed centre passes through the world contact
-  // at release, then the forehand crosses left and the backhand opens right.
-  grip.set(.24,-.35,-.56);dir.set(.40,.90,-.21).normalize();
-  const preparing=!third && (held || elapsed<-.07 || elapsed>=.42);
-  const blendWindup=!third && !held && elapsed<0 && elapsed>=-.07;
-  if(blendWindup && !winding){windupGrip.copy(own.position);windupQ.copy(own.quaternion);}
-  winding=blendWindup;
-  if(preparing){
-   const pose=preparation.sample(s,b?eye.worldToLocal(world(b)):null,held,dt,cam.aspect,stringBedHeight);
-   grip.copy(pose.grip);dir.copy(pose.shaft);roll=pose.roll;
-  }else if(held){const pull=Math.min(1,.22+held.distance/100);grip.x+=(back?-.43:.18)*pull*arc;grip.y+=(back?.035:.10)*pull;dir.set(sign*(.50+.48*pull),back?.55:.77,-.14).normalize();roll=sign*(.25+pull*.6);}
-  else if(elapsed<0&&elapsed>=-.07){
-   const u=T.MathUtils.smootherstep(1+elapsed/.065,0,1);
-   const target=p.hit?eye.worldToLocal(world(p.hit)):(!third && s.pending && b ? eye.worldToLocal(world(b)) : V(sign*.26,overhead?.34:-.09,-.81));
-   dir.set(sign*(.91-.49*u),.79,-.33).normalize();
-   if(blendWindup)grip.copy(windupGrip);
-   else grip.set(.24+(back?-.43:.18)*arc,low?-.39:-.25,-.56);
-   grip.lerp(target.addScaledVector(dir,-stringBedHeight*RS),u);roll=sign*(.85-.65*u);
-  }else if(elapsed>=0&&elapsed<.42){
-   const u=elapsed/.42,decay=(1-u)*(1-u),sweep=Math.sin(Math.PI*u)*arc;
-   const impact=p.hit?eye.worldToLocal(world(p.hit)):V(sign*.26,overhead?.34:-.09,-.81);
-   aim.set(sign*.24,overhead?.32:-.05,-.94);
-   const rise=p.shot==='smash'?-.53:p.shot==='clear'?-.17:overhead?-.28:p.shot==='lift'?.49:low?.18:.08;
-   point.copy(impact).lerp(aim,Math.min(1,u*3)).add(V((back?.52:-.72)*sweep+(p.aim||0)*.22*sweep,rise*sweep+(cut?.10*Math.sin(2*Math.PI*u):0),.10*sweep));
-   dir.set(sign*(.42-(back?1.14:1.42)*sweep),.79-(overhead?.72:.10)*sweep,-.33).normalize();
-   grip.lerp(point.addScaledVector(dir,-stringBedHeight*RS),decay);
-   roll=sign*(.15+(back?-.68:1.06)*sweep)+(cut?.50*sweep*(p.cutSign||1):0);
+  if(!third){
+   const elapsed=s.time-p.strikeAt,hand=held?.hand||p.hand,sign=hand==='back'?-1:1;
+   const back=hand==='back',arc=back?settings.backArc:settings.arc,overhead=['clear','smash','drop','slice','push'].includes(p.shot);
+   const low=['lift','block','net','crossNet','short','long'].includes(p.shot),cut=p.shot==='slice'||p.shot==='block';
+   let roll=sign*.15;
+   // Camera-local grip path. The string-bed centre passes through the world contact
+   // at release, then the forehand crosses left and the backhand opens right.
+   grip.set(.24,-.35,-.56);dir.set(.40,.90,-.21).normalize();
+   const preparing=held || elapsed<-.07 || elapsed>=.42;
+   const blendWindup=!held && elapsed<0 && elapsed>=-.07;
+   if(blendWindup && !winding){windupGrip.copy(own.position);windupQ.copy(own.quaternion);}
+   winding=blendWindup;
+   if(preparing){
+    const pose=preparation.sample(s,b?eye.worldToLocal(world(b)):null,held,dt,cam.aspect,stringBedHeight);
+    grip.copy(pose.grip);dir.copy(pose.shaft);roll=pose.roll;
+   }else if(held){const pull=Math.min(1,.22+held.distance/100);grip.x+=(back?-.43:.18)*pull*arc;grip.y+=(back?.035:.10)*pull;dir.set(sign*(.50+.48*pull),back?.55:.77,-.14).normalize();roll=sign*(.25+pull*.6);}
+   else if(elapsed<0&&elapsed>=-.07){
+    const u=T.MathUtils.smootherstep(1+elapsed/.065,0,1);
+    const target=p.hit?eye.worldToLocal(world(p.hit)):(s.pending && b ? eye.worldToLocal(world(b)) : V(sign*.26,overhead?.34:-.09,-.81));
+    dir.set(sign*(.91-.49*u),.79,-.33).normalize();
+    if(blendWindup)grip.copy(windupGrip);
+    else grip.set(.24+(back?-.43:.18)*arc,low?-.39:-.25,-.56);
+    grip.lerp(target.addScaledVector(dir,-stringBedHeight*RS),u);roll=sign*(.85-.65*u);
+   }else if(elapsed>=0&&elapsed<.42){
+    const u=elapsed/.42,decay=(1-u)*(1-u),sweep=Math.sin(Math.PI*u)*arc;
+    const impact=p.hit?eye.worldToLocal(world(p.hit)):V(sign*.26,overhead?.34:-.09,-.81);
+    aim.set(sign*.24,overhead?.32:-.05,-.94);
+    const rise=p.shot==='smash'?-.53:p.shot==='clear'?-.17:overhead?-.28:p.shot==='lift'?.49:low?.18:.08;
+    point.copy(impact).lerp(aim,Math.min(1,u*3)).add(V((back?.52:-.72)*sweep+(p.aim||0)*.22*sweep,rise*sweep+(cut?.10*Math.sin(2*Math.PI*u):0),.10*sweep));
+    dir.set(sign*(.42-(back?1.14:1.42)*sweep),.79-(overhead?.72:.10)*sweep,-.33).normalize();
+    grip.lerp(point.addScaledVector(dir,-stringBedHeight*RS),decay);
+    roll=sign*(.15+(back?-.68:1.06)*sweep)+(cut?.50*sweep*(p.cutSign||1):0);
+   }
+   own.position.copy(grip);own.quaternion.setFromUnitVectors(V(0,1,0),dir);own.rotateY(roll);
+   if(blendWindup)own.quaternion.slerp(windupQ,1-T.MathUtils.smootherstep(1+elapsed/.065,0,1));
+   if(!preparing && elapsed>=0)preparation.reset();
+  }else{
+   // Use the same body-relative transform for tracking, wind-up, contact and recovery.
+   // Camera zoom, a partner's hit and the previous stroke cannot move the grip off the toy.
+   poseOwn(p,dt,s.phase!=='over');
+   const f=figures[0];
+   f.body.localToWorld(toyAnchor.set(0,.48,0));
+   toyYaw.setFromAxisAngle(toyUp,yaw);toyInvYaw.copy(toyYaw).invert();
+   const target=s.phase==='rally'&&(s.last>>1)===1?s.plan?.human:null;
+   if(target){inToySpace(targetLocal,target);targetLocal.at=target.at;}
+   // Shuttle travel direction in toy space: the strings square up to it around the impact (game/racket/swing.js).
+   const faceLook=s.ball&&Math.hypot(s.ball.vx,s.ball.vy,s.ball.vz)>.5?faceLocal.set(s.ball.vx,s.ball.vz,-s.ball.vy).applyQuaternion(toyInvYaw):null;
+   // Where this stroke will leave the strings: across the net (+y), sideways by the chosen aim, at the stroke's
+   // measured launch elevation. Expressed in toy space so a turned camera does not skew it.
+   const leaveE=LEAVE[p.shot]??.1,leaveX=T.MathUtils.clamp(p.aim??0,-1,1)*.45,leaveH=Math.hypot(leaveX,1);
+   leaveLocal.set(leaveX/leaveH*Math.cos(leaveE),Math.sin(leaveE),-Math.cos(leaveE)/leaveH).applyQuaternion(toyInvYaw);
+   const pose=toyMotion.update(s,p,dt,target?targetLocal:null,p.hit?inToySpace(contactLocal,p.hit):null,winding,pendingDir,{incoming:faceLook,leave:leaveLocal,crossed:Boolean(target&&s.ball&&s.ball.y<0)});
+   if(p.swing!==lastToySwing){lastToySwing=p.swing;pendingDir=null;}
+   twist=pose.twist;
+   q2.setFromAxisAngle(UP,yaw+twist);f.body.quaternion.multiplyQuaternions(q2,q1);
+   f.body.localToWorld(toyAnchor.set(0,.48,0));
+   f.hand.position.set(pose.x,pose.y,pose.z).applyQuaternion(toyYaw).add(toyAnchor);
+   own.position.copy(f.hand.position);eye.worldToLocal(own.position);
+   toyFace.set(pose.elevation-Math.PI/2,-pose.heading,0,'YXZ');
+   own.quaternion.setFromEuler(toyFace).multiply(q2.setFromAxisAngle(toyUp,pose.roll)).premultiply(toyYaw);
+   eye.getWorldQuaternion(eyeInv);own.quaternion.premultiply(eyeInv.invert());
   }
-  if(third){
-   // Overhead strokes (user 2026-12-01 drawing): the racket is raised, meets the shuttle high, then sweeps all the
-   // way DOWN - the same visible motion for clear, smash and drop so the receiver cannot read it early. The
-   // follow-through ends on the side of the swing: straight = down by the right side, left = low across to the
-   // left, right = low to the right.
-   const overhead=!held&&OVERHEAD.has(p.shot)&&elapsed>=-.07&&elapsed<OVER_T;
-   const idle=!held&&!overhead&&!(elapsed>=-.07&&elapsed<.42);idleQ=false;
-   camR.setFromMatrixColumn(cam.matrixWorld,0);camU.setFromMatrixColumn(cam.matrixWorld,1);camF.setFromMatrixColumn(cam.matrixWorld,2).negate();
-   if(overhead){
-    const L=stringBedHeight*RS;eye.getWorldQuaternion(eyeQ);
-    if(ohSwing!==p.swing){
-     // Start from where the racket is now.
-     ohSwing=p.swing;ohGrip.copy(holdG);eye.localToWorld(ohGrip);rY.set(0,1,0).applyQuaternion(holdQ).applyQuaternion(eyeQ);ohHead.copy(ohGrip).addScaledVector(rY,L);
-    }
-    shoulder.set(p.x,1.45+p.jump,-p.y).addScaledVector(camR,.18);
-    const h0=p.hit?world(p.hit):tmpA.copy(shoulder).addScaledVector(camU,.95).addScaledVector(camF,.35);
-    hW.copy(h0);const d0=tmpB.subVectors(hW,shoulder).normalize(),a=T.MathUtils.clamp((p.aim||0)*1.8,-1,1);
-    if(elapsed<0){
-     // Raise (tiny window before the contact): from the ready pose, up over the shoulder, into the contact.
-     const u=T.MathUtils.smootherstep((elapsed+.07)/.07,0,1);
-     tmpC.copy(shoulder).addScaledVector(camU,L+.2).addScaledVector(camF,-.25);
-     hW.copy(ohHead).multiplyScalar((1-u)*(1-u)).addScaledVector(tmpC,2*u*(1-u)).addScaledVector(h0,u*u);
-     gW.copy(ohGrip).lerp(tmpD.copy(h0).addScaledVector(d0,-L),u);
-    }else{
-     // Follow-through: the head sweeps down in front of the body to the side of the aim.
-     const u=Math.min(1,elapsed/OVER_T),e=1-(1-u)**2.2;
-     zG.copy(shoulder).addScaledVector(camR,.12+.3*a).addScaledVector(camU,-(.78-.12*Math.abs(a))).addScaledVector(camF,.15);
-     zD.copy(camU).multiplyScalar(-1).addScaledVector(camR,.7*a).addScaledVector(camF,.15).normalize();
-     tmpC.copy(zG).addScaledVector(zD,L);                                    // end head
-     tmpD.copy(h0).lerp(tmpC,.5).addScaledVector(camF,.45).addScaledVector(camU,.1);   // arc in front
-     hW.copy(h0).multiplyScalar((1-e)*(1-e)).addScaledVector(tmpD,2*e*(1-e)).addScaledVector(tmpC,e*e);
-     gW.copy(h0).addScaledVector(d0,-L).lerp(zG,e);
-    }
-    // Keep the racket length; the face looks forward along the swing.
-    rY.subVectors(hW,gW).normalize();gW.copy(hW).addScaledVector(rY,-L);
-    rZ.copy(camF).addScaledVector(rY,-camF.dot(rY));if(rZ.lengthSq()<1e-4)rZ.copy(camU);rZ.normalize();rX.crossVectors(rY,rZ).normalize();
-    readyQ.setFromRotationMatrix(basis.makeBasis(rX,rY,rZ));readyQ.premultiply(eyeQ.clone().invert());
-    holdG.copy(gW);eye.worldToLocal(holdG);holdQ.copy(readyQ);grip.copy(holdG);idleQ=true;
-   }else if(idle){
-    // Ready poses (user 2026-11-30, 6th-7th rounds), seen from the camera, racket edge-on (face only in a swing):
-    //   far from the shuttle: head up-left, grip down-right, leaning a little toward the shuttle;
-    //   as the shuttle closes in, the pose of its zone around the character -
-    //     forehand (right) / backhand (left)  x  high: head up-right / up-left
-    //                                            middle: head right / left (flat)
-    //                                            low: head down-right / down-left
-    // The mouse moves mostly the racket head (the grip a little), so a drag swings the head.
-    chest.set(p.x,1.2+p.jump,-p.y);const L=stringBedHeight*RS,z=readyZone(s,p);
-    gW.copy(chest).addScaledVector(camR,.27).addScaledVector(camU,-.05);dW.copy(camR).multiplyScalar(-.55).addScaledVector(camU,.83);
-    if(b&&s.phase==='rally'){toBall.copy(world(b)).sub(gW).normalize();dW.normalize().lerp(toBall,.18);}
-    if(z.w>0){
-     const sg=z.fore?1:-1,row=z.row;
-     zG.copy(chest).addScaledVector(camR,sg*(row===0?.32:row===1?.2:.3)).addScaledVector(camU,row===0?.3:row===1?-.02:-.36);
-     zD.copy(camR).multiplyScalar(sg*(row===1?1:row===0?.55:.6)).addScaledVector(camU,row===0?.83:row===1?0:-.8);
-     gW.lerp(zG,z.w);dW.normalize().lerp(zD.normalize(),z.w);
-    }
-    // 8th round: a wide, free head travel (up to about 1.1 m each way); the grip follows a third of it.
-    dW.normalize();hW.copy(gW).addScaledVector(dW,L).addScaledVector(camR,hand2.x*1.1).addScaledVector(camU,hand2.y*1.1);
-    gW.addScaledVector(camR,hand2.x*.3).addScaledVector(camU,hand2.y*.3);
-    // Racket face (user 2026-12-01): while a shuttle coming to us is above the shoulder the face is square to the
-    // front (toward the net); as it falls below the shoulder it turns smoothly back to edge-on.
-    const shoulderH=1.45+p.jump,high=b&&s.phase==='rally'&&(s.last>>1)===1?T.MathUtils.smoothstep(b.z,shoulderH-.12,shoulderH+.18):0;
-    faceOpen+=(high-faceOpen)*(1-Math.exp(-7*dt));
-    rY.subVectors(hW,gW).normalize();
-    rZ.crossVectors(rY,camF).normalize();                                      // edge-on: normal across the view
-    tmpA.copy(camF).addScaledVector(rY,-camF.dot(rY));                        // face-on: normal toward the front
-    if(tmpA.lengthSq()>1e-4)rZ.lerp(tmpA.normalize(),faceOpen).normalize();
-    rX.crossVectors(rY,rZ).normalize();rZ.crossVectors(rX,rY).normalize();
-    readyQ.setFromRotationMatrix(basis.makeBasis(rX,rY,rZ));eye.getWorldQuaternion(eyeQ);readyQ.premultiply(eyeQ.invert());
-    trackG.copy(gW);eye.worldToLocal(trackG);
-    holdG.lerp(trackG,1-Math.exp(-16*dt));holdQ.slerp(readyQ,1-Math.exp(-13*dt));grip.copy(holdG);idleQ=true;
-   }else holdG.copy(grip);
-  }
-  own.position.copy(grip);own.quaternion.setFromUnitVectors(V(0,1,0),dir);own.rotateY(roll);
-  if(blendWindup)own.quaternion.slerp(windupQ,1-T.MathUtils.smootherstep(1+elapsed/.065,0,1));
-  if(!third && !preparing && elapsed>=0)preparation.reset();
-  if(third){if(idleQ)own.quaternion.copy(holdQ);else holdQ.copy(own.quaternion);}
   // Own trail: gold for a PERFECT contact, white for GOOD, grey-blue for BAD.
   own.updateMatrix();
   const grade=s.lastShot?.id===0&&s.time-s.lastShot.at<.5?gradeContact(s.lastShot.error??1):null;
   ownTrail.update(s.time,V(0,stringBedHeight-.05,0).applyMatrix4(own.matrix),V(0,stringBedHeight+.13,0).applyMatrix4(own.matrix),{PERFECT:'#ffc04d',BAD:'#8fa3b8'}[grade]??'#ffffff');
-  if(third)poseOwn(p,dt,s.phase!=='over');
   gl.render(scene,cam);
  }
  // Court-facing camera (user 2026-11-30 reference: sports-game singles view). Zoom follows the shuttle: a
@@ -399,9 +347,10 @@ export async function createCourt(canvas,settings){
   // Player-centred (user 2026-11-30, 8th round): the camera follows the player fully (xf 1), a little closer,
   // instead of holding the court.
   // Defence view (9th round): hd = camera height and pd = pitch (deg, + up) when fully lowered.
-  if(mobile&&portrait)return {h:7.6,back:6.6,ahead:3.2,xf:1,fov:74,dh:1,db:2.2,df:8,noNear:true,hd:4.6,pd:-14};
-  if(mobile)return {h:3.9,back:4.4,ahead:2.2,xf:1,fov:54,dh:1.2,db:2.6,df:12,hd:2.2,pd:-2};
-  return {h:3.4,back:4,ahead:2,xf:1,fov:50,dh:1.2,db:2.6,df:12,hd:2,pd:0};
+  // 12-03: a little further back on every screen (desktop/landscape +0.8 m and +0.25 m up, portrait +0.4 m).
+  if(mobile&&portrait)return {h:7.6,back:7.0,ahead:3.2,xf:1,fov:74,dh:1,db:2.2,df:8,noNear:true,hd:4.6,pd:-14};
+  if(mobile)return {h:4.15,back:5.2,ahead:2.2,xf:1,fov:54,dh:1.2,db:2.6,df:12,hd:2.2,pd:-2};
+  return {h:3.65,back:4.8,ahead:2,xf:1,fov:50,dh:1.2,db:2.6,df:12,hd:2,pd:0};
  }
  function pose(p,z,M,u=0){
   // Steady camera: no roll and no turning; it slides sideways, dollies/zooms, and - for the defence view (user
@@ -567,7 +516,7 @@ export async function createCourt(canvas,settings){
  // Figure parts from the athlete skeleton: hips give the heading, the head gives the lean, foot bones
  // place the shoes, and the floating hand holds the scaled racket's grip.
  const hipL=V(),hipR=V(),pel=V(),headP=V(),across=V(),fwd=V(),lean=V(),UP=V(0,1,0),SIDE=V(1,0,0),q1=new T.Quaternion(),q2=new T.Quaternion();
- const bedP=V(),baseP=V(),axis=V(),wq=new T.Quaternion(),ws=V();
+ const bedP=V(),baseP=V(),axis=V(),wq=new T.Quaternion(),ws=V(),actorChest=V(),gripOffset=V();
  function poseFigure(f,a){
   const B=a.bones;B.upperleg01L.getWorldPosition(hipL);B.upperleg01R.getWorldPosition(hipR);pel.addVectors(hipL,hipR).multiplyScalar(.5);
   across.subVectors(hipL,hipR).setY(0);fwd.crossVectors(across,UP).normalize();
@@ -581,36 +530,47 @@ export async function createCourt(canvas,settings){
    a.racketNode.localToWorld(bedP.set(0,.49,0));axis.subVectors(bedP,baseP);
    a.bigRacket.position.copy(bedP).addScaledVector(axis,-RS);a.bigRacket.quaternion.copy(wq);a.bigRacket.scale.copy(ws).multiplyScalar(RS);
    f.hand.position.copy(a.bigRacket.position).addScaledVector(axis,.06);
+   f.body.localToWorld(actorChest.set(0,.48,0));
+   gripOffset.subVectors(f.hand.position,actorChest);
+   const reachScale=gripReachScale(gripOffset.length());
+   if(reachScale<1){
+    gripOffset.multiplyScalar(reachScale-1);
+    f.hand.position.add(gripOffset);a.bigRacket.position.add(gripOffset);
+   }
   }
  }
  // The player's own figure: body under the eye along the view heading, procedural steps while moving,
- // hand on the first-person racket's grip (the same racket path as the first-person view).
+ // The racket controller places the hand after the body has been posed.
  function poseOwn(p,dt,visible){
   const f=figures[0],speed=Math.hypot(p.vx,p.vy),walk=Math.min(1,speed/3)*(p.jump>0?0:1);
   f.root.visible=visible;
   gait[0]+=dt*(5+speed*2.2)*(walk>.05?1:0);gait[1]+=(walk-gait[1])*(1-Math.exp(-8*dt));
   const w=gait[1],ph=gait[0];
   f.body.position.set(p.x,PELVIS+p.jump+.025*w*Math.abs(Math.sin(ph)),-p.y);
-  q1.setFromAxisAngle(SIDE,-.07*w);q2.setFromAxisAngle(UP,yaw);f.body.quaternion.multiplyQuaternions(q2,q1);
+  q1.setFromAxisAngle(SIDE,-.07*w);q2.setFromAxisAngle(UP,yaw+twist);f.body.quaternion.multiplyQuaternions(q2,q1);
   const mx=p.vx/(speed||1),my=p.vy/(speed||1);
   f.feet.forEach((foot,i)=>{const sgn=i?1:-1,swing=Math.sin(ph+(i?Math.PI:0));
    foot.position.set(p.x+Math.cos(yaw)*sgn*.17+mx*.2*swing*w,p.jump+Math.max(0,swing)*.09*w,-p.y-Math.sin(yaw)*sgn*.17-my*.2*swing*w);foot.rotation.y=yaw;});
-  own.updateMatrixWorld();own.getWorldPosition(f.hand.position);
+
  }
  new ResizeObserver(()=>{const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}}).observe(canvas);
  return {
   render,actorCount:actors.length,
+  get handDistance(){return third?figures[0].hand.position.distanceTo(toyAnchor):null;},
   get preparation(){return third?null:{band:preparation.state.band,side:preparation.state.side,grip:own.position.toArray(),shaft:V(0,1,0).applyQuaternion(own.quaternion).toArray()};},
   get yaw(){return third&&mobile?face:yaw;},
   // Racket string-bed centre in court coordinates (x across, y along, z up) for the shot labels in match.js.
-  ownHead(){const w=own.localToWorld(V(0,stringBedHeight,0));return {x:w.x,y:-w.z,z:w.y};},get pitch(){return lookPitch;},get turn(){return theta;},get turnGoal(){return turnGoal;},get zoom(){return zoom;},get lookUp(){return lookUp;},
+  ownHead(){const w=own.localToWorld(V(0,stringBedHeight,0));return {x:w.x,y:-w.z,z:w.y};},
+  // String-face normal of the player's racket in match coordinates (checks only; the model's strings lie in local XY).
+  ownNormal(){const n=V(0,0,1).applyQuaternion(own.getWorldQuaternion(new T.Quaternion()));return {x:n.x,y:-n.z,z:n.y};},
+  ownShaft(){const n=V(0,1,0).applyQuaternion(own.getWorldQuaternion(new T.Quaternion()));return {x:n.x,y:-n.z,z:n.y};},swingDir(dx,dy){const n=Math.hypot(dx,dy);pendingDir=n>6?{x:dx/n,y:dy/n}:null;},get pitch(){return lookPitch;},get twist(){return twist;},get windW(){return toyMotion?.wind??0;},get turn(){return theta;},get turnGoal(){return turnGoal;},get zoom(){return zoom;},get lookUp(){return lookUp;},
   look(dx,dy){
    if(!dx&&!dy)return;
    if(turnToShuttle){targetYaw=yaw;targetPitch=lookPitch;turnToShuttle=false;}
    const rate=Math.min(.0022*settings.sensitivity,.45/Math.hypot(dx,dy));
    targetYaw=wrap(targetYaw-dx*rate);targetPitch=T.MathUtils.clamp(targetPitch-dy*rate,-1.44,1.54);
   },
-  resetView(){targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
+  resetView(){toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
   faceShuttle(p){
    const v=world(p).sub(eye.position);turnToShuttle=true;
    targetYaw=Math.atan2(-v.x,-v.z);

@@ -1,0 +1,73 @@
+// Minton Web Game server (Cloudflare Worker, 12-02).
+//   /api/account/*        accounts and saved player data (D1)
+//   POST /api/room/create  {target}  -> {code, ticket, ws}
+//   POST /api/room/join    {code}    -> {code, ticket, ws}
+//   GET  /ws/room/:code?t=ticket     -> WebSocket into the room's Durable Object
+//   POST /api/match/quick {mode}    -> {ticket, ws}: quick match queue (singles | doubles, 21 points)
+//   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
+import {handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+export {Room} from './room.js';
+
+import {ticket, readTicket, newCode, wsBase} from './tickets.js';
+export {Queue} from './queue.js';
+
+async function playerName(env, request, body) {
+  const account = await sessionAccount(env, request);
+  if (account) return {name: account.name, account: account.id};
+  const n = typeof body?.name === 'string' ? body.name.trim().normalize('NFC') : '';
+  return {name: /^[가-힣a-zA-Z0-9_]{2,12}$/u.test(n) ? n : '게스트' + Math.floor(1000 + Math.random() * 9000), account: null};
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url), path = url.pathname;
+    try {
+      if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length));
+      if (path === '/api/room/create' || path === '/api/room/join') {
+        if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
+        if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
+        const body = await request.json().catch(() => ({}));
+        const who = await playerName(env, request, body);
+        let code;
+        if (path.endsWith('create')) {
+          code = newCode();
+          await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({target: Number(body.target) || 21, doubles: !!body.doubles})});
+        } else {
+          code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (code.length !== 5) deny(400, '방 코드 5자리를 확인해 주세요.');
+          const info = await (await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/info')).json();
+          if (!info.exists || info.over) deny(404, '없는 방이거나 이미 끝난 방입니다.');
+          if (info.started) deny(409, '이미 경기가 시작된 방입니다.');
+          if (info.players.length >= info.capacity) deny(409, '방이 가득 찼습니다.');
+        }
+        return json(200, {code, name: who.name, ticket: await ticket(env, code, who.name, who.account), ws: wsBase(request.url) + '/ws/room/' + code});
+      }
+      if (path === '/api/match/quick') {
+        if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
+        if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
+        const body = await request.json().catch(() => ({}));
+        const who = await playerName(env, request, body), mode = body.mode === 'doubles' ? 'doubles' : 'singles';
+        return json(200, {name: who.name, mode, ticket: await ticket(env, 'QUEUE', who.name, who.account), ws: wsBase(request.url) + '/ws/queue?mode=' + mode});
+      }
+      if (path === '/ws/queue') {
+        if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        const t = await readTicket(env, url.searchParams.get('t'));
+        if (!t || t.code !== 'QUEUE') return new Response('bad ticket', {status: 401});
+        const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-WS-Base', wsBase(request.url));
+        return env.QUEUE.get(env.QUEUE.idFromName('global')).fetch(new Request(request, {headers}));
+      }
+      const m = path.match(/^\/ws\/room\/([A-Z0-9]{5})$/);
+      if (m) {
+        if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        const t = await readTicket(env, url.searchParams.get('t'));
+        if (!t || t.code !== m[1]) return new Response('bad ticket', {status: 401});
+        const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
+        return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(request, {headers}));
+      }
+      if (path === '/' || path === '/health') return json(200, {ok: true, service: 'mwg-server'});
+      return json(404, {error: 'not found'});
+    } catch (error) {
+      return json(error.status || 500, {error: error.status ? error.message : '요청을 처리하지 못했습니다.'});
+    }
+  },
+};

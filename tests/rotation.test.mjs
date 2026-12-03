@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMatch, defaults, formationAfter, duty, homeSpot, rotation } from '../doubles/simulation.js';
-import { tiers } from '../doubles/ranks.js';
-import { trace, shotVelocity } from '../physics.js';
+import { createMatch, defaults, formationAfter, duty, homeSpot, rotation } from '../game/rules/simulation.js';
+import { tiers } from '../game/rules/ranks.js';
+import { trace, shotVelocity } from '../game/rules/physics.js';
 
 // Our side: ids 0 (human) and 1 (partner), y < 0. Distance from the net is |y|.
 const P = (id, x, y) => ({ id, x, y });
 
 test('a deep lift offers four overhead replies and reserves a jump for a planted forehand', () => {
   for (const [roll, x, deep, shot, jump] of [
-    [.1,-1,5,'smash',true], [.84,-1,5,'drop',false], [.9,-1,5,'slice',false],
+    // 12-03: national-team attack .85 after the all-tier difficulty raise -> drop .85-.90, slice .90-.94, clear above.
+    [.1,-1,5,'smash',true], [.88,-1,5,'drop',false], [.92,-1,5,'slice',false],
     [.99,-1,5,'clear',false], [.99,-2,5,'clear',false], [.1,-1,.4,null,false],
   ]) {
     const g = createMatch({...defaults}, () => roll), s = g.s;
