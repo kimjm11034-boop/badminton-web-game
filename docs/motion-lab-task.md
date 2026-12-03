@@ -1942,3 +1942,9 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 측정(.cache/kill-rate.mjs, 200회씩): 네트 1 m 득점률 0.88~0.91(AI B조~국가대표, 초심은 1.0), 2 m 0.80~0.83, 3.3 m 0.62~0.65, 5 m 0.36~0.42.
 - 테스트: tests/pressure.test.mjs(킬 확률, 같은 쪽 연속 공격 streak·킬 증가, 좌우 번갈아 → 속도·킬 감소, 스매시·드롭 섞기 mix). tests/third.test.mjs의 '상위 AI가 사람 쪽으로 공을 보냄' 통계는 경기가 짧아져(한 경기 16타) 시드 3개 합산으로 바꿈(32/54). npm test 109/109, build, wrangler --dry-run.
 - 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-04 · Claude · 배포 (사용자 요청)
+
+- 운영 D1에 0002_ranked_log.sql 적용(--remote). 게임 서버 mwg-server 배포(버전 49093838-3abf-4996-bfe3-64f449922090).
+- 커밋 c6be6ac main 푸시 → Vercel 자동 배포 확인: gear.js(스타터 화이트)·simulation.js(pressure) 새 버전, /play/·/m/·/api 200, 마스터 로그인 standing {rank, wins, streak}.
+- .gitignore에 tests/three-keys·gear·pressure 허용 추가. 배포 전 npm test 109/109. writer: Claude.
