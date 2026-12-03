@@ -123,8 +123,8 @@ export function validServiceLanding(ball,layout){return ball.y*layout.side<=-1.9
 //  smash  - straight and downward, power = pace;     clear - apex 6-8 m, natural flight;
 //  drop   - contact is the highest point, skims the tape and dies;
 //  drive  - hard and flat; below the tape it rises to 1.55-2.0 m at the net, peaks past it;
-//  cut    - slow and controlled; below the tape it rises over the net and turns over
-//           0.5-0.7 m past it; above the tape it leaves nearly straight.
+//  cut    - below the tape it rises slowly over the net and turns over 0.5-0.7 m past it; above the tape
+//           the attacking cut leaves nearly straight and about 20% faster than a drop (user 12-04).
 function impactFlight(pos,target,type,power,{quality,error}){
   const dx=target.x-pos.x,dy=target.y-pos.y,distance=Math.hypot(dx,dy)||1;
   const side=Math.sign(dy)||1,land=Math.abs(target.y),miss=1-quality;
@@ -202,6 +202,11 @@ function impactFlight(pos,target,type,power,{quality,error}){
       const drag=.05,turn=.5+.2*clamp((land-1)/2.5,0,1);
       const v=slowest(3,45,v=>fly(launch(angleThrough(v,drag,h),v,drag)).apex>=turn);
       shot=launch(angleThrough(v,drag,h),v,drag);
+    }else if(type==='slice'){
+      // 12-04 (user): an attacking cut is quick - about a fifth faster than a drop from the same contact - and
+      // still dies after the net (settle brakes it to the landing).
+      const drop=settle(skim(COURT.net+.10+.12*(1-power)+.30*miss,COURT.drag,40)),pace=Math.min(75,drop.speed*1.2);
+      shot=launch(angleThrough(pace,COURT.drag,h),pace,COURT.drag,0,true);
     }else shot=skim(h,.05,30,true);   // above it: nearly straight, dies after the net
     shot=settle(shot);
     if(error>0&&!good)shot=launch(shot.angle-12*miss,shot.speed*(1-.16*miss),shot.drag,shot.brake,shot.early);

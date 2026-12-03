@@ -19,7 +19,40 @@ export function practiceSkill(t) {
   return {...t, speed:t.speed*1.12, reaction:t.reaction*.75, miss:t.miss*.6,
     attack:Math.min(.92,t.attack+.08), placement:Math.min(.99,t.placement+.10)};
 }
-const prefix = 'minton-ranked-win:';
+// Ranked results (12-04, user: demotion). The standing replays every ranked result in order:
+//   win at my tier: +1 (10 wins = promotion to the next tier at 0/10); any win ends a losing streak;
+//   loss at my tier: the streak grows, and every third loss in a row takes one win away - from 3/10 to 2/10 -
+//   or, at 1/10 or 0/10, drops a tier (landing at DEMOTE_TO/10). 초심 cannot drop. Other tiers do not count.
+export const LOSS_STREAK = 3, DEMOTE_TO = 5;
+export function applyResult(state, rank, won) {
+  const s = {...state};
+  if (won) {
+    s.streak = 0;
+    if (rank === s.rank && s.wins < winsToPromote) {
+      s.wins++;
+      if (s.wins >= winsToPromote && s.rank < tiers.length - 1) { s.rank++; s.wins = 0; }
+    }
+    return s;
+  }
+  if (rank !== s.rank) return s;
+  if (++s.streak >= LOSS_STREAK) {
+    s.streak = 0;
+    if (s.wins >= 2) s.wins--;
+    else if (s.rank > 0) { s.rank--; s.wins = DEMOTE_TO; }
+    else s.wins = 0;
+  }
+  return s;
+}
+export function replay(events) {
+  let s = {rank: 0, wins: 0, streak: 0};
+  for (const e of events) s = applyResult(s, e.rank, e.won);
+  return s;
+}
+// Wins per tier (the record before 12-04, wins only) as ordered events.
+export const legacyEvents = wins => wins.flatMap((n, rank) => Array.from({length: n || 0}, () => ({rank, won: true})));
+
+const prefix = 'minton-ranked-win:', LOG = 'minton-ranked-log';
+function localLog(storage) { try { return JSON.parse(storage.getItem(LOG) || '[]'); } catch { return []; } }
 export function career(storage) {
   const wins = tiers.map(()=>0);
   for (let i=0;i<storage.length;i++) {
@@ -28,7 +61,7 @@ export function career(storage) {
     const rank=Number(key.slice(prefix.length).split(':')[0]);
     if (Number.isInteger(rank) && tiers[rank]) wins[rank]++;
   }
-  return standing(wins);
+  return replay([...legacyEvents(wins), ...localLog(storage).map(e => ({rank: e.r, won: e.w}))]);
 }
 // Wins per tier -> current tier. The first tier short of the promotion target is the current one.
 export function standing(wins) {
@@ -38,9 +71,10 @@ export function standing(wins) {
 }
 
 export function recordResult(storage,matchId,rank,won) {
-  const before=career(storage);
-  if (!won || rank!==before.rank || before.wins>=winsToPromote) return before;
-  storage.setItem(prefix+rank+':'+matchId,'1');
+  const log=localLog(storage);
+  if (log.some(e=>e.m===matchId)||[...Array(storage.length).keys()].some(i=>storage.key(i)?.endsWith(':'+matchId)&&storage.key(i).startsWith(prefix))) return career(storage);
+  log.push({m:matchId,r:rank,w:Boolean(won)});
+  storage.setItem(LOG,JSON.stringify(log.slice(-2000)));
   return career(storage);
 }
 

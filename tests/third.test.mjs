@@ -113,7 +113,10 @@ test('12-01: an upward diagonal is still a clear and steers it; dash and serve w
 test('12-01: opponents keep feeding the human at high tiers, pushed hits come out short, close smashes are harder to return', async () => {
   const {trace} = await import('../game/rules/physics.js');
   // (a) Top tier, doubles: most opponent shots land near the human, not only in gaps.
-  let mine = 0, total = 0, seed = 7;
+  // 12-04: rally pressure shortens matches, so three seeded matches are pooled (one match was only ~16 shots).
+  let mine = 0, total = 0;
+  for (const seed0 of [7, 11, 23]) {
+  let seed = seed0;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const g = createMatch({...defaults}, rnd, true); g.start(7, 7); const s = g.s;
   for (let i = 0; i < 120 * 400; i++) {
@@ -124,6 +127,7 @@ test('12-01: opponents keep feeding the human at high tiers, pushed hits come ou
       total++; const me = s.players[0], mate = s.players[1];
       if (Math.abs(s.landing.x - me.x) <= Math.abs(s.landing.x - mate.x)) mine++;
     }
+  }
   }
   assert.ok(total >= 10 && mine / total > .5, `human got ${mine}/${total}`);
   // (b) Same clean clear: contact behind the body lands shorter than contact in front.

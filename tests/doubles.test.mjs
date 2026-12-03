@@ -4,7 +4,7 @@ import {createMatch,defaults,readSwing,contactQuality} from '../game/rules/simul
 import {trace,integrate} from '../game/rules/physics.js';
 const stroke=(dx,dy,z,net=false)=>readSwing([{x:0,y:0,t:0},{x:dx,y:dy,t:150}],.15,z,net);
 function strikeAt(type,power,error,y=-3,z=2.4){
- const game=createMatch({...defaults}),s=game.s;game.start();
+ const game=createMatch({...defaults},()=>.99),s=game.s;game.start();   // .99: no mishit (12-04) - flight shapes only
  Object.assign(s.players[0],{x:0,y:y-.45});
  Object.assign(s,{phase:'rally',last:2,ball:{x:0,y,z,vx:0,vy:0,vz:0},plan:{actor:0,human:{at:.065-error}}});
  const radius=60*power;
@@ -135,8 +135,8 @@ test('cuts from three to five metres land 1-3.5 m (attacking) or 1-3 m (defensiv
   assert.ok(z<1.25?deep.shot.angle>10:Math.abs(deep.shot.angle)<6);
   const early=strikeAt('cut',.85,-.45,y,z),late=strikeAt('cut',.85,.45,y,z);
   assert.ok(early.landing.netHeight>deep.landing.netHeight+.25);
-  // A late cut still graded GOOD skims the tape; only BAD timing catches the net.
-  for(const error of [.12,.2,.28,.38]){const good=strikeAt('cut',.85,error,y,z);assert.ok(good.landing.netHeight>1.524&&good.landing.netHeight<deep.landing.netHeight+1e-6);}
+  // 12-04 five grades: a slightly late cut (BAD, up to 0.18 s) still clears the tape.
+  for(const error of [.08,.12,.18]){const fair=strikeAt('cut',.85,error,y,z);assert.ok(fair.landing.netHeight>1.524,`${y} ${z} ${error}`);}
   const {game}=late;
   for(let i=0;i<360&&game.s.phase==='rally';i++)game.tick(1/120);
   assert.deepEqual(game.s.score,[0,1]);assert.match(game.s.feedback,/네트/);
@@ -222,12 +222,15 @@ test('defence covers either sideline against an attack and can intercept a smash
  }
 });
 
+// 12-04 five grades: GOOD (early) and BAD (late) within 0.18 s keep the course (without a mishit) and most of the
+// pace; EARLY / LATE beyond that are clearly weaker.
 test('an 80% drive keeps its chosen lateral course and most of its pace 180 ms either side of contact',()=>{
  const clean=strikeAt('drive',.8,0,-4,1.9);
+ for(const error of [-.3,.3])assert.ok(strikeAt('drive',.8,error,-4,1.9).shot.speed<strikeAt('drive',.8,error>0?.18:-.18,-4,1.9).shot.speed);
  for(const error of [-.18,.18]){
   const shot=strikeAt('drive',.8,error,-4,1.9);
   assert.equal(shot.shot.power,clean.shot.power);
-  assert.ok(shot.shot.speed>=.90*clean.shot.speed);
+  assert.ok(shot.shot.speed>=.80*clean.shot.speed&&shot.shot.speed<clean.shot.speed);
   assert.ok(Math.abs(shot.landing.x-clean.landing.x)<.05);
   assert.ok(Math.abs(shot.landing.y-clean.landing.y)<.55);
  }

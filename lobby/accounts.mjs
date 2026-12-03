@@ -3,7 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { standing, tiers, winsToPromote } from '../game/rules/ranks.js';
+import { tiers, replay, legacyEvents } from '../game/rules/ranks.js';
 import { isMaster, minPassword } from '../game/rules/masters.js';
 
 const derive = promisify(scrypt);
@@ -29,6 +29,10 @@ export function createAccounts(file) {
       id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS login_owner ON logins(account,id);
+    CREATE TABLE IF NOT EXISTS ranked_log (
+      account INTEGER NOT NULL REFERENCES accounts(id), match TEXT NOT NULL, rank INTEGER NOT NULL, won INTEGER NOT NULL, at INTEGER NOT NULL,
+      PRIMARY KEY(account,match)
+    );
     CREATE TABLE IF NOT EXISTS ranked_wins (
       account INTEGER NOT NULL REFERENCES accounts(id), match TEXT NOT NULL, rank INTEGER NOT NULL, at INTEGER NOT NULL,
       PRIMARY KEY(account,match)
@@ -46,7 +50,8 @@ export function createAccounts(file) {
     const wins = tiers.map(() => 0);
     for (const row of db.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account=? GROUP BY rank').all(account))
       if (tiers[row.rank]) wins[row.rank] = row.n;
-    return standing(wins);
+    const log = db.prepare('SELECT rank, won FROM ranked_log WHERE account=? ORDER BY at, rowid').all(account);
+    return replay([...legacyEvents(wins), ...log.map(e => ({ rank: e.rank, won: !!e.won }))]);
   }
   function profile(account) {
     const user = db.prepare('SELECT name FROM accounts WHERE id=?').get(account);
@@ -93,9 +98,9 @@ export function createAccounts(file) {
         const result = await readJson(req);
         if (typeof result?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(result.match) || !Number.isInteger(result.rank) || !tiers[result.rank] || typeof result.won !== 'boolean')
           deny(400, '경기 결과를 확인해 주세요.');
-        const current = career(session.account);
-        if (result.won && result.rank === current.rank && current.wins < winsToPromote)
-          db.prepare('INSERT OR IGNORE INTO ranked_wins VALUES(?,?,?,?)').run(session.account, result.match, result.rank, now);
+        // Every result is logged once per match (wins and losses - losses can demote, 12-04).
+        const old = db.prepare('SELECT 1 FROM ranked_wins WHERE account=? AND match=?').get(session.account, result.match);
+        if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log VALUES(?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now);
         return reply(200, { user: profile(session.account) });
       }
       throttle(req.socket.remoteAddress);

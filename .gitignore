@@ -37,6 +37,9 @@ motion-lab/review/
 !/tests/third.test.mjs
 !/tests/focus.test.mjs
 !/tests/racket-face.test.mjs
+!/tests/three-keys.test.mjs
+!/tests/gear.test.mjs
+!/tests/pressure.test.mjs
 !/tests/player-motion.test.mjs
 !/tools/
 !/tools/glb-node.mjs

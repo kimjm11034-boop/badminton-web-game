@@ -7,8 +7,10 @@
 //   friend room (invite code): starts when everyone in the room pressed ready and at least two are in.
 //   quick match (queue.js): starts as soon as the matched players are in (or after 12 s with two or more).
 import {createMatch, defaults} from '../../game/rules/simulation.js';
+import {gearStats} from '../../game/rules/gear.js';
 
-const TICK = 1 / 120, SNAP_MS = 33, QUICK_WAIT_MS = 12000;
+// 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
+const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000;
 const pick = (o, keys) => o ? Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) : null;
 const PLAYER_KEYS = ['id', 'x', 'y', 'vx', 'vy', 'jump', 'swing', 'strikeAt', 'hand', 'shot', 'hit', 'aim', 'cutSign', 'dash'];
 const SHOT_KEYS = ['id', 'type', 'hand', 'power', 'speed', 'angle', 'error', 'at', 'boost', 'pushed'];
@@ -69,22 +71,42 @@ export class Room {
     const p = this.seats.get(seat); if (!p || typeof raw !== 'string' || raw.length > 4096) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'ping') return p.ws.send(JSON.stringify({t: 'pong', c: m.c, s: this.game?.s.time ?? 0}));
+    // Equipment (12-04): racket and shoe ids; the stats come from game/rules/gear.js, never from the client.
+    if (m.t === 'gear') { this.gears ??= {}; this.gears[seat] = gearStats({racket: String(m.racket ?? ''), shoes: String(m.shoes ?? '')}); if (this.settings) this.settings.gears = this.gears; return; }
     if (m.t === 'ready') { p.ready = true; this.broadcast({t: 'lobby', ...this.info()}); this.maybeStart(); return; }
     if (!this.game || this.over) return;
     const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
-    if (m.t === 'input') p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost: m.boost > 1 ? 2.2 : 1};
+    if (m.t === 'input') {
+      p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost: m.boost > 1 ? 2.2 : 1};
+      // 12-03: the player's own screen leads its movement. Its position is taken when it is plausible - within what
+      // a dash could cover since the last message plus a margin - and stays on the player's half of the court.
+      const q = this.game.s.players[seat], s = this.game.s;
+      if (Number.isFinite(m.px) && Number.isFinite(m.py) && q && s.phase === 'rally') {
+        const since = Math.min(.5, (Date.now() - (p.posAt ?? 0)) / 1000), limit = .6 + 4.65 * 2.2 * .72 * since;
+        if (Math.hypot(m.px - q.x, m.py - q.y) <= limit) {
+          const sd = seat >= 2 ? 1 : -1;
+          q.x = Math.max(-3.4, Math.min(3.4, m.px)); q.y = sd * Math.max(.35, Math.min(7.13, sd * m.py));
+        }
+      }
+      p.posAt = Date.now();
+    }
     else if (m.t === 'jump') this.game.jump(seat);
+    else if (m.t === 'aim') this.game.aimShot(seat, Math.round(num(m.lane, -1, 1)));
     else if (m.t === 'swing') {
-      const force = m.force && typeof m.force.type === 'string' ? {type: m.force.type, power: num(m.force.power, 0, 1), aim: num(m.force.aim, -1, 1)} : null;
+      const force = m.force && typeof m.force.type === 'string' ? {type: m.force.type, power: num(m.force.power, 0, 1), aim: num(m.force.aim, -1, 1), lane: !!m.force.lane, auto: !!m.force.auto} : null;
       const points = Array.isArray(m.points) ? m.points.slice(0, 96).map(q => ({x: num(q.x, -2000, 2000), y: num(q.y, -2000, 2000), t: num(q.t, -1e9, 1e12)})) : [];
-      this.game.swing(m.hand === 'back' ? 'back' : 'fore', points.length ? points : [{x: 0, y: 0, t: 0}], num(m.seconds, .012, 2), {id: seat, distance: 0, force, at: num(m.at, 0, 1e7)});
+      // Lag compensation (12-03): m.at is the match time the shuttle was shown at on the player's screen; the swing may
+      // meet the shuttle where it was then (up to 0.3 s back), plus the usual keyboard / mouse allowance.
+      const at = num(m.at, 0, 1e7), late = Math.max(0, Math.min(.25, this.game.s.time - at));
+      this.game.swing(m.hand === 'back' ? 'back' : 'fore', points.length ? points : [{x: 0, y: 0, t: 0}], num(m.seconds, .012, 2), {id: seat, distance: 0, force, at, lookback: late + (force ? .12 : .06)});
     }
   }
   start() {
     clearInterval(this.waitTimer); this.waitTimer = null;
     const humans = this.order.filter(s => this.seats.has(s));
     this.humans = humans;
-    const settings = {...defaults, singles: !this.cfg.doubles, view: 'third', humans, target: this.cfg.target, pace: .72};
+    const settings = {...defaults, singles: !this.cfg.doubles, view: 'third', humans, target: this.cfg.target, pace: .72, gears: this.gears ?? {}};
+    this.settings = settings;
     this.game = createMatch(settings, Math.random, true);
     this.game.start(3); this.over = false;
     this.broadcast({t: 'start', target: this.cfg.target, doubles: this.cfg.doubles, humans, ...this.info()});

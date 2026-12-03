@@ -2,9 +2,10 @@ import * as T from 'three';
 import {buildStands,arenaScoreboard} from './arena.js';
 import {GLTFLoader} from '/vendor/jsm/loaders/GLTFLoader.js';
 import {clone} from '/vendor/jsm/utils/SkeletonUtils.js';
-import {impactTrailCapacity,gradeContact} from '../rules/simulation.js';
 import {analyzeLibrary,createPlayerMotion} from './player-motion.js';
-import {createFigure,PELVIS} from './figure.js';
+import {createFigure,PELVIS,dressHead,paintFigure} from './figure.js';
+import {createRacketModel} from './racket-model.js';
+import {racketById,shoeById,uniformById} from '../rules/gear.js';
 import {createRacketMotion,gripReachScale,LEAVE} from '../racket/swing.js';
 import {createCrowd} from './crowd.js';
 
@@ -24,63 +25,6 @@ function banner(parent,words,w,h,x,y,z,bg,fg){
  g.fillStyle=fg;g.font='italic 800 132px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(words,800,125,1520);
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
  const plane=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}));plane.position.set(x,y,z);parent.add(plane);
-}
-// Swing trail: a ribbon swept by the racket head that only shows while the head moves fast and
-// fades within 0.16 s, so the arc of each swing reads at a glance (user reference 2026-11-28).
-function swingTrail(parent){
- const size=28,samples=[],geo=new T.BufferGeometry();
- const pos=new Float32Array(size*2*3),col=new Float32Array(size*2*4),index=[];
- for(let i=0;i<size-1;i++){const a=2*i;index.push(a,a+1,a+2,a+1,a+3,a+2);}
- geo.setIndex(index);geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(col,4));
- const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false}));
- mesh.frustumCulled=false;parent.add(mesh);
- const color=new T.Color();let last=null;
- return {update(time,inner,outer,tint){
-  const speed=last&&time>last.time?outer.distanceTo(last.outer)/(time-last.time):0;
-  if(last&&time<last.time)samples.length=0;
-  last={time,outer:outer.clone()};
-  samples.push({time,inner:inner.clone(),outer:outer.clone(),strength:T.MathUtils.clamp((speed-5)/11,0,1),tint});
-  while(samples.length>size||samples.length&&samples[0].time<time-.16)samples.shift();
-  for(let i=0;i<size;i++){
-   const q=samples[Math.min(i,samples.length-1)],fade=q?Math.max(0,1-(time-q.time)/.16)**1.5*q.strength*(i<samples.length?1:0):0;
-   color.set(q?.tint??'#ffffff');
-   if(q){q.inner.toArray(pos,6*i);q.outer.toArray(pos,6*i+3);}
-   col.set([color.r,color.g,color.b,fade*.2,color.r,color.g,color.b,fade*.75],8*i);
-  }
-  geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true;mesh.visible=samples.some(q=>q.strength>0);
- }};
-}
-function impactTrail(scene){
- const colors={PERFECT:'#66ff41',GOOD:'#ff9b20',BAD:'#ff3347'};
- const cylinder=new T.CylinderGeometry(1,1,1,8,1,true);
- function layer(){
-  const material=new T.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false,fog:false});
-  const mesh=new T.InstancedMesh(cylinder,material,impactTrailCapacity);
-  mesh.frustumCulled=false;mesh.count=0;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh);
-  return mesh;
- }
- const halo=layer(),core=layer(),segment=new T.Object3D(),up=V(0,1,0),a=V(),b=V(),delta=V();
- core.renderOrder=2;halo.renderOrder=1;
- return function draw(trail,time,camera){
-  const fade=trail?.endedAt==null?1:1-T.MathUtils.smoothstep(time-trail.endedAt,0,.36);
-  const count=trail&&fade>0?trail.points.length-1:0;
-  core.count=halo.count=count;
-  if(!count)return;
-  core.material.color.set(colors[trail.grade]);halo.material.color.copy(core.material.color);
-  core.material.opacity=.88*fade;halo.material.opacity=.15*fade;
-  for(let i=0;i<count;i++){
-   const from=trail.points[i],to=trail.points[i+1];
-   a.set(from.x,from.z,-from.y);b.set(to.x,to.z,-to.y);
-   delta.subVectors(b,a);
-   const length=delta.length();
-   segment.position.copy(a).lerp(b,.5);
-   segment.quaternion.setFromUnitVectors(up,delta.normalize());
-   const radius=T.MathUtils.clamp(camera.position.distanceTo(segment.position)*.0018,.006,.016);
-   segment.scale.set(radius,length,radius);segment.updateMatrix();core.setMatrixAt(i,segment.matrix);
-   segment.scale.set(radius*2.4,length,radius*2.4);segment.updateMatrix();halo.setMatrixAt(i,segment.matrix);
-  }
-  core.instanceMatrix.needsUpdate=halo.instanceMatrix.needsUpdate=true;
- };
 }
 export async function createCourt(canvas,settings){
  const gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;
@@ -127,6 +71,10 @@ export async function createCourt(canvas,settings){
  const shuttle=shuttleAsset.scene;scene.add(shuttle);
  const own=racketAsset.scene.getObjectByName('FirstPersonRacket');
  const stringBedHeight=own.userData.stringBedHeight;
+ // 12-04: the player's racket is drawn from the equipped racket's design (reference sheet) and grip colour.
+ const kit=settings.equipment??{},myRacket=racketById(kit.racket);
+ own.traverse(o=>{if(o.isMesh)o.visible=false;});
+ own.add(createRacketModel({bed:stringBedHeight,frame:myRacket.frame,accent:myRacket.accent,grip:kit.grip||myRacket.frame}));
  eye.add(own);own.scale.setScalar(RS);
  // Landing marker (third-person only): shown for the whole flight so the player can take position early.
  const landing=new T.Group(),landRing=new T.Mesh(new T.RingGeometry(.3,.4,56),new T.MeshBasicMaterial({color:'#ffe14d',transparent:true,opacity:.9,depthWrite:false,side:T.DoubleSide}));
@@ -136,8 +84,36 @@ export async function createCourt(canvas,settings){
  // Cheering crowd in the stands (12-01; settings.crowd turns it off). Fewer people on phones.
  const crowd=createCrowd(scene,{density:mobile?.38:.55});
  // 12-01: figures a little narrower (width .86) and without shadows.
+ // 12-03 (user): the figures are smaller overall (88%; phones 97%) so they hide less of the court and the shuttle.
+ const FIGURE=mobile?.97:.88;
  const figures=[0,1,2,3].map(i=>{const f=createFigure({jersey:JERSEY[i],racket:false,width:.86,shadow:false});scene.add(f.root);
-  if(mobile){f.body.scale.setScalar(1.1);for(const foot of f.feet)foot.scale.setScalar(1.1);f.hand.scale.setScalar(1.15);}return f;});
+  f.body.scale.setScalar(FIGURE);for(const foot of f.feet)foot.scale.setScalar(mobile?1.05:.92);f.hand.scale.setScalar(mobile?1.1:.95);
+  f.root.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.userData.alpha=o.material.opacity;}});f.fade=1;return f;});
+ // My uniform, shoes and costume (12-04, shop).
+ {const u=uniformById(kit.uniform),sh=shoeById(kit.shoes);paintFigure(figures[0].root,{jersey:u.jersey,trim:u.trim,shorts:u.shorts,shoe:sh.color,shoeAccent:sh.accent});
+  dressHead(figures[0].head,[kit.head,kit.face].filter(Boolean));}
+ // A figure standing between the camera and the shuttle turns see-through so the shuttle never disappears behind it.
+ const shuttleNdc=V(),figNdc=V(),figTop=V();
+ function seeShuttle(b){
+  if(b)shuttleNdc.copy(world(b)).project(cam);
+  const shuttleDist=b?cam.position.distanceTo(world(b)):0;
+  for(const f of figures){
+   let want=1;
+   if(b&&f.root.visible&&shuttleNdc.z<1){
+    f.body.getWorldPosition(figNdc);const dist=cam.position.distanceTo(figNdc);
+    if(dist<shuttleDist-.8){
+     f.head.getWorldPosition(figTop);figTop.y+=.3;figTop.project(cam);
+     const foot=V(figNdc.x,0,figNdc.z).project(cam),mid=figNdc.clone().project(cam);
+     const halfW=Math.abs(V(figNdc.x+.32,figNdc.y,figNdc.z).project(cam).x-mid.x);
+     if(Math.abs(shuttleNdc.x-mid.x)<halfW+.02&&shuttleNdc.y<figTop.y+.02&&shuttleNdc.y>foot.y-.02)want=.3;
+    }
+   }
+   const next=f.fade+(want-f.fade)*.25;
+   if(Math.abs(next-f.fade)<.002&&(f.fade===1||f.fade===want))continue;
+   f.fade=Math.abs(next-want)<.01?want:next;
+   f.root.traverse(o=>{if(o.isMesh){const base=o.userData.alpha??1;o.material.transparent=f.fade<1||base<1;o.material.opacity=base*f.fade;o.material.depthWrite=f.fade>=1;}});
+  }
+ }
  const gait=[0,0];
  // Layered motion controller (game/render/player-motion.js): stroke timing on the planned contact,
  // directional footwork with walk/run pace, reaching for the contact point, planted feet,
@@ -179,10 +155,9 @@ export async function createCourt(canvas,settings){
    model.traverse(o=>{if(o.isMesh)o.visible=false;});
    bones={};model.traverse(o=>{if(o.isBone)bones[o.name]=o;});
    const pelvis=mid(bones.upperleg01L,bones.upperleg01R,V());rest={pelvis:pelvis.y,foot:bones.footL.getWorldPosition(V()).y};
-  actors.push({group,model,ctl,racketNode,bigRacket,bones,rest,flip:0,trail:swingTrail(scene)});
+  actors.push({group,model,ctl,racketNode,bigRacket,bones,rest,flip:0});
  }
- const drawImpactTrail=impactTrail(scene);
- // Ungraded flights keep a faint tracking streak.
+ // 12-03 (user): no hit or swing effects any more - only a faint streak behind the flying shuttle.
  const samples=[],trailGeometry=new T.BufferGeometry();
  const trailPositions=new T.Float32BufferAttribute(new Float32Array(12*3),3);
  trailGeometry.setAttribute('position',trailPositions);
@@ -190,9 +165,7 @@ export async function createCourt(canvas,settings){
  trail.frustumCulled=false;scene.add(trail);
  let trailShot=null;
  function updateTrail(s){
-  const feedback=s.lastShot?.trail;
-  drawImpactTrail(s.phase==='rally'||s.phase==='point'?feedback:null,s.time,cam);
-  trail.visible=s.phase==='rally'&&Boolean(s.ball)&&!feedback;
+  trail.visible=s.phase==='rally'&&Boolean(s.ball);
   if(!trail.visible||trailShot!==s.lastShot){samples.length=0;trailShot=s.lastShot;}
   if(!trail.visible)return;
   while(samples.length && samples[0].time<s.time-.16)samples.shift();
@@ -201,8 +174,6 @@ export async function createCourt(canvas,settings){
   trailPositions.setXYZ(samples.length,s.ball.x,s.ball.z,-s.ball.y);
   trailGeometry.setDrawRange(0,samples.length+1);trailPositions.needsUpdate=true;
  }
- // The player's racket trail lives in the head's space, so turning the view does not smear it.
- const ownTrail=swingTrail(eye);
  let zoom=0,twist=0,pendingDir=null,lastToySwing=-10;
  const toyMotion=createRacketMotion(stringBedHeight*RS);
  const faceLocal=V(),leaveLocal=V(),toyAnchor=V(),toyYaw=new T.Quaternion(),toyInvYaw=new T.Quaternion(),toyFace=new T.Euler(0,0,0,'YXZ');
@@ -251,8 +222,6 @@ export async function createCourt(canvas,settings){
    {poseFigure(figures[i+1],actor);
     // A partner behind us can come right up to the camera: hide it there instead of filling the screen.
     const close=cam.position.distanceTo(figures[i+1].body.position)<2.6;figures[i+1].root.visible=!close;if(actor.bigRacket)actor.bigRacket.visible=!close;}
-   const trailRacket=actor.bigRacket??actor.racketNode;
-   if(trailRacket)actor.trail.update(s.time,trailRacket.localToWorld(V(0,.40,0)),trailRacket.localToWorld(V(0,.58,0)),q.shot==='smash'&&s.time-q.swing<.5?'#ff9a4d':'#dff1ff');
   }
   shuttle.visible=shadow.visible=!!b;
   updateTrail(s);
@@ -261,7 +230,7 @@ export async function createCourt(canvas,settings){
    const visibilityScale=T.MathUtils.clamp(12*metresPerPixel/.065,1,4);
    shuttle.scale.setScalar(settings.bird*(mobile?4:3)*T.MathUtils.clamp(visibilityScale/2,1,1.6));const v=V(-b.vx,-b.vz,b.vy);if(v.lengthSq()>.01)shuttle.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());
    shadow.position.set(b.x,.012,-b.y);shadow.scale.setScalar(2.2);}
-  showLanding(s);showBurst(s);
+  showLanding(s);groundShuttles(s,b);
   if(crowd){const on=settings.crowd!=='off';crowd.visible=on;if(on)crowd.update(s.time,s.phase==='point'?1:0,mobile?2:1);}
    // Use the same body-relative transform for tracking, wind-up, contact and recovery.
    // Camera zoom, a partner's hit and the previous stroke cannot move the grip off the toy.
@@ -287,185 +256,109 @@ export async function createCourt(canvas,settings){
    toyFace.set(pose.elevation-Math.PI/2,-pose.heading,0,'YXZ');
    own.quaternion.setFromEuler(toyFace).multiply(q2.setFromAxisAngle(toyUp,pose.roll)).premultiply(toyYaw);
    eye.getWorldQuaternion(eyeInv);own.quaternion.premultiply(eyeInv.invert());
-  // Own trail: gold for a PERFECT contact, white for GOOD, grey-blue for BAD.
   own.updateMatrix();
-  const grade=s.lastShot?.id===0&&s.time-s.lastShot.at<.5?gradeContact(s.lastShot.error??1):null;
-  ownTrail.update(s.time,V(0,stringBedHeight-.05,0).applyMatrix4(own.matrix),V(0,stringBedHeight+.13,0).applyMatrix4(own.matrix),{PERFECT:'#ffc04d',BAD:'#8fa3b8'}[grade]??'#ffffff');
+  seeShuttle(b);
   gl.render(scene,cam);
  }
- // Court-facing camera (user 2026-11-30 reference: sports-game singles view). Zoom follows the shuttle: a
- // high shuttle pulls the camera back and up so the top of the flight stays in view; a low shuttle close to
- // the player pulls it in.
- const smooth=x=>{const t=T.MathUtils.clamp(x,0,1);return t*t*(3-2*t);};
- const flat=V(),aimAt=V(),camLook=V();let camReady=false;
- // Framing presets: desktop, mobile landscape and mobile portrait (taller screen: higher and wider view).
- // 12-03 (user): 0.6 m further back at the same viewing angle (height scaled with distance), field of view +4 deg.
- function preset(){
-  const portrait=cam.aspect<.95;
-  // Portrait: the narrow width limits the view across the court, so the camera sits higher and further back.
-  // Player-centred (user 2026-11-30, 8th round): the camera follows the player fully (xf 1), a little closer,
-  // instead of holding the court.
-  // Defence view (9th round): hd = camera height and pd = pitch (deg, + up) when fully lowered.
-  // 12-03: a little further back on every screen (desktop/landscape +0.8 m and +0.25 m up, portrait +0.4 m).
-  if(mobile&&portrait)return {h:8.25,back:7.6,ahead:3.2,xf:1,fov:78,dh:1,db:2.2,df:8,noNear:true,hd:4.6,pd:-14};
-  if(mobile)return {h:4.63,back:5.8,ahead:2.2,xf:1,fov:58,dh:1.2,db:2.6,df:12,hd:2.2,pd:-2};
-  return {h:4.11,back:5.4,ahead:2,xf:1,fov:54,dh:1.2,db:2.6,df:12,hd:2,pd:0};
- }
- function pose(p,z,M,u=0){
-  // Steady camera: no roll and no turning; it slides sideways, dollies/zooms, and - for the defence view (user
-  // drawing, 9th round) - goes DOWN while its view tips UP (u = 0 normal ... 1 fully lowered, looking up).
-  const cx=p.x*M.xf+slide,base=Math.atan2(.35-M.h,M.back+M.ahead),pitch=base+(T.MathUtils.degToRad(M.pd)-base)*u;
-  // Mobile (user 2026-11-30): the camera swings around the player to look from the player toward the shuttle
-  // (yaw `face`), staying behind the player, so the player and the shuttle share the screen's centre line.
-  const sn=Math.sin(face),cs=Math.cos(face),ox=cx-p.x,oz=M.back+M.db*z;
-  flat.set(p.x+ox*cs+oz*sn,M.h+(M.hd-M.h)*u+M.dh*z,-p.y-ox*sn+oz*cs);
-  aimAt.set(flat.x-sn*Math.cos(pitch)*10,flat.y+Math.sin(pitch)*10,flat.z-cs*Math.cos(pitch)*10);
-  return M.fov+M.df*Math.max(0,z);
- }
- // Diagonal look (user 2026-11-30, 5th round correction): only after MY shot, while the shuttle goes to the
- // opponent, the view turns a little toward where the opponent will hit it (I stand right and the shuttle goes
- // left -> look left; to my outer side -> front; from the middle -> toward the shuttle). When the shuttle comes
- // up to our court (the opponent's shot) or the partner hits, the view stays centred.
- const MAX_TURN=.17;let theta=0,turnShot=null,turnGoal=0;
- function turnTarget(s,p){
-  if(s.phase!=='rally'||s.last!==0||!s.landing){turnShot=null;return 0;}
-  if(turnShot!==s.lastShot){
-   turnShot=s.lastShot;const tx=((s.plan?.actor??0)>>1)===1&&s.plan.target?s.plan.target.x:s.landing.x;
-   const dx=tx-p.x,outer=Math.sign(dx)===Math.sign(p.x)?T.MathUtils.clamp(1-(Math.abs(p.x)-.3)/.6,0,1):1;
-   turnGoal=-T.MathUtils.clamp(dx/2.5,-1,1)*outer*MAX_TURN;
-  }
-  return turnGoal;
- }
- // Zoom by shuttle height as in the earlier version, at a moderate even pace with no step changes (the frame
- // solver made it stutter). A high shuttle also tilts the view up - like lifting the head to watch a lifted
- // shuttle when defending - just enough to keep it in the upper part of the frame.
- // Framing (user 2026-11-30, 6th round): the player and the shuttle are always on screen together. For a zoom z
- // the camera pose is fixed; every point of interest (feet, head, shuttle, the shuttle 0.4 s ahead while it
- // rises) gives an elevation and a side angle. The smallest z whose vertical and side spread fit the lens is
- // found by bisection (continuous - no steps, no snaps), and the look elevation is clamped into the window that
- // keeps every point inside the frame. On top, small live movements: the view leans toward the shuttle, the
- // camera trails the player a little, it pushes in when a fast shot comes at us, and rolls slightly when running.
- let lookUp=0,viewLean=0;const toB=V(),feet=V(),headPt=V(),aheadPt=V();
- const hd={x:0,z:-1};
- function spread(pts,margin,fov){
-  const dH=Math.hypot(aimAt.x-flat.x,aimAt.z-flat.z);hd.x=(aimAt.x-flat.x)/dH;hd.z=(aimAt.z-flat.z)/dH;
-  const hv=T.MathUtils.degToRad(fov)/2,hh=Math.atan(Math.tan(hv)*cam.aspect),e0=Math.atan2(aimAt.y-flat.y,dH);let lo=Infinity,hi=-Infinity,side=0;
-  for(const q of pts){toB.set(q.x-flat.x,0,q.z-flat.z);const along=Math.max(.6,toB.x*hd.x+toB.z*hd.z),e=Math.atan2(q.y-flat.y,along);
-   lo=Math.min(lo,e);hi=Math.max(hi,e);side=Math.max(side,Math.abs(Math.atan2(toB.x*-hd.z+toB.z*hd.x,along)));}
-  // The view direction is fixed, so every point must sit inside the frame around it.
-  return {lo,hi,hv,hh,dH,side,fits:hi<=e0+margin*hv&&lo>=e0-margin*hv&&side<=margin*.98*hh};
- }
- let slide=0,lead=0,low=0,pitchS=null,defShot=null,defending=false,face=0;const ZOOM_MAX=1.4,FACE_MAX=.6;
+ // Fixed lens and downward pitch. Widen the shot by moving back along its
+ // optical axis: the court lines keep their orientation throughout the rally.
+ const portraitCamera={height:8.25,back:7.6,fov:78,pitch:32};
+ const landscapeCamera={height:4.63,back:5.8,fov:58,pitch:21};
+ const desktopCamera={height:4.11,back:5.4,fov:54,pitch:20};
+ let anchorX=0,anchorZ=0,camReady=false,holdUntil=-Infinity,lift=0;
+
  function chase(p,b,dt,s){
-  // The my-shot diagonal look is now a small sideways slide toward that side, plus a slide toward the shuttle.
-  const goal=turnTarget(s,p);theta+=(goal-theta)*(1-Math.exp(-(goal===0?3.5:2)*dt));
-  const M=preset(),incoming=s.phase==='rally'&&(s.last>>1)===1,fast=incoming&&['smash','drive'].includes(s.lastShot?.type);
-  const near=b?(1-smooth((Math.hypot(b.x-p.x,b.y-p.y)-1)/4)):0;
-  viewLean+=((b?T.MathUtils.clamp((b.x-p.x*M.xf)*.18,-.6,.6):0)-viewLean)*(1-Math.exp(-2.5*dt));
-  // A small lead in the running direction makes the follow feel alive.
-  lead+=(T.MathUtils.clamp(p.vx*.12,-.5,.5)-lead)*(1-Math.exp(-3*dt));
-  slide=viewLean-theta*4+lead;
-  if(mobile){
-   // Look along player -> shuttle (up to 34 degrees either way); weak while the shuttle is right at the player.
-   let goalFace=0;
-   if(b&&s.phase!=='point'){const dx=b.x-p.x,ahead=b.y-p.y,len=Math.hypot(dx,ahead);goalFace=T.MathUtils.clamp(Math.atan2(-dx,Math.max(1.5,ahead)),-FACE_MAX,FACE_MAX)*smooth((len-1)/2);}
-   face+=(goalFace-face)*(1-Math.exp(-2.6*dt));slide=lead;   // the turn replaces the sideways leans
+  const m=mobile?(cam.aspect<.95?portraitCamera:landscapeCamera):desktopCamera;
+  const mate=s.settings.singles?null:s.players[1];
+  // Leave room in the centre to move independently of the camera. In front/back
+  // formation the rear player's baseline remains visible when the lead player advances.
+  const midX=mate?(p.x+mate.x)*.5:p.x;
+  const x=Math.sign(midX)*Math.max(0,Math.abs(midX)-.8)*.7;
+  const rearY=mate?Math.min(p.y,mate.y):p.y;
+  const z=-rearY;
+  const follow=camReady?1-Math.exp(-3.5*dt):1;
+  anchorX+=(x-anchorX)*follow;
+  anchorZ+=(z-anchorZ)*follow;
+
+  const pitch=T.MathUtils.degToRad(m.pitch),sin=Math.sin(pitch),cos=Math.cos(pitch);
+  const vertical=Math.tan(T.MathUtils.degToRad(m.fov)*.5),horizontal=vertical*cam.aspect;
+  const baseZ=anchorZ+m.back;
+  const shot=s.lastShot;
+  if(s.phase!=='rally')holdUntil=-Infinity;
+  else if(shot){
+   const defence=shot.id<2?['clear','lift','long'].includes(shot.type):['smash','drive','push'].includes(shot.type);
+   if(defence)holdUntil=s.time+.32;
   }
-  // Defence (user drawing, 9th round): once our side lifts the shuttle high to the opponents (clear, lift, long
-  // serve) we are defending - the camera goes down and looks up - until our side next hits a non-lifting stroke.
-  if(s.lastShot!==defShot){defShot=s.lastShot;if(s.lastShot&&(s.lastShot.id>>1)===0)defending=['clear','lift','long'].includes(s.lastShot.type);}
-  if(s.phase!=='rally')defending=false;
-  feet.set(p.x,0,-p.y);headPt.set(p.x,1.95+p.jump,-p.y);
-  const now=[feet,headPt],plan=[feet,headPt];
-  if(b){const t=.25;now.push(world(b));plan.push(world(b));if(b.vz>0){aheadPt.set(b.x+b.vx*t,b.z+b.vz*t-4.9*t*t,-(b.y+b.vy*t));plan.push(aheadPt);}}
-  const base=(M.noNear?0:-.25*near)-(fast?.2:0);
-  // Defence: the camera goes down (and its default view tips up) over about half a second.
-  low+=((defending?1:0)-low)*(1-Math.exp(-(defending?2.4:1.6)*dt));
-  // Tight framing (user drawing): the view is aimed between the player (bottom) and the shuttle (top); zoom is
-  // used only when the two cannot fit in the picture at all, and never beyond ZOOM_MAX.
-  const span=(pts,m,z)=>{const r=spread(pts,m,pose(p,z,M,low));return r.hi-r.lo<=2*m*r.hv&&r.side<=m*.98*r.hh;};
-  const zNeed=(pts,m)=>{let a=base;if(span(pts,m,a))return a;let c=ZOOM_MAX;if(!span(pts,m,c))return c;
-   for(let n=0;n<12;n++){const q=(a+c)/2;if(span(pts,m,q))c=q;else a=q;}return c;};
-  const want=zNeed(plan,.9),floor=zNeed(now,.96);
-  zoom+=(want-zoom)*(1-Math.exp(-2*dt));zoom=Math.min(ZOOM_MAX,Math.max(zoom,floor));
-  const fov=pose(p,zoom,M,low),sp=spread(now,.9,fov),e0=Math.atan2(aimAt.y-flat.y,sp.dH);
-  let target=T.MathUtils.clamp(e0,sp.hi-.9*sp.hv,sp.lo+.9*sp.hv);if(sp.hi-sp.lo>1.8*sp.hv)target=(sp.hi+sp.lo)/2;
-  pitchS=pitchS===null?target:pitchS+(target-pitchS)*(1-Math.exp(-4*dt));
-  if(sp.hi-sp.lo<=1.94*sp.hv)pitchS=T.MathUtils.clamp(pitchS,sp.hi-.97*sp.hv,sp.lo+.97*sp.hv);
-  aimAt.y=flat.y+Math.tan(T.MathUtils.clamp(pitchS,-1.2,1.2))*sp.dH;
-  const k=camReady?1-Math.exp(-4.5*dt):1;camReady=true;lookUp=low;
-  // Sideways follow trails a little; height, distance and the up-tilt follow their smoothed values exactly.
-  cam.position.x+=(flat.x-cam.position.x)*k;cam.position.y=flat.y;cam.position.z=flat.z;
-  camLook.copy(cam.position).add(aimAt).sub(flat);cam.lookAt(camLook);
-  cam.fov=fov-punch*2.5;cam.updateProjectionMatrix();cam.updateMatrixWorld();
- }
- // Hit effects (user 2026-12-01, from the reference sheet): PERFECT = a bright double ring with long thin rays,
- // GOOD = a ring of flame-like spikes around an empty centre, BAD = only part of that ring (a crescent) with the
- // missing side toward the mis-hit. Ice-white glow; about the size of the racket head at the contact; with the
- // short hit-stop in match.js. A power shot uses the PERFECT ring in red, larger.
- function effectTexture(kind){
-  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),C=128;
-  g.globalCompositeOperation='lighter';g.shadowColor='rgba(170,230,255,.95)';g.shadowBlur=14;
-  const rnd=(a=>()=>(a=(a*16807)%2147483647)/2147483647)(kind.length*7919+11);
-  if(kind==='perfect'){
-   for(const [r,w,a] of [[70,7,.9],[86,4,.75]]){g.strokeStyle=`rgba(235,250,255,${a})`;g.lineWidth=w;g.beginPath();g.arc(C,C,r,0,Math.PI*2);g.stroke();}
-   for(let k=0;k<420;k++){const a=rnd()*Math.PI*2,r=62+rnd()*34,l=2+rnd()*7;g.strokeStyle=`rgba(220,245,255,${.25+rnd()*.5})`;g.lineWidth=1;g.beginPath();g.moveTo(C+Math.cos(a)*r,C+Math.sin(a)*r);g.lineTo(C+Math.cos(a)*(r+l),C+Math.sin(a)*(r+l));g.stroke();}
-   for(let k=0;k<12;k++){const a=k/12*Math.PI*2+rnd()*.2,l=k%3?92:124;g.fillStyle='rgba(240,252,255,.95)';g.beginPath();g.moveTo(C+Math.cos(a)*l,C+Math.sin(a)*l);g.lineTo(C+Math.cos(a+.035)*52,C+Math.sin(a+.035)*52);g.lineTo(C+Math.cos(a-.035)*52,C+Math.sin(a-.035)*52);g.fill();}
-  }else{
-   // GOOD: full ring of spikes; BAD: about 210 degrees of it (the gap is turned toward the mis-hit when shown).
-   const span=kind==='good'?Math.PI*2:Math.PI*1.17,start=kind==='good'?0:-span/2;
-   g.fillStyle='rgba(225,247,255,.9)';
-   for(let k=0;k<(kind==='good'?44:26);k++){const a=start+rnd()*span,base=48+rnd()*6,l=base+20+rnd()*(kind==='good'?52:40),w=.05+rnd()*.07;
-    g.beginPath();g.moveTo(C+Math.cos(a-w)*base,C+Math.sin(a-w)*base);g.lineTo(C+Math.cos(a)*l,C+Math.sin(a)*l);g.lineTo(C+Math.cos(a+w)*base,C+Math.sin(a+w)*base);g.fill();}
-   g.strokeStyle='rgba(235,250,255,.95)';g.lineWidth=10;g.beginPath();g.arc(C,C,50,start,start+span);g.stroke();
-   for(let k=0;k<60;k++){const a=start+rnd()*span,r=80+rnd()*40;g.fillStyle=`rgba(220,245,255,${.3+rnd()*.5})`;g.fillRect(C+Math.cos(a)*r,C+Math.sin(a)*r,2,2);}
+  const holding=s.time<holdUntil;
+  // Raise the rig with the same pitch before dollying out. A high clear can
+  // then fit without making both defenders tiny for the whole next exchange.
+  let rise=0;
+  if(b){
+   const t=T.MathUtils.clamp(b.vz/9.81,0,.25);
+   const dy=b.z+b.vz*t-4.905*t*t-m.height,dz=-b.y-b.vy*t-baseZ;
+   const top=vertical*.84;
+   rise=T.MathUtils.clamp((dy*cos-dz*sin+top*(dy*sin+dz*cos))/(cos+top*sin),0,2.4);
   }
-  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;
- }
- const effects={};
- for(const kind of ['perfect','good','bad']){
-  const sp=new T.Sprite(new T.SpriteMaterial({map:effectTexture(kind),transparent:true,opacity:0,depthWrite:false,depthTest:false,blending:T.AdditiveBlending}));
-  sp.visible=false;sp.renderOrder=6;scene.add(sp);effects[kind]=sp;
- }
- // 12-01 (2nd): a light 3D layer on top of the flat flare - a thin ring square to the shot's direction and twelve
- // small spikes flying out in that plane - so the hit reads as a burst in space, not just a sticker.
- const burst3d=new T.Group(),ringMat=new T.MeshBasicMaterial({color:'#e8f8ff',transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
- const ring3d=new T.Mesh(new T.TorusGeometry(.2,.01,6,48),ringMat);burst3d.add(ring3d);
- const spikeMat=ringMat.clone(),spikes=[];
- for(let i=0;i<12;i++){const sp=new T.Mesh(new T.ConeGeometry(.014,.15,5),spikeMat),a=i/12*Math.PI*2+(i%2)*.12;sp.userData.dir=V(Math.cos(a),Math.sin(a),0);
-  sp.quaternion.setFromUnitVectors(V(0,1,0),sp.userData.dir);burst3d.add(sp);spikes.push(sp);}
- burst3d.visible=false;burst3d.renderOrder=6;scene.add(burst3d);
- let burstShot=null,burstAt=0,burstKind=null,burstPower=false,punch=0;
- function showBurst(s){
-  const sh=s.lastShot;
-  if(sh&&sh!==burstShot){
-   burstShot=sh;
-   if(sh.id===0&&!['short','long'].includes(sh.type)){
-    const g=gradeContact(sh.error??1);burstKind=sh.boost||g==='PERFECT'?'perfect':g==='GOOD'?'good':'bad';burstPower=Boolean(sh.boost);
-    for(const k in effects)effects[k].visible=false;
-    const e=effects[burstKind];e.visible=true;e.position.copy(world(s.players[0].hit||s.ball||sh));
-    e.material.color.set(burstPower?'#ff5a4a':'#ffffff');
-    // BAD: the open side faces the mis-hit - early to the right, late to the left (seen from behind).
-    e.material.rotation=burstKind==='bad'?((sh.error??0)<0?0:Math.PI):Math.random()*.6;
-    burstAt=s.time;
-    // 3D layer: the ring lies square to where the shuttle is going; BAD shows only half of the spikes.
-    burst3d.position.copy(e.position);const b=s.ball;if(b)burst3d.quaternion.setFromUnitVectors(V(0,0,1),V(b.vx,b.vz,-b.vy).normalize());
-    ringMat.color.set(burstPower?'#ff5a4a':'#e8f8ff');spikeMat.color.copy(ringMat.color);
-    spikes.forEach((sp,i)=>sp.visible=burstKind!=='bad'||sp.userData.dir.x>=0===((sh.error??0)>=0));
-    burst3d.visible=true;
+  if(holding)rise=Math.max(lift,rise);
+  lift+=(rise-lift)*(camReady?1-Math.exp(-(rise>lift?5:1.6)*dt):1);
+  const rigHeight=m.height+lift;
+  // For a fixed orientation, retreating by d adds exactly d to a point's
+  // camera depth without changing its camera-space x or y.
+  function retreat(x,height,y,margin){
+   const dy=height-rigHeight,dz=-y-baseZ;
+   const depth=-dy*sin-dz*cos,up=dy*cos-dz*sin;
+   return Math.max(0,Math.abs(x-anchorX)/(horizontal*margin)-depth,Math.abs(up)/(vertical*margin)-depth);
+  }
+  function fitPlayer(q){
+   const feet=q.jump||0,head=feet+1.95;
+   return Math.max(retreat(q.x-.4,feet,q.y,.88),retreat(q.x+.4,feet,q.y,.88),
+    retreat(q.x-.4,head,q.y,.88),retreat(q.x+.4,head,q.y,.88));
+  }
+  let needed=Math.max(fitPlayer(p),mate?fitPlayer(mate):0);
+  let wanted=needed;
+  if(b){
+   needed=Math.max(needed,retreat(b.x,b.z,b.y,.96));
+   wanted=Math.max(needed,retreat(b.x,b.z,b.y,.84));
+   if(b.vz>0){
+    const t=Math.min(.25,b.vz/9.81);
+    wanted=Math.max(wanted,retreat(b.x+b.vx*t,b.z+b.vz*t-4.905*t*t,b.y+b.vy*t,.84));
    }
   }
-  if(!burstKind)return;
-  const e=effects[burstKind],u=(s.time-burstAt)/(burstPower?.45:.34);
-  if(u>1){e.visible=false;burst3d.visible=false;burstKind=null;punch=0;return;}
-  {const k=burstPower?1.6:burstKind==='perfect'?1.15:burstKind==='good'?1:.85,grow=(1+1.6*(1-(1-u)**2))*k*RS/1.75;
-   ring3d.scale.setScalar(grow);ringMat.opacity=(1-u)**1.5*.9;spikeMat.opacity=(1-u)**1.2;
-   for(const sp of spikes)sp.position.copy(sp.userData.dir).multiplyScalar((.16+.34*(1-(1-u)**2))*k*RS/1.75);}
-  // Racket-head sized (about 0.32 m x racket scale) at the contact, opening up a little as it fades.
-  const size=.32*RS*(burstPower?1.7:burstKind==='perfect'?1.15:1)*(1+.45*u);
-  e.scale.set(size,size,1);e.material.opacity=(1-u)**1.3*(burstKind==='bad'?.8:1);
-  punch=burstKind==='perfect'?1-u:0;
+  // While defending, keep the distance already gained on the lift. A wider
+  // frame is still allowed when a player or the shuttle approaches the edge.
+  if(holding)wanted=Math.max(zoom,wanted);
+  const ease=camReady?1-Math.exp(-(wanted>zoom?6:1.6)*dt):1;
+  zoom=Math.max(needed,zoom+(wanted-zoom)*ease);
+  camReady=true;
+  cam.position.set(anchorX,rigHeight+sin*zoom,baseZ+cos*zoom);
+  cam.rotation.set(-pitch,0,0,'YXZ');
+  cam.fov=m.fov;cam.updateProjectionMatrix();cam.updateMatrixWorld();
  }
+ // Shuttles on the floor (12-04, user): a shuttle that comes down keeps sliding a little, further the faster it
+ // came in, then lies there. In a match it is cleared at the next serve; in a lesson (keepShuttles) every shuttle
+ // stays where it stopped - hit, missed or netted - until another lesson is chosen.
+ const grounded=[],SLIDE_DECEL=7;let keepGrounded=false,lastAir=null,groundClock=performance.now();
+ function groundShuttles(s,b){
+  const now=performance.now(),dt=Math.min(.1,(now-groundClock)/1000);groundClock=now;
+  if(b){lastAir={...b};}
+  else if(lastAir){
+   const a=lastAir;lastAir=null;
+   const vh=Math.hypot(a.vx,a.vy),dir=vh>1e-3?{x:a.vx/vh,y:a.vy/vh}:{x:0,y:1};
+   // Down on the floor: slide in its travel direction; caught by the net: drops at the foot of the net.
+   const floor=a.z<.6,g=shuttle.clone();g.traverse(o=>{if(o.isMesh)o.castShadow=false;});
+   g.scale.copy(shuttle.scale);g.quaternion.setFromUnitVectors(V(0,1,0),V(-dir.x,.12,dir.y).normalize());
+   const at={x:a.x,y:floor?a.y:a.y-Math.sign(a.vy||1)*.12};
+   g.position.set(at.x,.03,-at.y);scene.add(g);
+   grounded.push({mesh:g,v:floor?Math.min(5,vh*.32):0,dir});
+   while(grounded.length>(keepGrounded?400:8)){const old=grounded.shift();scene.remove(old.mesh);}
+  }
+  if(!keepGrounded&&s.phase==='serve'&&grounded.length)clearGrounded();
+  for(const g of grounded){
+   if(g.v<=0)continue;const step=Math.min(g.v*dt,g.v*g.v/(2*SLIDE_DECEL));
+   g.mesh.position.x+=g.dir.x*step;g.mesh.position.z-=g.dir.y*step;g.v=Math.max(0,g.v-SLIDE_DECEL*dt);
+  }
+ }
+ function clearGrounded(){for(const g of grounded)scene.remove(g.mesh);grounded.length=0;}
  function showLanding(s){
   const b=s.ball,L=s.landing,on=s.phase==='rally'&&b&&L;landing.visible=Boolean(on);
   if(!on)return;
@@ -516,7 +409,7 @@ export async function createCourt(canvas,settings){
  return {
   render,actorCount:actors.length,
   get handDistance(){return figures[0].hand.position.distanceTo(toyAnchor);},
-  get yaw(){return mobile?face:yaw;},
+  get yaw(){return mobile?0:yaw;},
   // Racket string-bed centre in court coordinates (x across, y along, z up) for the shot labels in match.js.
   ownHead(){const w=own.localToWorld(V(0,stringBedHeight,0));return {x:w.x,y:-w.z,z:w.y};},
   // String-face normal of the player's racket in match coordinates (checks only; the model's strings lie in local XY).
@@ -534,24 +427,25 @@ export async function createCourt(canvas,settings){
    const hand=V(pose.x,pose.y,pose.z).applyQuaternion(toyYaw).add(toyAnchor);
    const tip=hand.clone().add(V(ce*sh,se,-ce*ch).applyQuaternion(toyYaw).multiplyScalar(stringBedHeight*RS));
    const f=figures[0],c=f.head.getWorldPosition(V()),right=V(1,0,0).applyQuaternion(cam.quaternion);
-   const head=toPx(c),edge=toPx(c.clone().addScaledVector(right,.3)),r=Math.hypot(edge.x-head.x,edge.y-head.y);
+   const head=toPx(c),edge=toPx(c.clone().addScaledVector(right,.3*f.head.getWorldScale(V()).x)),r=Math.hypot(edge.x-head.x,edge.y-head.y);
    const a=toPx(hand),b=toPx(tip);
    return {rx:(b.x-head.x)/r,ry:-(b.y-head.y)/r,ang:((Math.atan2(-(b.y-a.y),b.x-a.x)*180/Math.PI)%180+180)%180};
   },
   swingView(){
    const W=canvas.clientWidth,H=canvas.clientHeight,toPx=v=>{const q=v.clone().project(cam);return {x:(q.x+1)*W/2,y:(1-q.y)*H/2};};
-   const f=figures[0],c=f.head.getWorldPosition(V()),r=.3*f.head.getWorldScale(V()).x*f.body.getWorldScale(V()).x/f.body.getWorldScale(V()).x;
+   const f=figures[0],c=f.head.getWorldPosition(V()),r=.3*f.head.getWorldScale(V()).x;
    const right=V(1,0,0).applyQuaternion(cam.quaternion),head=toPx(c),edge=toPx(c.clone().addScaledVector(right,r));
    return {head,radius:Math.hypot(edge.x-head.x,edge.y-head.y),racket:toPx(own.localToWorld(V(0,stringBedHeight,0))),grip:toPx(own.localToWorld(V(0,0,0)))};
   },
-  ownShaft(){const n=V(0,1,0).applyQuaternion(own.getWorldQuaternion(new T.Quaternion()));return {x:n.x,y:-n.z,z:n.y};},swingDir(dx,dy){const n=Math.hypot(dx,dy);pendingDir=n>6?{x:dx/n,y:dy/n}:null;},get pitch(){return lookPitch;},get twist(){return twist;},get windW(){return toyMotion?.wind??0;},get turn(){return theta;},get turnGoal(){return turnGoal;},get zoom(){return zoom;},get lookUp(){return lookUp;},
+  ownShaft(){const n=V(0,1,0).applyQuaternion(own.getWorldQuaternion(new T.Quaternion()));return {x:n.x,y:-n.z,z:n.y};},swingDir(dx,dy){const n=Math.hypot(dx,dy);pendingDir=n>6?{x:dx/n,y:dy/n}:null;},get pitch(){return lookPitch;},get twist(){return twist;},get windW(){return toyMotion?.wind??0;},get turn(){return 0;},get turnGoal(){return 0;},get zoom(){return zoom;},get lookUp(){return 0;},
   look(dx,dy){
    if(!dx&&!dy)return;
    if(turnToShuttle){targetYaw=yaw;targetPitch=lookPitch;turnToShuttle=false;}
    const rate=Math.min(.0022*settings.sensitivity,.45/Math.hypot(dx,dy));
    targetYaw=wrap(targetYaw-dx*rate);targetPitch=T.MathUtils.clamp(targetPitch-dy*rate,-1.44,1.54);
   },
-  resetView(){toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
+  keepShuttles(on){keepGrounded=Boolean(on);},clearShuttles(){clearGrounded();lastAir=null;},get groundedCount(){return grounded.length;},
+  resetView(){camReady=false;zoom=0;lift=0;holdUntil=-Infinity;toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
   faceShuttle(p){
    const v=world(p).sub(eye.position);turnToShuttle=true;
    targetYaw=Math.atan2(-v.x,-v.z);

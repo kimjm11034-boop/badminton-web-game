@@ -2,7 +2,8 @@ import { achievements, readProgress } from './progress.js';
 import { defaults } from '../game/rules/simulation.js';
 import {career,tiers,winsToPromote} from '../game/rules/ranks.js';
 import './spotlight.js';
-import { rewards, shop } from './catalog.js';
+import { rewards } from './catalog.js';
+import { RACKETS, SHOES, UNIFORMS, GRIP_COLORS, GRIP_PRICE, COSTUMES, RACKET_STATS, SHOE_STATS } from '../game/rules/gear.js';
 import { markSignedIn, pullAccountData, queueSync } from './sync.js';
 
 const panel = document.querySelector('#panel');
@@ -151,49 +152,75 @@ function rewardList(standing, master = false) {
   box.append(list); return box;
 }
 // Shop preview: coins from wins buy equipment. Everything except the starter kit is locked for now.
-// Master accounts (12-03): unlimited coins, every item unlocked and equippable (saved per category, synced).
+// Shop (user 12-04): rackets and shoes with stats that change play, uniforms by colour, grips in any colour and
+// costumes. Masters (12-03) own everything; everyone owns the starter kit. Coins and buying come later, so other
+// items show their price and stay locked. The equipped kit is saved per browser (and synced to the account).
 const equipKey = 'astra-equipment';
 function readEquipment() { try { return JSON.parse(localStorage.getItem(equipKey)) || {}; } catch { return {}; } }
+const svg = (inner, w = 54, h = 54) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', `0 0 ${w} ${h}`); n.setAttribute('aria-hidden', 'true'); n.innerHTML = inner; return n; };
+const racketArt = r => svg(`<ellipse cx="27" cy="16" rx="11" ry="13" fill="none" stroke="${r.frame}" stroke-width="3"/><path d="M18 22a11 13 0 0 0 18 0" fill="none" stroke="${r.accent}" stroke-width="1.6"/><path d="M20 10h14M19 16h16M20 22h14M23 5v22M27 3v26M31 5v22" stroke="${r.accent}" stroke-width=".5" opacity=".7"/><path d="M27 29v14" stroke="${r.frame}" stroke-width="2"/><rect x="24.6" y="42" width="4.8" height="10" rx="1.5" fill="${r.grip ?? r.frame}"/><circle cx="27" cy="43" r="1.6" fill="${r.accent}"/>`);
+const shoeArt = s => svg(`<path d="M8 34c6 0 10-8 16-8 5 0 7 4 14 6 6 2 9 3 9 7v3H8z" fill="${s.color}" stroke="#0005"/><path d="M8 42h39v3H8z" fill="#d9d9d4"/><path d="M22 32l10 4M26 29l9 4" stroke="${s.accent}" stroke-width="2.4"/>`);
+const shirtArt = u => svg(`<path d="M17 10l10 4 10-4 9 7-5 6-4-2v23H17V21l-4 2-5-6z" fill="${u.jersey}" stroke="#0004"/><path d="M17 22h20" stroke="${u.trim}" stroke-width="3"/><rect x="17" y="40" width="20" height="8" fill="${u.shorts}"/>`);
+const gripArt = c => svg(`<rect x="22" y="6" width="10" height="42" rx="4" fill="${c}" stroke="#0005"/><path d="M22 14l10-4M22 22l10-4M22 30l10-4M22 38l10-4" stroke="#0004" stroke-width="2"/>`);
+const costumeArt = id => svg({cap:'<path d="M12 32a15 14 0 0 1 30 0z" fill="#2f6fde"/><path d="M8 32h26" stroke="#2f6fde" stroke-width="4"/>',beanie:'<path d="M12 34a15 17 0 0 1 30 0z" fill="#e2574c"/><rect x="11" y="32" width="32" height="6" rx="3" fill="#f2f2ea"/><circle cx="27" cy="15" r="4" fill="#f2f2ea"/>',headband:'<rect x="9" y="24" width="36" height="7" rx="3" fill="#ff4f7b"/>',visor:'<path d="M10 28h34" stroke="#fff" stroke-width="4"/><path d="M6 31q10 6 22 0" fill="none" stroke="#fff" stroke-width="3"/>',bucket:'<path d="M17 16h20l3 14H14z" fill="#c9b38a"/><path d="M6 31h42" stroke="#c9b38a" stroke-width="4"/>',crown:'<path d="M11 36V20l8 8 8-12 8 12 8-8v16z" fill="#f5c542"/>',round:'<circle cx="18" cy="27" r="7" fill="none" stroke="#333" stroke-width="2.4"/><circle cx="36" cy="27" r="7" fill="none" stroke="#333" stroke-width="2.4"/><path d="M25 27h4" stroke="#333" stroke-width="2"/>',sunglasses:'<ellipse cx="18" cy="27" rx="8" ry="6" fill="#111318"/><ellipse cx="36" cy="27" rx="8" ry="6" fill="#111318"/><path d="M10 22h34" stroke="#111318" stroke-width="2"/>',goggles:'<rect x="9" y="20" width="36" height="14" rx="7" fill="#7fd4ff" stroke="#222" stroke-width="2.4"/>'}[id] ?? '');
+function statBars(stats, names) {
+  const box = element('span', undefined, 'stat-bars');
+  for (const [k, label] of names) { const row = element('span', undefined, 'stat-row'); const bar = element('i'); bar.style.setProperty('--v', (stats[k] / 100).toFixed(2)); row.append(element('em', label), bar, element('b', String(stats[k]))); box.append(row); }
+  return box;
+}
 function showShop() {
-  const master = Boolean(user?.master), equipped = readEquipment();
+  const master = Boolean(user?.master), kit = readEquipment();
+  const save = () => { try { localStorage.setItem(equipKey, JSON.stringify(kit)); } catch {} queueSync(); };
   const wallet = element('div', undefined, 'wallet');
   const coins = element('span', undefined, 'coins'); coins.append(icon('coins'), element('b', master ? '∞' : '0'), ' 코인');
-  if (master) wallet.append(coins, element('small', '마스터 계정 · 모든 장비가 열려 있어 바로 장착할 수 있습니다.'), masterBadge());
-  else wallet.append(coins, element('small', '경기에서 이길수록 코인을 얻어 장비를 살 수 있습니다. 코인과 구매 기능은 추후 업데이트할 예정입니다.'), lockChip());
+  if (master) wallet.append(coins, element('small', '마스터 계정 · 모든 장비를 바로 장착할 수 있습니다.'), masterBadge());
+  else wallet.append(coins, element('small', '경기에서 이기면 코인을 얻어 장비를 사게 됩니다. 구매는 추후 업데이트 · 지금은 기본 장비를 쓸 수 있습니다.'), lockChip());
   const tabs = element('div', undefined, 'shop-tabs'); tabs.setAttribute('role', 'tablist');
   const shelf = element('ul', undefined, 'shelf');
-  function open(category) {
-    for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.id === category.id));
-    shelf.replaceChildren();
-    const current = master ? (equipped[category.id] ?? category.items.find(i => i.owned)?.name) : null;
-    for (const item of category.items) {
-      const row = element('li', undefined, item.owned || master ? 'owned' : 'locked');
-      const preview = element('span', undefined, 'preview'); preview.append(icon(category.icon));
-      const copy = element('span', undefined, 'item-copy');
-      const specs = element('span', undefined, 'specs');
-      for (const [k, v] of item.specs) specs.append(element('span', k + ' ' + v));
-      copy.append(element('strong', item.name), specs, element('small', item.effect));
-      const side = element('span', undefined, 'price');
-      if (master) {
-        if (item.name === current) side.append(element('em', '장착 중'));
-        else side.append(button('장착', () => {
-          equipped[category.id] = item.name;
-          try { localStorage.setItem(equipKey, JSON.stringify(equipped)); } catch {}
-          queueSync(); open(category);
-        }, 'equip'));
-      }
-      else if (item.owned) side.append(element('em', '장착 중'));
-      else { const cost = element('b'); cost.append(icon('coins'), item.price.toLocaleString('ko-KR')); side.append(cost, lockChip()); }
-      row.append(preview, copy, side); shelf.append(row);
-    }
+  // One shelf row: art, name and details, then the price / equip control.
+  function row(art, name, sub, extra, {owned, price, equipped, onEquip}) {
+    const li = element('li', undefined, (owned ? 'owned' : 'locked') + (equipped ? ' equipped' : ''));
+    const preview = element('span', undefined, 'preview'); preview.append(art);
+    const copy = element('span', undefined, 'item-copy'); copy.append(element('strong', name)); if (sub) copy.append(element('small', sub)); if (extra) copy.append(extra);
+    const side = element('span', undefined, 'price');
+    if (equipped) side.append(element('em', '장착 중'));
+    else if (owned) side.append(button('장착', onEquip, 'equip'));
+    else { const cost = element('b'); cost.append(icon('coins'), price.toLocaleString('ko-KR')); side.append(cost, lockChip()); }
+    li.append(preview, copy, side); shelf.append(li);
   }
-  for (const category of shop) {
-    const tab = element('button', undefined, 'shop-tab'); tab.type = 'button'; tab.dataset.id = category.id;
-    tab.setAttribute('role', 'tab'); tab.append(icon(category.icon), category.name);
-    tab.onclick = () => open(category); tabs.append(tab);
+  const has = item => master || item.owned;
+  const pages = {
+    racket: () => RACKETS.forEach(r => row(racketArt({...r, grip: kit.grip}), r.name, r.type, statBars(r.stats, RACKET_STATS),
+      {owned: has(r), price: r.price, equipped: (kit.racket ?? 'starter') === r.id, onEquip: () => { kit.racket = r.id; save(); open('racket'); }})),
+    shoes: () => SHOES.forEach(s => row(shoeArt(s), s.name, s.type, statBars(s.stats, SHOE_STATS),
+      {owned: has(s), price: s.price, equipped: (kit.shoes ?? 'basic') === s.id, onEquip: () => { kit.shoes = s.id; save(); open('shoes'); }})),
+    uniform: () => UNIFORMS.forEach(u => row(shirtArt(u), u.name, '디자인 · 능력치 없음', null,
+      {owned: has(u), price: u.price, equipped: (kit.uniform ?? 'basic') === u.id, onEquip: () => { kit.uniform = u.id; save(); open('uniform'); }})),
+    grip: () => {
+      for (const color of GRIP_COLORS) row(gripArt(color), '그립 ' + color.toUpperCase(), '라켓 손잡이 색', null,
+        {owned: master || color === GRIP_COLORS[0], price: GRIP_PRICE, equipped: (kit.grip ?? GRIP_COLORS[0]).toLowerCase() === color.toLowerCase(), onEquip: () => { kit.grip = color; save(); open('grip'); }});
+      // Any colour (masters; others after the shop opens).
+      const custom = element('li', undefined, master ? 'owned custom-grip' : 'locked custom-grip');
+      const pick = element('input'); pick.type = 'color'; pick.value = kit.grip ?? GRIP_COLORS[0]; pick.disabled = !master; pick.setAttribute('aria-label', '그립 색 직접 고르기');
+      pick.oninput = () => { kit.grip = pick.value; save(); };
+      const copy = element('span', undefined, 'item-copy'); copy.append(element('strong', '원하는 색으로 커스텀'), element('small', master ? '색을 고르면 바로 적용됩니다' : '구매 기능과 함께 열립니다'));
+      custom.append(pick, copy); shelf.append(custom);
+    },
+    costume: () => COSTUMES.forEach(x => row(costumeArt(x.id), x.name, x.slot === 'head' ? '머리 · 하나만 착용' : '얼굴 · 하나만 착용', null,
+      {owned: master, price: x.price, equipped: kit[x.slot] === x.id, onEquip: () => { kit[x.slot] = x.id; save(); open('costume'); }})),
+  };
+  function open(id) {
+    for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.id === id));
+    shelf.replaceChildren(); pages[id]();
+    // Worn costumes can be taken off.
+    if (id === 'costume' && (kit.head || kit.face)) shelf.prepend(Object.assign(button('착용 해제', () => { delete kit.head; delete kit.face; save(); open('costume'); }, 'equip unequip'), {}));
   }
-  body.append(wallet, tabs, shelf, element('p', master ? '장착한 장비는 계정에 저장됩니다. 능력치 효과는 업데이트 후 경기에 적용됩니다.' : '모든 장비는 미리 보기입니다. 능력치 효과와 구매는 업데이트 후 적용됩니다.', 'note'));
-  open(shop[0]);
+  for (const [id, name, ic] of [['racket', '라켓', 'racket'], ['shoes', '신발', 'footprints'], ['uniform', '유니폼', 'shirt'], ['grip', '그립', 'racket'], ['costume', '코스튬', 'sparkles']]) {
+    const tab = element('button', undefined, 'shop-tab'); tab.type = 'button'; tab.dataset.id = id;
+    tab.setAttribute('role', 'tab'); tab.append(icon(ic), name); tab.onclick = () => open(id); tabs.append(tab);
+  }
+  body.append(wallet, tabs, shelf, element('p', '라켓과 신발 능력치는 경기에 바로 반영됩니다(50이 기준). 유니폼·그립·코스튬은 모양만 바뀝니다.', 'note'));
+  open('racket');
 }
 function showSettings() {
   const key = 'astra-doubles-settings';

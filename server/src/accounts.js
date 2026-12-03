@@ -1,7 +1,7 @@
 // Accounts on Cloudflare D1 - the same API as lobby/accounts.mjs (me, register, login, logout, result) plus
 // `data`, the player's saved settings / tutorial calibration / achievements (12-02).
 // Passwords: PBKDF2-SHA256 (Workers' WebCrypto; 100k iterations is the platform maximum), per-account salt.
-import {standing, tiers, winsToPromote} from '../../game/rules/ranks.js';
+import {tiers, replay, legacyEvents} from '../../game/rules/ranks.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 
 const cookieName = 'astra_session', week = 7 * 24 * 3600, DATA_LIMIT = 32 * 1024;
@@ -33,10 +33,12 @@ export async function sessionAccount(env, request) {
   return row ?? null;
 }
 async function career(env, account) {
+  // Wins recorded before 12-04 (ranked_wins), then every ranked result in order (ranked_log) - see ranks.js replay.
   const wins = tiers.map(() => 0);
   const {results} = await env.DB.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account = ? GROUP BY rank').bind(account).all();
   for (const r of results) if (tiers[r.rank]) wins[r.rank] = r.n;
-  return standing(wins);
+  const {results: log} = await env.DB.prepare('SELECT rank, won FROM ranked_log WHERE account = ? ORDER BY at, rowid').bind(account).all();
+  return replay([...legacyEvents(wins), ...log.map(e => ({rank: e.rank, won: !!e.won}))]);
 }
 async function profile(env, account) {
   const user = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first();
@@ -86,9 +88,9 @@ export async function handleAccount(request, env, action) {
       if (!session) deny(401, '로그인 후 계정에 등급이 저장됩니다.');
       const r = await readJson(request);
       if (typeof r?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(r.match) || !Number.isInteger(r.rank) || !tiers[r.rank] || typeof r.won !== 'boolean') deny(400, '경기 결과를 확인해 주세요.');
-      const current = await career(env, session.account);
-      if (r.won && r.rank === current.rank && current.wins < winsToPromote)
-        await env.DB.prepare('INSERT OR IGNORE INTO ranked_wins VALUES(?,?,?,?)').bind(session.account, r.match, r.rank, now).run();
+      // Every result is logged once per match (wins and losses - losses can demote, 12-04).
+      const old = await env.DB.prepare('SELECT 1 FROM ranked_wins WHERE account = ? AND match = ?').bind(session.account, r.match).first();
+      if (!old) await env.DB.prepare('INSERT OR IGNORE INTO ranked_log VALUES(?,?,?,?,?)').bind(session.account, r.match, r.rank, r.won ? 1 : 0, now).run();
       return json(200, {user: await profile(env, session.account)});
     }
     throttle(request.headers.get('CF-Connecting-IP') || 'local');

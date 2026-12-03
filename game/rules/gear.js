@@ -1,0 +1,74 @@
+// Equipment (user 12-04). Rackets and shoes carry stats that change play; uniforms, grips and costumes are looks only.
+// Stats run 0-100 with 50 as neutral. The shop (lobby/home.js) lists these, the match applies them
+// (simulation.js gearEffect) and the online room looks the same ids up so a client cannot invent stats.
+//
+// Racket design follows the user's reference sheet (12-04): slim dark frame, a neon accent band on the inner sides of
+// the head, a fine string grid in the accent colour, a thin shaft with an accent line, a wrapped grip with a ring.
+
+export const RACKET_STATS = [['power', '파워'], ['control', '컨트롤'], ['defense', '수비'], ['speed', '스피드']];
+export const SHOE_STATS = [['stability', '안정감'], ['forward', '전진 속도'], ['lateral', '좌우 속도']];
+
+const racket = (id, name, type, [power, control, defense, speed], frame, accent, price = 0, owned = false) =>
+  ({id, name, type, stats: {power, control, defense, speed}, frame, accent, price, owned});
+export const RACKETS = [
+  // 12-04 (user): the starter racket every new player begins with - all white, modest stats across the board.
+  racket('starter', '스타터 화이트', '입문용', [40, 42, 40, 40], '#f3f4f1', '#ffffff', 0, true),
+  racket('thunder', '썬더 스트라이크', '공격형', [86, 36, 30, 74], '#15161b', '#ff3b3b', 1800),
+  racket('blaze', '블레이즈 X', '공격형', [92, 40, 34, 58], '#3a0f12', '#ff8a2a', 1900),
+  racket('bolt', '볼트 제트', '공격형', [72, 42, 40, 90], '#f2f4f7', '#2f7dff', 1800),
+  racket('phoenix', '피닉스 엣지', '공격형', [80, 64, 34, 56], '#141414', '#f5c542', 1700),
+  racket('ironwall', '아이언 월', '수비형', [34, 80, 92, 40], '#173326', '#5ff2b0', 1700),
+  racket('mist', '미스트 가드', '수비형', [40, 86, 80, 46], '#2b2140', '#c9a7ff', 1600),
+  racket('shield', '실드 카운터', '수비형', [36, 60, 82, 74], '#103b44', '#f4fbff', 1600),
+  racket('silk', '실크 터치', '컨트롤형', [46, 92, 60, 54], '#f5f1e8', '#d4a017', 1600),
+  racket('airwave', '에어 웨이브', '스피드형', [50, 60, 56, 86], '#7fc8f5', '#ffffff', 1500),
+  racket('core', '코어 올라운드', '올라운드', [60, 60, 60, 58], '#4b5563', '#3fe0e0', 1200),
+  racket('balance', '밸런스 프로', '올라운드', [66, 66, 66, 66], '#1a2340', '#d7f65a', 2400),
+];
+
+const shoe = (id, name, type, [stability, forward, lateral], color, accent, price = 0, owned = false) =>
+  ({id, name, type, stats: {stability, forward, lateral}, color, accent, price, owned});
+export const SHOES = [
+  shoe('basic', '기본 코트화', '균형', [50, 50, 50], '#f4f4f0', '#e6e7e2', 0, true),
+  shoe('grip', '그립 프로', '안정형 · 흔들림 없이 때리기', [86, 44, 54], '#2b2f3a', '#ffb02e', 1100),
+  shoe('light', '라이트 스텝', '전진형 · 앞뒤로 빠르게', [44, 86, 54], '#ffffff', '#ff4f7b', 1100),
+  shoe('switch', '사이드 스위치', '좌우형 · 옆으로 빠르게', [50, 50, 90], '#1c6dd0', '#ffffff', 1100),
+  shoe('cushion', '에어 쿠션', '안정 + 전진', [72, 70, 44], '#e8e3d9', '#2fb67c', 1300),
+  shoe('sprint', '스프린트 X', '전진 특화', [34, 96, 60], '#ff5a1f', '#1c1c1c', 1400),
+  shoe('allcourt', '올코트', '균형 강화', [66, 66, 66], '#111827', '#7dd3fc', 1600),
+];
+
+// Uniforms: colours only - jersey, trim band, shorts.
+const uniform = (id, name, jersey, trim, shorts, price = 0, owned = false) => ({id, name, jersey, trim, shorts, price, owned});
+export const UNIFORMS = [
+  // 12-04 (user): the starting character wears nothing special - a plain white tee and light grey shorts.
+  uniform('basic', '기본 흰 티', '#f4f4f0', '#f4f4f0', '#d6d8d3', 0, true),
+  uniform('blue', '블루 경기복', '#2f7de1', '#ffffff', '#1b2735', 500),
+  uniform('lime', '라임 스트라이프', '#c8f03c', '#1b2735', '#1b2735', 600),
+  uniform('redwhite', '화이트 레드', '#f6f6f2', '#e23b3b', '#e23b3b', 600),
+  uniform('blackgold', '블랙 골드', '#17181c', '#f5c542', '#17181c', 800),
+  uniform('sky', '스카이 블루', '#8fd3ff', '#ffffff', '#24476b', 600),
+  uniform('pink', '파스텔 핑크', '#ffb7cf', '#ffffff', '#6b4b5e', 600),
+  uniform('purple', '미드나잇 퍼플', '#4b2c83', '#c9a7ff', '#1c1330', 700),
+  uniform('sunset', '오렌지 썬셋', '#ff8a3d', '#ffe08a', '#3b2316', 700),
+];
+
+// Grips: any colour; these are the shelf colours (a custom colour can be picked too).
+export const GRIP_COLORS = ['#f4f4f0', '#1f2a38', '#111111', '#e23b3b', '#ff8a2a', '#f5c542', '#c8f03c', '#2fb67c', '#3fe0e0', '#2f7dff', '#7b5cff', '#ff6fa8'];
+export const GRIP_PRICE = 200;
+
+// Costumes: one per slot (head, face).
+const costume = (id, name, slot, price) => ({id, name, slot, price});
+export const COSTUMES = [
+  costume('cap', '야구 모자', 'head', 500), costume('beanie', '비니', 'head', 500), costume('headband', '헤드밴드', 'head', 300),
+  costume('visor', '썬캡', 'head', 400), costume('bucket', '버킷햇', 'head', 500), costume('crown', '왕관', 'head', 1500),
+  costume('round', '동그란 안경', 'face', 400), costume('sunglasses', '선글라스', 'face', 500), costume('goggles', '스포츠 고글', 'face', 600),
+];
+
+export const racketById = id => RACKETS.find(r => r.id === id) ?? RACKETS[0];
+export const shoeById = id => SHOES.find(s => s.id === id) ?? SHOES[0];
+export const uniformById = id => UNIFORMS.find(u => u.id === id) ?? UNIFORMS[0];
+// Stats a player brings to a match: racket + shoes by id (unknown ids fall back to the starter kit).
+export function gearStats(equipment = {}) {
+  return {...racketById(equipment?.racket).stats, ...shoeById(equipment?.shoes).stats};
+}
