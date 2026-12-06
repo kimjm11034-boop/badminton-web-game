@@ -120,7 +120,7 @@ if(embeddedPark){
    return;
   }
   if(e.data?.type!=='park-start' || parkAccepted)return;
-  parkAccepted=true;begin(true);
+  parkAccepted=true;if(!(online&&matchId))begin(true);
  });
 }
 // Sensitivity setup = tutorial (user 2026-12-01): a coach feeds each stroke ten times; the player's own timing and
@@ -130,7 +130,20 @@ let calib=null;try{calib=JSON.parse(localStorage.getItem(CALIB)||'null');}catch{
 if(tutorial){settings.tutorial=true;settings.singles=true;}
 // Online (12-02): ?online=create[&target=11|15|21][&format=doubles] opens a friend room, ?online=CODE joins one,
 // ?online=quick[&format=doubles] finds random players (21 points). The server runs the match.
-const onlineParam=query.get('online'),online=Boolean(onlineParam);
+// Reload resume (12-06, user "새로고침해도 경기 재접속"): while an online game runs, this tab keeps the room code and the
+// seat's resume key in sessionStorage (RESUME_KEY). After a reload the park opens ?online=resume and the match picks
+// the seat up again within the room's 30-second grace (server/src/room.js resume).
+const RESUME_KEY='minton-resume';
+const resumeInfo=query.get('online')==='resume'?(()=>{try{const r=JSON.parse(sessionStorage.getItem(RESUME_KEY)||'null');return r&&/^[A-Z0-9]{5}$/.test(r.code)&&r.key&&r.ws?r:null;}catch{return null;}})():null;
+const onlineParam=resumeInfo?(resumeInfo.quick?'quick':resumeInfo.code):query.get('online')==='resume'?null:query.get('online'),online=Boolean(onlineParam);
+function saveResume(){
+ if(!net?.key||!onlineStarted||net.ended)return;
+ try{sessionStorage.setItem(RESUME_KEY,JSON.stringify({code:net.code,key:net.key,ws:net.wsUrl,seat:net.seat,doubles:!settings.singles,target:settings.target,quick:onlineParam==='quick',at:Date.now()}));}catch{}
+}
+function clearResume(){try{sessionStorage.removeItem(RESUME_KEY);}catch{}}
+addEventListener('pagehide',()=>saveResume());
+// Leaving on purpose (the park closes the match): give the seat up at once instead of leaving it to the AI for 30 s.
+window.mintonLeave=()=>{clearResume();if(net&&!net.ended){net.ended=true;net.close();}};
 const netHistory=[];
 // 12-06 (user): in an online match the score plate names the players - my nickname / my partner's on the first
 // line, the opponents' on the second (one name each in singles). Seats nobody holds are played by the AI.
@@ -146,7 +159,7 @@ function scoreNames(){
  home.textContent=a;away.textContent=b;home.title=a;away.title=b;
  document.querySelector('.score')?.classList.toggle('named',a!=='우리');
 }
-let net=null,onlineStarted=false,netState=null,netAt=0,netClock=null,appliedState=null,lastInputSent=0,prevNetShot=null,prevNetScore=null,onlineHello=false;
+let resumedGame=false,lastResumeSave=0,net=null,onlineStarted=false,netState=null,netAt=0,netClock=null,appliedState=null,lastInputSent=0,prevNetShot=null,prevNetScore=null,onlineHello=false;
 // View and format (user 2026-11-30): third person is the same match seen from behind; singles and doubles
 // in both views. The view is fixed per page load (?view=third); the format can change on the intro.
 settings.view='third';settings.mobile=mobile;
@@ -303,11 +316,19 @@ if(online){
    const who=q=>`${(q.seat>>1)===mine?'파트너':'상대'} ${q.name}${quick?'':q.ready?' · 준비 완료':' · 준비 전'}`;
    status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?' · 빈 자리는 AI':''):'상대를 기다리는 중…');
   },
-  start(){onlineStarted=true;status('');if(court)begin(embeddedPark);},
+  start(){onlineStarted=true;status('');saveResume();if(court)begin(embeddedPark);},
+  // Back after a reload: the game is already on, so skip the room and go straight onto the court.
+  resumed(m){
+   onlineHello=true;onlineStarted=true;resumedGame=true;setFormat(!m.doubles);settings.width=defaults.width;settings.length=defaults.length;settings.target=m.target;
+   roster.clear();for(const q of m.players??[])roster.set(q.seat,q.name);scoreNames();
+   notifyPark('room',{seat:net.seat,code:net.code,players:m.players??[],doubles:m.doubles,target:m.target});
+   status('');saveResume();if(court){notifyPark('ready');if(!embeddedPark&&!matchId)begin(true);}
+  },
   state(st){
    if(netState&&(st.phase!==netState.phase||st.time<=netState.time||st.server!==netState.server))netHistory.length=0;
    netHistory.push(st);if(netHistory.length>12)netHistory.shift();
    netState=st;netAt=performance.now();
+   if(performance.now()-lastResumeSave>2000){lastResumeSave=performance.now();saveResume();}
   },
   over(m){onlineOver(m);},
   left(m){
@@ -324,12 +345,16 @@ if(online){
   back(m){if(!onlineStarted||m.seat===net.seat)return;callout('재접속',`${escHtml(roster.get(m.seat)??'선수')} 복귀`,'다시 직접 경기합니다.',1800);},
   error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
   closed(){
+   clearResume();
    // 12-06: the reconnect window ran out mid-game - the room counted it as leaving, so show the end like a forfeit.
    if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다';return;}
    if(!net?.ended){notifyPark('status',{text:'서버 연결이 끊겼습니다.',failed:true});startLabel('연결 끊김',false);}},
  };
  const fail=e=>{notifyPark('status',{text:e.message,failed:true});para.textContent=e.message;startLabel('다시 시도',true);$('start').onclick=()=>location.reload();};
- if(quick){
+ if(resumeInfo){
+  para.textContent='경기로 돌아가는 중…';startLabel('재접속 중…',false);
+  connectOnline({resume:resumeInfo},handlers).then(n=>{net=n;}).catch(fail);
+ }else if(quick){
   // Quick match: 21 points, wait in the queue until the server pairs us, then join the room it opened.
   let cancelQueue=null;const t0=performance.now();let last=null;
   const show=()=>{if(!last)return;const sec=Math.floor((performance.now()-t0)/1000);
@@ -343,6 +368,7 @@ if(online){
 }
 function startLabel(text,enabled){$('start').querySelector('span').textContent=text;$('start').disabled=!enabled;}
 function onlineOver(m){
+ clearResume();
  // 12-06 (user): a tournament game (quick match) moves the tier points like single play; friend rooms do not.
  // The server writes an account's result (room.js finish); a guest's goes into this browser's record.
  const tour=onlineParam==='quick'&&!m.forfeit||onlineParam==='quick'&&m.won;
@@ -754,7 +780,10 @@ function begin(fromPark = false){
  if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
  document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
  previousShot=null;paused=false;clearInput();$('arena').classList.remove('lobby');$('intro').hidden=true;$('match-hud').hidden=false;
- $('pause').disabled=false;canvas.focus();notifyPark('started',{match:matchId});hud();
+ $('pause').disabled=false;canvas.focus();notifyPark('started',{match:matchId,resumed:resumedGame});hud();
+ if(resumedGame){callout('재접속','경기로 돌아왔습니다','끊긴 동안은 AI가 대신 쳤습니다. 이어서 경기합니다.',2200);
+  // After a reload the browser wants one tap or click before sound and mouse capture, so the pause menu may be up.
+  const note=document.querySelector('#pause-view p');if(note){note.textContent='경기로 돌아왔습니다. 경기 계속을 누르면 바로 이어서 칩니다.';$('resume').addEventListener('click',()=>{note.textContent='준비되면 이어서 플레이하세요.';},{once:true});}}
  const activateControls=()=>{
   audio.activate();
   captureMouse();

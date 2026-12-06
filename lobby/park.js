@@ -796,6 +796,8 @@ let initialEntry=true;
 let parkChallenge=null,parkLive=null;   // 12-06 live park (see the end of this file)
 if(!/^[A-Z0-9]{5}$/.test(pendingInvite || ''))pendingInvite=null;
 function stopMatch(){
+  // Closing the court on purpose gives an online seat up at once (match.js mintonLeave); a reload keeps it.
+  try{courtFrame?.contentWindow?.mintonLeave?.();}catch{}
   courtFrame?.remove();courtFrame=null;courtReady=false;launch=false;lastSequence=null;
   $('countdown').replaceChildren();document.body.classList.remove('match-paused');
 }
@@ -821,7 +823,7 @@ function startMatch(config){
   closeOverlays();$('result').hidden=true;
   matchFormat=(cfg.fmt==='singles'?'단식':'복식')+' · '+({lesson:'헌볼 레슨',practice:'AI 연습',multi:cfg.multi==='friend'?'친구 대전':'대회 출전',single:'싱글 플레이'})[cfg.mode]+' · 15점';
   for(const badge of badges){badge.classList.remove('on');badge.hidden=true;}
-  $('countdown').textContent=config.mode==='multi'?'상대 준비를 기다리는 중…':'';
+  $('countdown').textContent=config.resume?'경기로 돌아가는 중…':config.mode==='multi'?'상대 준비를 기다리는 중…':'';
   launch=true;sendStart();frame.focus();
 }
 function renderRoom(m){
@@ -957,11 +959,12 @@ addEventListener('message',e=>{
   if(m.event==='ready'){courtReady=true;sendStart();}
   if(m.event==='room'){roomState=m;if(scene==='dest' && $('board'))renderRoom(m);if(m.code)parkLive?.roomCode(m.code);}
   if(m.event==='status' && m.failed && scene==='match'){toPark();toast(m.text);}
+  if(m.event==='status' && m.failed && cfg?.resume && scene!=='match'){stopMatch();toast(m.text,2800);return;}
   if(m.event==='status' && $('room-status')){$('room-status').textContent=m.text;if(m.failed){roomState=null;if($('submit'))$('submit').disabled=true;
     const retry=document.createElement('button');retry.type='button';retry.textContent='다시 연결';
     retry.onclick=()=>prepareRoom(pendingRoomMode);$('room-status').append(' ',retry);}}
   if(m.event==='started'){
-    countPlay(m.match);
+    if(!m.resumed)countPlay(m.match);
     $('countdown').replaceChildren();prepareBadges();
     courtFrame.focus();
   }
@@ -981,5 +984,17 @@ parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile
   counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});
 $('lobby').classList.add('intro');setTimeout(()=>$('lobby').classList.remove('intro'),2600);
 setScene('lobby');
-if(['practice','tutorial'].includes(incoming.get('mode')))enter('lesson');
+// 12-06 (user "새로고침해도 경기 재접속"): an online game this tab was playing within the last ~27 s (the room keeps the
+// seat 30 s) - reopen the court in resume mode and go straight onto it, without the room or the loading screen.
+function resumeOnline(){
+  let r=null;try{r=JSON.parse(sessionStorage.getItem('minton-resume')||'null');}catch{}
+  if(!r)return false;
+  if(!/^[A-Z0-9]{5}$/.test(r.code||'')||!r.key||Date.now()-(Number(r.at)||0)>27000){try{sessionStorage.removeItem('minton-resume');}catch{}return false;}
+  const config={mode:'multi',fmt:r.doubles?'doubles':'singles',multi:r.quick?'quick':'friend',resume:true};
+  form.mode='multi';form.multi=config.multi;form.fmt=config.fmt;
+  mountCourt(config,'resume');startMatch(config);toast('경기로 돌아가는 중…',2600);
+  return true;
+}
+if(resumeOnline()){}
+else if(['practice','tutorial'].includes(incoming.get('mode')))enter('lesson');
 else if(pendingInvite || incoming.get('entry')==='arena')enter('arena');

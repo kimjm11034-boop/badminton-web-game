@@ -13,7 +13,8 @@
 //   for up to GRACE_MS while their client reconnects with the private `resume` key it got in hello; then they take
 //   the seat back where the rally is. Only when the grace time runs out does the drop count as leaving (above).
 //   A socket that stays silent for SILENT_MS (no input, no ping) is treated as dropped. A client that leaves on
-//   purpose says {t:'bye'} and leaves at once.
+//   purpose says {t:'bye'} (or closes with code 4000) and leaves at once. A page reload is not leaving: the tab keeps
+//   the key (game/screen/match.js sessionStorage) and resumes the seat.
 import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
@@ -72,8 +73,9 @@ export class Room {
   // hear the old one closing).
   listen(seat, ws) {
     ws.addEventListener('message', e => { const p = this.seats.get(seat); if (p?.ws === ws) { p.seen = Date.now(); this.message(seat, e.data); } });
-    const gone = () => { if (this.seats.get(seat)?.ws === ws) this.drop(seat); };
-    ws.addEventListener('close', gone); ws.addEventListener('error', gone);
+    // Close code 4000 = the client left on purpose (online.js close): free the seat now, no reconnect wait.
+    const gone = e => { if (this.seats.get(seat)?.ws === ws) e?.code === 4000 ? this.leave(seat) : this.drop(seat); };
+    ws.addEventListener('close', gone); ws.addEventListener('error', () => gone());
   }
   // A dropped connection: before the start (or after the end) the seat is simply free; during the game the AI keeps
   // the seat warm for GRACE_MS.
@@ -100,7 +102,7 @@ export class Room {
     this.listen(seat, ws);
     try { old?.close(4003, 'replaced'); } catch {}
     if (wasAway && this.game && !this.over) { this.game.claim?.(seat); if (!this.humans.includes(seat)) this.humans.push(seat); }
-    ws.send(JSON.stringify({t: 'hello', seat, resume: p.key, resumed: true, started: !!this.game, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
+    ws.send(JSON.stringify({...this.info(), t: 'hello', seat, resume: p.key, resumed: true, started: !!this.game}));
     if (this.overMsg) ws.send(this.overMsg);
     else if (this.game) ws.send(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
     if (wasAway) this.broadcast({t: 'back', seat, ...this.info()});

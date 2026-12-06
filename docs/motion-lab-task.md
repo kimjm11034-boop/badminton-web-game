@@ -2142,3 +2142,10 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 공원: lobby/park-live.js(60초 무응답이면 다시 연결, online·visibilitychange 때 바로 재연결).
 - 검증: npm test 124/124(재접속 claim 테스트 추가), wrangler --dry-run ok. 로컬 서버 시나리오(scratchpad rc/reconnect.mjs): 끊김→재접속 같은 자리·상태 이어짐, 무응답 5.4초 감지, bye 즉시 기권, 잘못된 키 4002, 30.07초 뒤 기권. ego-browser + 노드 상대: 오프라인 9초 → "다시 연결하는 중" 유지 → 복귀 후 점수 계속, 상대는 away 6초·back 수신. 오프라인 36초 → "패배 · 연결이 30초 넘게 끊겨" 화면, 상대 over(기권승) 정확히 30초 뒤. 로그인: 가입 Max-Age 2592000, 20일 지난 세션에 /me가 새 쿠키 발급(로컬 시험 계정 삭제). 부하 시험 재측정: 공원 100명 p95 0.59초, 복식 25방 100명 스냅샷 41.9/s·최대 간격 83ms·100ms 초과 0회.
 - 한계: 배포 순간 진행 중인 경기는 이어지지 않음. 탭을 새로 고치거나 브라우저를 다시 연 경우는 재접속하지 않음(같은 페이지 안의 끊김만). 실기기·운영 100명 동시 접속은 미확인. writer: Claude.
+
+## 2026-12-06 · Claude · 새로고침해도 경기 재접속, 배포
+
+- 사용자 지시(12-06 12차): 새로고침해도 경기 재접속. 그리고 배포.
+- 변경: game/screen/match.js(sessionStorage minton-resume 저장·삭제, ?online=resume, handlers.resumed, window.mintonLeave, 재접속 경기는 일시정지 문구 안내, park-start 중복 begin 방지), game/online/online.js(connectOnline resume 옵션, pagehide bye 제거), server/src/room.js(닫기 코드 4000 = 바로 나감, 재접속 hello에 방 정보), lobby/park.js(resumeOnline, stopMatch에서 mintonLeave, 재접속 실패 토스트, 재접속은 플레이 횟수 미집계), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 124/124. 로컬 서버 시나리오 재실행(복귀·무응답 5.4초·bye 즉시 기권·잘못된 키·30.2초 기권) 통과. ego-browser + 노드 상대: PC 1280×760 경기 중 새로고침 → 1.2초 뒤 같은 경기(상대 쪽 away 0.6초 뒤 back), 점수 계속 올라감. 모바일 390×844 터치 → 1.3초 뒤 복귀, 일시정지 창에 "경기로 돌아왔습니다…" 안내. 로비로 돌아가기 → 상대 즉시 기권승, 저장 기록 삭제.
+- 한계: 같은 탭 새로고침만(탭 저장소). 다른 탭·기기, 30초 초과는 이어지지 않음. 실기기 미확인. writer: Claude.

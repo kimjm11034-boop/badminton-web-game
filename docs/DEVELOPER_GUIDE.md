@@ -334,9 +334,11 @@ sequenceDiagram
 - **경기 중 재접속** (12-06): 경기가 시작된 뒤 연결이 끊기면 바로 나간 것으로 치지 않는다.
   - 서버(`room.js`): `hello`에 자리별 비밀 키 `resume`(UUID)를 준다. 소켓이 닫히거나 `SILENT_MS`(6초) 동안 아무 메시지도 없으면 `drop(seat)` → 그 자리를 AI(평균 급수)가 잠시 맡고(`release`) 모두에게 `away {seat, ai, grace}`를 보낸다. `GRACE_MS`(30초) 안에 `/ws/room/:code?resume=키`로 다시 들어오면(`resume`) 자리를 돌려받고(`simulation.js` `claim`) 모두에게 `back`을 보낸다. 다시 들어온 사람에게는 `hello {resumed:true}`와 최신 `state`(끝났으면 `over`)를 바로 보낸다. 30초가 지나면 그때 `leave`(위 나가기 규칙: 단식 기권, 복식 AI 대체)를 한다.
   - 연결된 사람이 아무도 없으면 경기 시계를 멈춘다(AI끼리 점수를 내지 않게).
-  - 일부러 나가는 경우(경기 창 닫기·공원으로 돌아가기)는 클라이언트가 `bye`를 보내 바로 `leave`한다(`online.js` `pagehide`).
+  - 일부러 나가는 경우(공원으로 돌아가기·결과 화면 나가기)는 공원이 경기 창을 닫기 전에 `mintonLeave()`를 불러(`park.js` `stopMatch`) `bye`와 닫기 코드 4000을 보내고, 서버가 바로 `leave`한다. 새로고침·탭 닫기는 나가기로 치지 않는다.
+  - **새로고침 재접속** (12-06, 사용자 "새로고침해도 경기 재접속"): 경기 중에는 `match.js`가 탭 저장소 `sessionStorage['minton-resume']`에 `{code, key, ws, seat, doubles, target, quick, at}`을 둔다(시작할 때, 2초마다, `pagehide` 때). 공원(`park.js` `resumeOnline`)이 열릴 때 27초 안의 기록이 있으면 대기실·로딩 화면 없이 `/play/?online=resume`(모바일 `/m/`)을 열고, `connectOnline({resume})`이 `?resume=키`로 바로 붙는다. 서버는 `hello {resumed, players…}`를 보내고, 화면은 `handlers.resumed` → 점수판 이름·배너를 채운 뒤 경기로 들어간다("경기로 돌아왔습니다"). 소리·마우스 고정에는 클릭이 한 번 필요해 일시정지 창이 뜰 수 있으며, 그때 문구는 "경기로 돌아왔습니다. 경기 계속을 누르면 바로 이어서 칩니다."다. 실패(30초 초과)하면 공원에 안내 토스트를 띄우고 경기 창을 닫는다. 기록은 경기가 끝나거나 나가면 지운다. 재접속한 경기는 플레이 횟수를 다시 세지 않는다(`started.resumed`).
   - 클라이언트(`online.js` `connectOnline`): 경기 중 소켓이 닫히거나 3.5초 동안 아무것도 못 받으면 0.3→0.6→1.2…최대 3초 간격으로 다시 붙는다. 한 번의 시도는 4초까지 기다린다. 인터넷이 돌아오거나(`online`) 탭으로 돌아오면(`visibilitychange`) 바로 시도한다. 핸들러는 `reconnecting`·`reconnected`·`away`·`back`, 30초가 지나면 `closed`.
   - 화면(`match.js`): 끊긴 사람에게는 "연결 끊김 · 다시 연결하는 중…" 안내가 떠 있고(`.lesson-call.hold`), 붙으면 "다시 연결됐습니다". 다른 사람들에게는 "상대/파트너 연결 끊김 · 최대 30초 동안 AI ○○가 대신 칩니다"와 "복귀"가 뜬다. 30초가 지나면 끊긴 사람 화면은 "패배 · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다"로 끝난다.
+  - 탭 저장소라서 같은 탭의 새로고침에만 쓰인다. 다른 탭이나 다른 기기에서는 이어지지 않는다.
   - 서버를 배포하면 진행 중인 방이 새로 시작되므로 그 순간의 경기는 이어지지 않는다(재접속 키가 사라짐 → `error expired`).
 
 ---
@@ -506,6 +508,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-06 | Claude | 새로고침해도 경기 재접속(`sessionStorage` `minton-resume`, `?online=resume`, `handlers.resumed`, 공원 `resumeOnline`), 일부러 나가기는 `mintonLeave`·닫기 코드 4000, `pagehide` bye 제거 |
 | 2026-12-06 | Claude | 경기 중 재접속(30초 동안 AI가 자리 유지, `resume` 키, `away`·`back`·`bye`, `simulation.js` `claim`), 로그인 30일 유지·방문 시 자동 연장(0006 색인), 공원 연결 빠른 재접속·무응답 감지 |
 | 2026-12-06 | Claude | 공원 길 전체를 걷는 길 그래프(웹·모바일), 건물 출입(문 노드), 서버 최적화(스냅샷 소수 4자리, 공원 목록 캐시, D1 읽기 병렬), 부하 시험 도구 `tools/load-test.mjs`, 운영 배포 |
 | 2026-12-06 | Claude | 급수 색 재교체(실업 선수 루비 `tier-ruby`, 국가대표 무지개), 로딩 배경 3종(레드 vs 블루 삭제)·VS 글자 잘림 수정, 단식·레슨 배너 상대 왼쪽/나 오른쪽(웹·모바일 공통), 모바일 안내 문구 아래로 |

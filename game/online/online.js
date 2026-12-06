@@ -52,10 +52,12 @@ export async function findMatch({mode, name, target}, on) {
 // resume key for up to RESUME_MS (the room keeps the seat that long, the AI playing it meanwhile). The handlers hear
 // on.reconnecting({until}) and on.reconnected(hello); on.closed only when the connection is really gone.
 const RESUME_MS = 30000, SILENT_MS = 3500;
-export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false}, on) {
-  const info = matched ?? await post(mode === 'create' ? '/api/room/create' : '/api/room/join', {code, target, doubles, name});
-  let lastMsg = performance.now(), lostAt = 0, attempt = 0, retryTimer = null, deadline = null, gone = false;
-  const net = {code: info.code, name: info.name, seat: null, rtt: 120, pace: .72, ws: null, open: false, est: null, key: null, started: false, over: false,
+// resume ({code, key, ws, seat}, 12-06): after a page reload, go straight back to the seat with its key; the handlers
+// hear on.resumed(hello) - with the room's players - instead of on.hello.
+export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false, resume=null}, on) {
+  const info = resume ? {code: resume.code, ws: resume.ws} : matched ?? await post(mode === 'create' ? '/api/room/create' : '/api/room/join', {code, target, doubles, name});
+  let lastMsg = performance.now(), lostAt = 0, attempt = 0, retryTimer = null, deadline = null, gone = false, first = !!resume;
+  const net = {code: info.code, name: info.name, wsUrl: info.ws, seat: resume?.seat ?? null, rtt: 120, pace: .72, ws: null, open: false, est: null, key: null, started: false, over: false,
     get reconnecting() { return !!lostAt; },
     send(m) { if (net.ws?.readyState === 1) net.ws.send(JSON.stringify(m)); },
     // Estimated match time on the server now (for swing timing): last snapshot time + half the round trip + time since.
@@ -89,6 +91,7 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
       if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
       if (m.t === 'hello') {
         net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key;
+        if (m.resumed && first) { first = false; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); net.started = !!m.started; on.resumed?.(m); return; }
         if (m.resumed) { const was = !!lostAt; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); if (m.started) net.started = true; if (was) on.reconnected?.(m); return; }
         on.hello?.(m); return;
       }
@@ -110,7 +113,8 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
   // Back online or back to the tab: try again now instead of waiting for the next back-off step.
   const hurry = () => { if (lostAt && !gone && document.visibilityState !== 'hidden') { attempt = 0; retry(); } };
   addEventListener('online', hurry); document.addEventListener('visibilitychange', hurry);
-  addEventListener('pagehide', e => { if (!e.persisted) net.close(); });
-  open(info.ws + '?t=' + encodeURIComponent(info.ticket) + (manualReady ? '&ready=manual' : ''));
+  // No 'bye' on pagehide: a reload must keep the seat (match.js saves the key then). Leaving on purpose calls close().
+  if (resume) { net.key = resume.key; net.started = true; open(info.ws + '?resume=' + encodeURIComponent(resume.key)); }
+  else open(info.ws + '?t=' + encodeURIComponent(info.ticket) + (manualReady ? '&ready=manual' : ''));
   return net;
 }
