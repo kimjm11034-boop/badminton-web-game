@@ -179,6 +179,7 @@ Minton Web Game은 **가볍게 즐기는 배드민턴 웹 게임**입니다. 내
 ```sh
 git clone https://github.com/kimjm11034-boop/badminton-web-game.git
 cd badminton-web-game
+npm install        # 테스트가 쓰는 three 패키지 (게임 화면은 vendor/의 같은 버전을 씀)
 npm run dev
 ```
 
