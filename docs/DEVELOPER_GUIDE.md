@@ -339,8 +339,7 @@ sequenceDiagram
   - 클라이언트(`online.js` `connectOnline`): 경기 중 소켓이 닫히거나 3.5초 동안 아무것도 못 받으면 0.3→0.6→1.2…최대 3초 간격으로 다시 붙는다. 한 번의 시도는 4초까지 기다린다. 인터넷이 돌아오거나(`online`) 탭으로 돌아오면(`visibilitychange`) 바로 시도한다. 핸들러는 `reconnecting`·`reconnected`·`away`·`back`, 60초가 지나면 `closed`.
   - 화면(`match.js`): 끊긴 사람에게는 "연결 끊김 · 다시 연결하는 중…" 안내가 떠 있고(`.lesson-call.hold`), 붙으면 "다시 연결됐습니다". 다른 사람들에게는 "상대/파트너 연결 끊김 · 최대 60초 동안 AI ○○가 대신 칩니다"와 "복귀"가 뜬다. 60초가 지나면 끊긴 사람 화면은 "패배 · 연결이 60초 넘게 끊겨 경기에서 빠졌습니다"로 끝난다.
   - **탭을 닫았다 다시 열어도** (12-06 2차): 저장소가 `localStorage`라 탭·창을 닫고 57초 안에 사이트를 다시 열면 같은 방식으로 돌아간다. 경기 중인 탭은 Web Lock `minton-match`를 쥐고 있고(`holdMatchLock`), 공원은 잠금이 비어 있을 때만 재접속한다(`matchLockFree`). 그래서 경기 중에 다른 탭을 열어도 자리를 빼앗지 않고 "다른 창에서 경기 중입니다" 토스트만 띄운다. 그래도 다른 곳에서 같은 키로 들어오면 서버가 예전 소켓을 4003으로 닫고, 그 화면은 "다른 창에서 이 경기를 이어서 하고 있습니다"로 공원에 돌아간다(저장 기록은 지우지 않음).
-  - **다른 기기에서도** (12-06 3차, 로그인한 계정만): 경기가 시작되면 방이 D1 `active_games(account, code, at)`에 계정마다 지금 방을 적고(`room.js` `listActive`), 끝나거나 나가면 지운다(`unlistActive`). 공원은 이 기기에 재접속 기록이 없으면 `GET /api/match/active`를 부른다. Worker는 세션 계정의 방에 `/seat?account=`로 물어 그 자리의 키를 받아 돌려준다(자리가 없거나 경기가 끝났으면 행을 지우고 `game:null`). 그 자리가 끊겨 있으면(`away`) 바로 재접속하고, 다른 기기에서 아직 경기 중이면 "다른 기기에서 경기 중입니다 · 이 기기에서 이어서 하기 / 그대로 두기" 창을 띄운다(`park.js` `checkActive`·`askTakeOver`, `.resume-ask`). 가져오면 원래 기기는 4003으로 닫히고 공원에 "다른 창이나 기기에서 이 경기를 이어서 하고 있습니다"가 뜬다. 끊긴 뒤 60초 안이어야 한다(방의 유예 시간). 손님은 아래 이어하기 코드를 쓴다.
-  - **이어하기 코드** (12-06 4차, 사용자 "손님도 다른 기기에서 재접속"): 자리마다 숫자 6자리 `pin`이 있고(`room.js` `newPin`, `hello`에 실림) 방 코드와 합친 `ABCDE-123456`이 이어하기 코드다. 온라인 경기의 일시정지 메뉴에 코드와 "링크 복사"(`/?rejoin=코드`)가 나오고(`match.js` `showRejoinCode`, `#pause-view .rejoin`), 연결이 끊긴 안내에도 코드가 같이 나온다. 다른 기기에서는 대회 신청 › 친구 대전의 코드 칸에 넣거나(11자리면 이어하기로 처리) 링크를 연다. 공원(`park.js` `rejoinWithCode`)이 `POST /api/match/rejoin {code, pin}`으로 자리 키를 받아 같은 재접속 흐름으로 들어간다. 원래 기기가 아직 연결돼 있으면 4003으로 넘겨받는다. 틀린 코드가 방마다 20번(`PIN_TRIES`) 넘으면 그 방은 더 답하지 않는다. 로그인 여부와 관계없이 누구나 쓸 수 있다.
+  - **다른 기기에서도** (12-06 3차, 로그인한 계정만): 경기가 시작되면 방이 D1 `active_games(account, code, at)`에 계정마다 지금 방을 적고(`room.js` `listActive`), 끝나거나 나가면 지운다(`unlistActive`). 공원은 이 기기에 재접속 기록이 없으면 `GET /api/match/active`를 부른다. Worker는 세션 계정의 방에 `/seat?account=`로 물어 그 자리의 키를 받아 돌려준다(자리가 없거나 경기가 끝났으면 행을 지우고 `game:null`). 그 자리가 끊겨 있으면(`away`) 바로 재접속하고, 다른 기기에서 아직 경기 중이면 "다른 기기에서 경기 중입니다 · 이 기기에서 이어서 하기 / 그대로 두기" 창을 띄운다(`park.js` `checkActive`·`askTakeOver`, `.resume-ask`). 열려 있던 경기 창을 먼저 닫은 뒤 기록을 저장한다(닫히는 창의 `mintonLeave`가 기록을 지우므로). 기록 없이 `?online=resume`이 열리면 혼자 하는 경기를 시작하지 않고 공원에 "이어할 경기 정보를 찾지 못했습니다"를 알린다. 가져오면 원래 기기는 4003으로 닫히고 공원에 "다른 창이나 기기에서 이 경기를 이어서 하고 있습니다"가 뜬다. 끊긴 뒤 60초 안이어야 한다(방의 유예 시간). 손님(로그인 안 함)은 같은 브라우저에서만 이어진다.
   - 서버를 배포하면 진행 중인 방이 새로 시작되므로 그 순간의 경기는 이어지지 않는다(재접속 키가 사라짐 → `error expired`).
 
 ---
@@ -469,7 +468,6 @@ sequenceDiagram
 | `POST /api/room/create` | `{target, doubles, name}` | `{code, ticket, ws}` |
 | `POST /api/room/join` | `{code, name}` | `{code, ticket, ws}` (없음 404, 시작됨/가득 409) |
 | `GET /api/match/active` | 쿠키 | `{game}` 로그인한 계정의 진행 중 온라인 경기 `{code, ws, key, seat, away, doubles, target, quick}` 또는 `null`(다른 기기 재접속) |
-| `POST /api/match/rejoin` | `{code, pin}` | `{game}` 이어하기 코드로 자리 키 받기(손님 포함). 틀리면 404, 형식 오류 400 |
 | `POST /api/match/quick` | `{mode, target, name}` | `{ticket, ws}` 대회 출전 대기열 |
 | `POST /api/park/enter` | `{name}`(게스트만 의미 있음) | `{name, ticket, ws}` 라이브 공원 |
 
@@ -513,7 +511,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
-| 2026-12-06 | Claude | 손님도 다른 기기에서 재접속: 이어하기 코드(방 코드+숫자 6자리 `pin`), 일시정지 메뉴 코드·링크 복사, `POST /api/match/rejoin`, 방 `/pin`(틀림 20회 제한), 공원 코드 칸·`/?rejoin=` |
+| 2026-12-06 | Claude | 손님용 이어하기 코드(방 코드+숫자 6자리, `POST /api/match/rejoin`)를 사용자 요청으로 제거. 계정 재접속 기록 저장 순서 수정과 기록 없는 `?online=resume` 안내는 유지 |
 | 2026-12-06 | Claude | 재접속 유예 시간 30초 → 60초(`room.js` `GRACE_MS`, `online.js` `RESUME_MS`, 공원 재접속 기록 57초, 안내 문구) |
 | 2026-12-06 | Claude | 다른 기기에서도 경기 재접속(로그인 계정): D1 `active_games`(0007), `GET /api/match/active`, 방 `/seat`, 방 init에 `code`, 공원 `checkActive`·가져오기 확인 창 |
 | 2026-12-06 | Claude | 탭을 닫았다 열어도 경기 재접속(`localStorage`), 경기 중인 탭 Web Lock `minton-match`, 4003(다른 창이 이어 받음) 처리 |

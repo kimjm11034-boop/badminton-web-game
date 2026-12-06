@@ -351,10 +351,10 @@ function renderMultiDetail() {
   stopMatch(); roomState=null; form.code='';
   if (!form.fmt) {box.textContent='먼저 단식 또는 복식을 선택하세요.';return;}
   if(form.multi==='friend'){
-    box.innerHTML='<div class="room"><div class="room-code"><div><small>내 방 코드</small><b id="room-code">…</b></div><div class="act"><button data-copy><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>복사</button><button data-share><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>링크</button></div></div><div id="teams" class="teams"></div><form class="join"><input maxlength="12" minlength="5" required pattern="[A-Za-z0-9]{5}(-?[0-9]{6})?" placeholder="방 코드 · 이어하기 코드" aria-label="친구 방 코드 또는 이어하기 코드"><button>코드로 입장</button></form><small id="room-status" role="status"></small></div>';
+    box.innerHTML='<div class="room"><div class="room-code"><div><small>내 방 코드</small><b id="room-code">…</b></div><div class="act"><button data-copy><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>복사</button><button data-share><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>링크</button></div></div><div id="teams" class="teams"></div><form class="join"><input maxlength="5" minlength="5" required pattern="[A-Za-z0-9]{5}" placeholder="코드" aria-label="친구 방 코드"><button>코드로 입장</button></form><small id="room-status" role="status"></small></div>';
     box.querySelector('[data-copy]').onclick=()=>copyInvite(false);
     box.querySelector('[data-share]').onclick=()=>copyInvite(true);
-    box.querySelector('form').onsubmit=e=>{e.preventDefault();const v=box.querySelector('input').value.toUpperCase();if(v.replace(/[^A-Z0-9]/g,'').length===11)rejoinWithCode(v);else prepareRoom(v);};
+    box.querySelector('form').onsubmit=e=>{e.preventDefault();prepareRoom(box.querySelector('input').value.toUpperCase());};
     prepareRoom(pendingInvite || 'create');pendingInvite=null;
   }else{
     box.innerHTML='<div class="room"><div class="radar" style="grid-column:1/-1"><span class="radar-scope"><i style="left:62%;top:28%"></i><i style="left:30%;top:60%;animation-delay:.5s"></i><i style="left:70%;top:66%;animation-delay:1s"></i></span><div class="radar-copy"><strong id="room-status">상대 찾는 중…</strong><div class="chips"><span>'+ (form.fmt==='doubles'?'복식':'단식') +'</span><span>15점</span><span>대회 출전</span></div><div id="teams" class="teams"></div></div></div></div>';
@@ -1011,6 +1011,7 @@ async function checkActive(){
   let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store'});if(r.ok)({game}=await r.json());}catch{}
   if(!game||!/^[A-Z0-9]{5}$/.test(game.code||'')||!game.key)return false;
   const rec={code:game.code,key:game.key,ws:game.ws,seat:game.seat,doubles:game.doubles,target:game.target,quick:game.quick,at:Date.now()};
+  // Close any open court first: its mintonLeave clears the stored record, so write the new one after.
   const go=()=>{if(scene!=='lobby')toPark();else stopMatch();try{localStorage.setItem('minton-resume',JSON.stringify(rec));}catch{}resumeOnline(rec);};
   if(game.away){go();return true;}
   askTakeOver(go);return false;
@@ -1023,24 +1024,6 @@ function askTakeOver(go){
   box.querySelector('[data-no]').onclick=()=>box.remove();
   document.body.append(box);box.querySelector('[data-go]').focus();
 }
-// 이어하기 코드 (12-06, guests too): room code + the seat's 6-digit pin from the other device's pause menu, typed in
-// the friend-room code box or opened as /?rejoin=ABCDE-123456. The server trades it for the seat key.
-async function rejoinWithCode(raw){
-  const m=String(raw||'').toUpperCase().replace(/[^A-Z0-9]/g,'').match(/^([A-Z0-9]{5})(\d{6})$/);
-  if(!m){toast('이어하기 코드(방 코드 5자리 + 숫자 6자리)를 확인해 주세요.',2600);return false;}
-  try{
-    const r=await fetch('/api/match/rejoin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:m[1],pin:m[2]})});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.game){toast(j.error||'이어하기 코드를 확인해 주세요.',2800);return false;}
-    const g=j.game,rec={code:g.code,key:g.key,ws:g.ws,seat:g.seat,doubles:g.doubles,target:g.target,quick:g.quick,at:Date.now()};
-    if(scene!=='lobby')toPark();else stopMatch();   // first: closing an old court clears the stored record
-    try{localStorage.setItem('minton-resume',JSON.stringify(rec));}catch{}
-    resumeOnline(rec);return true;
-  }catch{toast('서버에 연결하지 못했습니다.',2400);return false;}
-}
-const rejoinParam=incoming.get('rejoin');
-if(rejoinParam){const url=new URL(location.href);url.searchParams.delete('rejoin');history.replaceState(null,'',url);}
 const resumable=readResume();
-if(rejoinParam)rejoinWithCode(rejoinParam).then(ok=>{if(!ok)startEntry();});
-else if(resumable)matchLockFree().then(free=>{if(free)resumeOnline(resumable);else{toast('다른 창에서 경기 중입니다.',2600);startEntry();}});
+if(resumable)matchLockFree().then(free=>{if(free)resumeOnline(resumable);else{toast('다른 창에서 경기 중입니다.',2600);startEntry();}});
 else checkActive().then(found=>{if(!found)startEntry();});

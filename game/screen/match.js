@@ -147,17 +147,6 @@ function saveResume(){
 }
 let releaseMatchLock=null,replacedElsewhere=false;
 function holdMatchLock(){if(releaseMatchLock||!navigator.locks)return;releaseMatchLock=()=>{};navigator.locks.request('minton-match',()=>new Promise(done=>{releaseMatchLock=done;})).catch(()=>{});}
-// 이어하기 코드 (12-06, user "손님도 다른 기기에서 재접속"): room code + this seat's 6-digit pin (server/src/room.js).
-// The pause menu shows it with a link; another device enters it in the park (or opens the link) to take the seat.
-function rejoinCode(){return net?.code&&net?.pin?net.code+'-'+net.pin:null;}
-function showRejoinCode(){
- const view=$('pause-view'),code=rejoinCode();if(!view||!code)return;
- let box=view.querySelector('.rejoin');
- if(!box){box=document.createElement('div');box.className='rejoin';view.querySelector('p').after(box);}
- box.innerHTML=`<small>다른 기기에서 이어하기</small><b>${code}</b><span>다른 기기에서 대회 신청 › 친구 대전의 코드 칸에 넣거나 링크를 여세요. 연결이 끊겨도 60초 안이면 이어집니다.</span><button type="button">링크 복사</button>`;
- const btn=box.querySelector('button');
- btn.onclick=async()=>{const link=location.origin+'/?rejoin='+code;try{await navigator.clipboard.writeText(link);btn.textContent='복사했습니다';}catch{btn.textContent=link;}};
-}
 function clearResume(){releaseMatchLock?.();releaseMatchLock=null;if(replacedElsewhere)return;try{localStorage.removeItem(RESUME_KEY);}catch{}}
 addEventListener('pagehide',()=>saveResume());
 // Leaving on purpose (the park closes the match): give the seat up at once instead of leaving it to the AI for 60 s.
@@ -355,7 +344,7 @@ if(online){
    if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
    if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
   // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 60 seconds.
-  reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','60초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.'+(rejoinCode()?` 다른 기기에서는 이어하기 코드 <b>${rejoinCode()}</b>로 들어오세요.`:''),61000);},
+  reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','60초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',61000);},
   reconnected(){if(onlineStarted)callout('재접속','다시 연결됐습니다','경기를 이어서 진행합니다.',1600);},
   // Someone else dropped (away) or came back (back).
   away(m){if(!onlineStarted||m.seat===net.seat)return;const mate=(m.seat>>1)===(net.seat>>1),who=roster.get(m.seat)??(mate?'파트너':'상대');
@@ -388,7 +377,7 @@ if(online){
 }
 function startLabel(text,enabled){$('start').querySelector('span').textContent=text;$('start').disabled=!enabled;}
 function onlineOver(m){
- clearResume();document.querySelector('#pause-view .rejoin')?.remove();
+ clearResume();
  // 12-06 (user): a tournament game (quick match) moves the tier points like single play; friend rooms do not.
  // The server writes an account's result (room.js finish); a guest's goes into this browser's record.
  const tour=onlineParam==='quick'&&!m.forfeit||onlineParam==='quick'&&m.won;
@@ -801,7 +790,6 @@ function begin(fromPark = false){
  document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
  previousShot=null;paused=false;clearInput();$('arena').classList.remove('lobby');$('intro').hidden=true;$('match-hud').hidden=false;
  $('pause').disabled=false;canvas.focus();notifyPark('started',{match:matchId,resumed:resumedGame});hud();
- if(online)showRejoinCode();
  if(resumedGame){callout('재접속','경기로 돌아왔습니다','끊긴 동안은 AI가 대신 쳤습니다. 이어서 경기합니다.',2200);
   // After a reload the browser wants one tap or click before sound and mouse capture, so the pause menu may be up.
   const note=document.querySelector('#pause-view p');if(note){note.textContent='경기로 돌아왔습니다. 경기 계속을 누르면 바로 이어서 칩니다.';$('resume').addEventListener('click',()=>{note.textContent='준비되면 이어서 플레이하세요.';},{once:true});}}

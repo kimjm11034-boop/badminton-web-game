@@ -6,7 +6,6 @@
 //   GET  /ws/room/:code?resume=key   -> the same seat again after a dropped connection (room.js resume)
 //   GET  /api/match/active           -> {game}: the signed-in account's running online game and its seat key, so
 //                                       another device can take the seat back (room.js /seat, D1 active_games)
-//   POST /api/match/rejoin {code, pin} -> {game}: the same, for anyone (guests too) holding the 이어하기 코드
 //   POST /api/match/quick {mode}    -> {ticket, ws}: quick match queue (singles | doubles, 21 points)
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
@@ -68,16 +67,6 @@ export default {
         const seat = await (await env.ROOMS.get(env.ROOMS.idFromName(row.code)).fetch('https://room/seat?account=' + account.id)).json();
         if (!seat.found) { await env.DB.prepare('DELETE FROM active_games WHERE account = ? AND code = ?').bind(account.id, row.code).run(); return json(200, {game: null}); }
         return json(200, {game: {code: row.code, ws: wsBase(request.url) + '/ws/room/' + row.code, key: seat.key, seat: seat.seat, away: seat.away, doubles: seat.doubles, target: seat.target, quick: seat.quick}});
-      }
-      if (path === '/api/match/rejoin') {
-        if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
-        if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
-        const body = await request.json().catch(() => ({}));
-        const code = String(body.code || '').toUpperCase(), pin = String(body.pin || '');
-        if (!/^[A-Z0-9]{5}$/.test(code) || !/^\d{6}$/.test(pin)) deny(400, '이어하기 코드(방 코드 5자리 + 숫자 6자리)를 확인해 주세요.');
-        const seat = await (await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/pin?pin=' + pin)).json();
-        if (!seat.found) deny(404, seat.ended ? '이미 끝났거나 60초가 지나 이어할 수 없는 경기입니다.' : '이어하기 코드를 확인해 주세요.');
-        return json(200, {game: {code, ws: wsBase(request.url) + '/ws/room/' + code, key: seat.key, seat: seat.seat, away: seat.away, doubles: seat.doubles, target: seat.target, quick: seat.quick}});
       }
       if (path === '/api/match/quick') {
         if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
