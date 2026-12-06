@@ -923,3 +923,12 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 /* 12-06 (user): the LAB 변경 노트 button and its panel live in the bottom-left corner; the park chat takes the bottom-right. */
 .lab-fab,#match.is-on ~ .lab-fab{top:auto;right:auto;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom))}
 .lab-notes,#match.is-on ~ .lab-notes{top:auto;right:auto;left:max(10px,env(safe-area-inset-left));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 52px)}
+
+/* 12-06: "다른 기기에서 경기 중" - take the running online game over to this device (park.js askTakeOver). */
+.resume-ask{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:min(380px,calc(100vw - 32px));padding:20px 22px;border-radius:20px;
+  background:linear-gradient(160deg,#21304af5,#161c30fa);border:1px solid #ffe3a566;box-shadow:0 24px 70px #02060fa8;color:#fff;text-align:center}
+.resume-ask b{display:block;font-size:19px;margin-bottom:8px}
+.resume-ask p{margin:0 0 16px;color:#d7e3ef;font-size:14px;line-height:1.5;word-break:keep-all}
+.resume-ask div{display:flex;flex-direction:column;gap:8px}
+.resume-ask button{padding:12px 14px;border-radius:12px;border:1px solid #ffe3a555;background:#ffffff10;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.resume-ask button[data-go]{background:linear-gradient(180deg,#f3d58f,#e0b25a);color:#3a2508;border-color:transparent}

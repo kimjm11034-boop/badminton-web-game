@@ -338,7 +338,8 @@ sequenceDiagram
   - **새로고침 재접속** (12-06, 사용자 "새로고침해도 경기 재접속"): 경기 중에는 `match.js`가 브라우저 저장소 `localStorage['minton-resume']`에 `{code, key, ws, seat, doubles, target, quick, at}`을 둔다(시작할 때, 2초마다, `pagehide` 때). 공원(`park.js` `resumeOnline`)이 열릴 때 27초 안의 기록이 있으면 대기실·로딩 화면 없이 `/play/?online=resume`(모바일 `/m/`)을 열고, `connectOnline({resume})`이 `?resume=키`로 바로 붙는다. 서버는 `hello {resumed, players…}`를 보내고, 화면은 `handlers.resumed` → 점수판 이름·배너를 채운 뒤 경기로 들어간다("경기로 돌아왔습니다"). 소리·마우스 고정에는 클릭이 한 번 필요해 일시정지 창이 뜰 수 있으며, 그때 문구는 "경기로 돌아왔습니다. 경기 계속을 누르면 바로 이어서 칩니다."다. 실패(30초 초과)하면 공원에 안내 토스트를 띄우고 경기 창을 닫는다. 기록은 경기가 끝나거나 나가면 지운다. 재접속한 경기는 플레이 횟수를 다시 세지 않는다(`started.resumed`).
   - 클라이언트(`online.js` `connectOnline`): 경기 중 소켓이 닫히거나 3.5초 동안 아무것도 못 받으면 0.3→0.6→1.2…최대 3초 간격으로 다시 붙는다. 한 번의 시도는 4초까지 기다린다. 인터넷이 돌아오거나(`online`) 탭으로 돌아오면(`visibilitychange`) 바로 시도한다. 핸들러는 `reconnecting`·`reconnected`·`away`·`back`, 30초가 지나면 `closed`.
   - 화면(`match.js`): 끊긴 사람에게는 "연결 끊김 · 다시 연결하는 중…" 안내가 떠 있고(`.lesson-call.hold`), 붙으면 "다시 연결됐습니다". 다른 사람들에게는 "상대/파트너 연결 끊김 · 최대 30초 동안 AI ○○가 대신 칩니다"와 "복귀"가 뜬다. 30초가 지나면 끊긴 사람 화면은 "패배 · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다"로 끝난다.
-  - **탭을 닫았다 다시 열어도** (12-06 2차): 저장소가 `localStorage`라 탭·창을 닫고 27초 안에 사이트를 다시 열면 같은 방식으로 돌아간다. 경기 중인 탭은 Web Lock `minton-match`를 쥐고 있고(`holdMatchLock`), 공원은 잠금이 비어 있을 때만 재접속한다(`matchLockFree`). 그래서 경기 중에 다른 탭을 열어도 자리를 빼앗지 않고 "다른 창에서 경기 중입니다" 토스트만 띄운다. 그래도 다른 곳에서 같은 키로 들어오면 서버가 예전 소켓을 4003으로 닫고, 그 화면은 "다른 창에서 이 경기를 이어서 하고 있습니다"로 공원에 돌아간다(저장 기록은 지우지 않음). 다른 기기·다른 브라우저에서는 이어지지 않는다.
+  - **탭을 닫았다 다시 열어도** (12-06 2차): 저장소가 `localStorage`라 탭·창을 닫고 27초 안에 사이트를 다시 열면 같은 방식으로 돌아간다. 경기 중인 탭은 Web Lock `minton-match`를 쥐고 있고(`holdMatchLock`), 공원은 잠금이 비어 있을 때만 재접속한다(`matchLockFree`). 그래서 경기 중에 다른 탭을 열어도 자리를 빼앗지 않고 "다른 창에서 경기 중입니다" 토스트만 띄운다. 그래도 다른 곳에서 같은 키로 들어오면 서버가 예전 소켓을 4003으로 닫고, 그 화면은 "다른 창에서 이 경기를 이어서 하고 있습니다"로 공원에 돌아간다(저장 기록은 지우지 않음).
+  - **다른 기기에서도** (12-06 3차, 로그인한 계정만): 경기가 시작되면 방이 D1 `active_games(account, code, at)`에 계정마다 지금 방을 적고(`room.js` `listActive`), 끝나거나 나가면 지운다(`unlistActive`). 공원은 이 기기에 재접속 기록이 없으면 `GET /api/match/active`를 부른다. Worker는 세션 계정의 방에 `/seat?account=`로 물어 그 자리의 키를 받아 돌려준다(자리가 없거나 경기가 끝났으면 행을 지우고 `game:null`). 그 자리가 끊겨 있으면(`away`) 바로 재접속하고, 다른 기기에서 아직 경기 중이면 "다른 기기에서 경기 중입니다 · 이 기기에서 이어서 하기 / 그대로 두기" 창을 띄운다(`park.js` `checkActive`·`askTakeOver`, `.resume-ask`). 가져오면 원래 기기는 4003으로 닫히고 공원에 "다른 창이나 기기에서 이 경기를 이어서 하고 있습니다"가 뜬다. 끊긴 뒤 30초 안이어야 한다(방의 유예 시간). 손님(로그인 안 함)은 같은 브라우저에서만 이어진다.
   - 서버를 배포하면 진행 중인 방이 새로 시작되므로 그 순간의 경기는 이어지지 않는다(재접속 키가 사라짐 → `error expired`).
 
 ---
@@ -466,6 +467,7 @@ sequenceDiagram
 | `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
 | `POST /api/room/create` | `{target, doubles, name}` | `{code, ticket, ws}` |
 | `POST /api/room/join` | `{code, name}` | `{code, ticket, ws}` (없음 404, 시작됨/가득 409) |
+| `GET /api/match/active` | 쿠키 | `{game}` 로그인한 계정의 진행 중 온라인 경기 `{code, ws, key, seat, away, doubles, target, quick}` 또는 `null`(다른 기기 재접속) |
 | `POST /api/match/quick` | `{mode, target, name}` | `{ticket, ws}` 대회 출전 대기열 |
 | `POST /api/park/enter` | `{name}`(게스트만 의미 있음) | `{name, ticket, ws}` 라이브 공원 |
 
@@ -499,6 +501,7 @@ sequenceDiagram
 | `online_results` | room, account, won, score, at | 온라인 전적 | 0001 |
 | `ranked_log` | account, match, rank, won, at, margin | 등급 기록(싱글 정규전 `match`=경기 id, 대회 출전 `tour:<room id>`) | 0002, 0003 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
+| `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
@@ -508,6 +511,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-06 | Claude | 다른 기기에서도 경기 재접속(로그인 계정): D1 `active_games`(0007), `GET /api/match/active`, 방 `/seat`, 방 init에 `code`, 공원 `checkActive`·가져오기 확인 창 |
 | 2026-12-06 | Claude | 탭을 닫았다 열어도 경기 재접속(`localStorage`), 경기 중인 탭 Web Lock `minton-match`, 4003(다른 창이 이어 받음) 처리 |
 | 2026-12-06 | Claude | 새로고침해도 경기 재접속(`sessionStorage` `minton-resume`, `?online=resume`, `handlers.resumed`, 공원 `resumeOnline`), 일부러 나가기는 `mintonLeave`·닫기 코드 4000, `pagehide` bye 제거 |
 | 2026-12-06 | Claude | 경기 중 재접속(30초 동안 AI가 자리 유지, `resume` 키, `away`·`back`·`bye`, `simulation.js` `claim`), 로그인 30일 유지·방문 시 자동 연장(0006 색인), 공원 연결 빠른 재접속·무응답 감지 |

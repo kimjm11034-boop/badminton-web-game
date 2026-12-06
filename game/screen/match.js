@@ -350,8 +350,8 @@ if(online){
   back(m){if(!onlineStarted||m.seat===net.seat)return;callout('재접속',`${escHtml(roster.get(m.seat)??'선수')} 복귀`,'다시 직접 경기합니다.',1800);},
   error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
   closed(e){
-   // The same seat was picked up in another tab or window (room.js resume closes the old socket with 4003).
-   if(e?.code===4003){replacedElsewhere=true;clearResume();if(net)net.ended=true;lessonCall.hidden=true;notifyPark('status',{text:'다른 창에서 이 경기를 이어서 하고 있습니다.',failed:true});return;}
+   // The same seat was picked up in another tab, window or device (room.js resume closes the old socket with 4003).
+   if(e?.code===4003){replacedElsewhere=true;clearResume();if(net)net.ended=true;lessonCall.hidden=true;notifyPark('status',{text:'다른 창이나 기기에서 이 경기를 이어서 하고 있습니다.',failed:true});return;}
    clearResume();
    // 12-06: the reconnect window ran out mid-game - the room counted it as leaving, so show the end like a forfeit.
    if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다';return;}

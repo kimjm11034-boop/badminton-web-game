@@ -14,7 +14,9 @@
 //   the seat back where the rally is. Only when the grace time runs out does the drop count as leaving (above).
 //   A socket that stays silent for SILENT_MS (no input, no ping) is treated as dropped. A client that leaves on
 //   purpose says {t:'bye'} (or closes with code 4000) and leaves at once. A page reload is not leaving: the tab keeps
-//   the key (game/screen/match.js sessionStorage) and resumes the seat.
+//   the key (game/screen/match.js localStorage) and resumes the seat.
+//   Another device (12-06): a signed-in player's game is listed in D1 active_games while it runs; the Worker asks
+//   /seat?account= for that account's seat key (GET /api/match/active) so the player can take the seat on any device.
 import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
@@ -45,11 +47,17 @@ export class Room {
     const url = new URL(request.url);
     if (url.pathname === '/init') {
       const b = await request.json();
-      this.cfg = {target: [11, 15, 21].includes(b.target) ? b.target : 21, doubles: !!b.doubles, quick: !!b.quick, need: Math.max(2, Math.min(4, Number(b.need) || 2))};
+      this.cfg = {code: /^[A-Z0-9]{5}$/.test(b.code || '') ? b.code : null, target: [11, 15, 21].includes(b.target) ? b.target : 21, doubles: !!b.doubles, quick: !!b.quick, need: Math.max(2, Math.min(4, Number(b.need) || 2))};
       this.exists = true; this.created = Date.now(); await this.ctx.storage.put('cfg', this.cfg);
       return Response.json(this.info());
     }
     if (url.pathname === '/info') return Response.json(this.info());
+    if (url.pathname === '/seat') {
+      const account = Number(url.searchParams.get('account')), hit = account ? [...this.seats].find(([, p]) => p.account === account) : null;
+      if (!hit || !this.game || this.over) return Response.json({found: false});
+      const [seat, p] = hit;
+      return Response.json({found: true, seat, key: p.key, away: !!p.away, doubles: this.cfg.doubles, target: this.cfg.target, quick: this.cfg.quick});
+    }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 426});
     if (url.searchParams.has('resume')) return this.resume(url.searchParams.get('resume'));
     const seat = this.order.find(s => !this.seats.has(s));
@@ -176,6 +184,7 @@ export class Room {
     this.game = createMatch(settings, Math.random, true);
     this.game.start(this.aiRank, this.aiRank); this.over = false;
     this.broadcast({t: 'start', target: this.cfg.target, doubles: this.cfg.doubles, humans, ...this.info()});
+    this.listActive();
     this.reportCourt(true);
     let last = Date.now(), acc = 0, reported=last;
     this.timer = setInterval(() => {
@@ -209,6 +218,7 @@ export class Room {
     const s = this.game?.s, score = s ? s.score : [0, 0];
     // Team 0 = seats 0 and 1, team 1 = seats 2 and 3. A player who leaves forfeits for the team.
     const winnerTeam = leftSeat != null ? 1 - (leftSeat >> 1) : score[0] > score[1] ? 0 : 1;
+    this.unlistActive([...this.seats.values()].map(p => p.account));
     this.overMsg = JSON.stringify({t: 'over', score, winnerTeam, winnerSeat: winnerTeam ? 2 : 0, forfeit: leftSeat != null});
     this.broadcastRaw(this.overMsg);
     if (this.recorded || !s) return; this.recorded = true;
@@ -233,6 +243,17 @@ export class Room {
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
   }
+  // D1 active_games: which room each signed-in player is in (another device finds it there).
+  listActive() {
+    if (!this.cfg.code || !this.env.DB) return;
+    const rows = [...this.seats.values()].filter(p => p.account).map(p => this.env.DB.prepare('INSERT INTO active_games(account, code, at) VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET code = excluded.code, at = excluded.at').bind(p.account, this.cfg.code, Date.now()));
+    if (rows.length) this.ctx.waitUntil(this.env.DB.batch(rows).catch(e => console.error('active games:', e.message)));
+  }
+  unlistActive(accounts) {
+    if (!this.cfg.code || !this.env.DB) return;
+    const rows = accounts.filter(Boolean).map(a => this.env.DB.prepare('DELETE FROM active_games WHERE account = ? AND code = ?').bind(a, this.cfg.code));
+    if (rows.length) this.ctx.waitUntil(this.env.DB.batch(rows).catch(e => console.error('active games:', e.message)));
+  }
   averageRank() {
     const ranks = [...this.seats.values()].map(p => Number(p.rank) || 0);
     return ranks.length ? Math.max(0, Math.min(7, Math.round(ranks.reduce((a, b) => a + b, 0) / ranks.length))) : 3;
@@ -252,6 +273,7 @@ export class Room {
   leave(seat) {
     if (!this.seats.has(seat)) return;
     clearTimeout(this.seats.get(seat).awayTimer);
+    if (this.game) this.unlistActive([this.seats.get(seat).account]);
     if (this.game && !this.over && this.cfg.doubles && this.seats.has(seat ^ 1)) {
       const p = this.seats.get(seat), rank = this.averageRank();
       this.game.release?.(seat, rank); this.humans = (this.humans ?? []).filter(s => s !== seat);

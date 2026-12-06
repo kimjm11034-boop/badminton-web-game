@@ -1003,6 +1003,26 @@ function startEntry(){
   if(['practice','tutorial'].includes(incoming.get('mode')))enter('lesson');
   else if(pendingInvite || incoming.get('entry')==='arena')enter('arena');
 }
+// 12-06 (user "다른 기기에서도 재접속"): a signed-in player's running game is also kept on the server (GET
+// /api/match/active, server/src/room.js /seat). If this device has no record of it: a seat whose connection dropped is
+// taken back straight away; a seat still playing on another device is only taken when the player says so here.
+async function checkActive(){
+  if(!user)return false;
+  let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store'});if(r.ok)({game}=await r.json());}catch{}
+  if(!game||!/^[A-Z0-9]{5}$/.test(game.code||'')||!game.key)return false;
+  const rec={code:game.code,key:game.key,ws:game.ws,seat:game.seat,doubles:game.doubles,target:game.target,quick:game.quick,at:Date.now()};
+  const go=()=>{try{localStorage.setItem('minton-resume',JSON.stringify(rec));}catch{}if(scene!=='lobby')toPark();resumeOnline(rec);};
+  if(game.away){go();return true;}
+  askTakeOver(go);return false;
+}
+function askTakeOver(go){
+  document.querySelector('.resume-ask')?.remove();
+  const box=document.createElement('div');box.className='resume-ask';box.setAttribute('role','alertdialog');
+  box.innerHTML='<b>다른 기기에서 경기 중입니다</b><p>온라인 경기를 이 기기로 가져와 이어서 할까요? 다른 기기의 경기 화면은 닫힙니다.</p><div><button type="button" data-go>이 기기에서 이어서 하기</button><button type="button" data-no>그대로 두기</button></div>';
+  box.querySelector('[data-go]').onclick=()=>{box.remove();go();};
+  box.querySelector('[data-no]').onclick=()=>box.remove();
+  document.body.append(box);box.querySelector('[data-go]').focus();
+}
 const resumable=readResume();
 if(resumable)matchLockFree().then(free=>{if(free)resumeOnline(resumable);else{toast('다른 창에서 경기 중입니다.',2600);startEntry();}});
-else startEntry();
+else checkActive().then(found=>{if(!found)startEntry();});

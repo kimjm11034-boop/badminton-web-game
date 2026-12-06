@@ -4,6 +4,8 @@
 //   POST /api/room/join    {code}    -> {code, ticket, ws}
 //   GET  /ws/room/:code?t=ticket     -> WebSocket into the room's Durable Object
 //   GET  /ws/room/:code?resume=key   -> the same seat again after a dropped connection (room.js resume)
+//   GET  /api/match/active           -> {game}: the signed-in account's running online game and its seat key, so
+//                                       another device can take the seat back (room.js /seat, D1 active_games)
 //   POST /api/match/quick {mode}    -> {ticket, ws}: quick match queue (singles | doubles, 21 points)
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
@@ -44,7 +46,7 @@ export default {
         let code;
         if (path.endsWith('create')) {
           code = newCode();
-          await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({target: Number(body.target) || 21, doubles: !!body.doubles})});
+          await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({code, target: Number(body.target) || 21, doubles: !!body.doubles})});
         } else {
           code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (code.length !== 5) deny(400, '방 코드 5자리를 확인해 주세요.');
@@ -54,6 +56,17 @@ export default {
           if (info.players.length >= info.capacity) deny(409, '방이 가득 찼습니다.');
         }
         return json(200, {code, name: who.name, ticket: await ticket(env, code, who.name, who.account), ws: wsBase(request.url) + '/ws/room/' + code});
+      }
+      if (path === '/api/match/active') {
+        if (request.method !== 'GET') deny(405, '지원하지 않는 요청 방식입니다.');
+        if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
+        const account = await sessionAccount(env, request);
+        if (!account) return json(200, {game: null});
+        const row = await env.DB.prepare('SELECT code FROM active_games WHERE account = ?').bind(account.id).first();
+        if (!row) return json(200, {game: null});
+        const seat = await (await env.ROOMS.get(env.ROOMS.idFromName(row.code)).fetch('https://room/seat?account=' + account.id)).json();
+        if (!seat.found) { await env.DB.prepare('DELETE FROM active_games WHERE account = ? AND code = ?').bind(account.id, row.code).run(); return json(200, {game: null}); }
+        return json(200, {game: {code: row.code, ws: wsBase(request.url) + '/ws/room/' + row.code, key: seat.key, seat: seat.seat, away: seat.away, doubles: seat.doubles, target: seat.target, quick: seat.quick}});
       }
       if (path === '/api/match/quick') {
         if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
