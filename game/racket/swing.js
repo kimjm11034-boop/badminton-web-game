@@ -51,6 +51,33 @@ const WII={
   // 0.08 s after the impact the racket passes level through the front of the body (hidden behind it in the reference).
   cross:[0.08,-0.186,-0.157,-0.265,-0.1,-0.01,0],
 };
+// Contact shapes from the motion lab (user 12-06/07, motion-lab/club): the shaft direction at the impact for a
+// forehand in racket space (+X right, +Y up, -Z forward; mirrored for the backhand) and the side the strings face.
+// Smash: the racket leans 25 deg forward and 10 deg out over the racket shoulder; clear, drop and cut: upright
+// (10 deg out) so the strings meet the shuttle straight above; hairpin: lying flat, out to the right and toward
+// the net; underhand lift and long serve: low in front-right with the strings open, then the swing rises straight
+// up from there. The string centre still sits on the real contact point.
+const OUT=10*Math.PI/180,LEAN=25*Math.PI/180;
+const LAB={
+  smash:{shaft:[Math.sin(OUT),Math.cos(LEAN)*Math.cos(OUT),-Math.sin(LEAN)*Math.cos(OUT)],face:[0,0,-1],turn:true},
+  clear:{shaft:[Math.sin(OUT),Math.cos(OUT),0],face:[0,0,-1],turn:true},
+  drop:{shaft:[Math.sin(OUT),Math.cos(OUT),0],face:[0,0,-1],turn:true},
+  slice:{shaft:[Math.sin(OUT),Math.cos(OUT),0],face:[0,0,-1],turn:true},
+  net:{shaft:[.82,0,-.57],face:[0,1,0],flat:true},
+  crossNet:{shaft:[.82,0,-.57],face:[0,1,0],flat:true},
+  lift:{shaft:[.6,-.15,-.78],face:[0,1,0],rise:true},
+  long:{shaft:[.6,-.15,-.78],face:[0,1,0],rise:true},
+};
+// Underhand follow-through: [t after the impact, hand, shaft] - up in front to head height, then held briefly.
+const RISE=[[.15,[.30,-.05,-.33],[.35,.55,-.76]],[.30,[.22,.10,-.40],[.25,.85,-.46]],[.45,[.22,.10,-.40],[.25,.85,-.46]]];
+// After an overhead the body turns this far to the left with the follow-through (it is square at the impact).
+export const FOLLOW_TURN=25*Math.PI/180;
+function aimPose(hand,shaft,face,m){
+  const l=Math.hypot(...shaft),dx=shaft[0]*m/l,dy=shaft[1]/l,dz=shaft[2]/l;
+  const pose={x:hand[0]*m,y:hand[1],z:hand[2],heading:Math.atan2(dx,-dz),elevation:Math.atan2(dy,Math.hypot(dx,dz)),roll:0,twist:0};
+  pose.roll=squareRoll(pose,{x:face[0]*m,y:face[1],z:face[2]})??0;
+  return pose;
+}
 const asPose=a=>({x:a[0],y:a[1],z:a[2],heading:a[3],elevation:a[4],roll:a[5],twist:0});
 const mirror=(q,m)=>m>0?{...q}:{...q,x:-q.x,heading:-q.heading,roll:-q.roll,twist:-q.twist};
 const restPose = READY;
@@ -103,13 +130,19 @@ export function createRacketMotion(length) {
     // face that direction while their centre stays on the shuttle. Overheads tilt the shaft back, drives lay it
     // out to the side, lifts hang the head down.
     const out=face?.leave??shotDirection(p.shot,short?null:flick);
-    let along=nx*out.x+ny*out.y+nz*out.z,qx=nx-along*out.x,qy=ny-along*out.y,qz=nz-along*out.z,ql=Math.hypot(qx,qy,qz);
-    if(ql<.25){
-      // Contact straight down the shot line: stand the shaft up (or hang it down for a low stroke) instead.
-      const fx=low?0:.5*sideAtHit,fy=low?-1:.85,fz=0,fa=fx*out.x+fy*out.y+fz*out.z;
-      qx=fx-fa*out.x;qy=fy-fa*out.y;qz=fz-fa*out.z;ql=Math.hypot(qx,qy,qz)||1;
+    const lab=LAB[p.shot];
+    if(lab){
+      // Motion-lab contact shape (user 12-07) instead of laying the shaft across the shot.
+      const l=Math.hypot(...lab.shaft);nx=lab.shaft[0]*sideAtHit/l;ny=lab.shaft[1]/l;nz=lab.shaft[2]/l;
+    }else{
+      let along=nx*out.x+ny*out.y+nz*out.z,qx=nx-along*out.x,qy=ny-along*out.y,qz=nz-along*out.z,ql=Math.hypot(qx,qy,qz);
+      if(ql<.25){
+        // Contact straight down the shot line: stand the shaft up (or hang it down for a low stroke) instead.
+        const fx=low?0:.5*sideAtHit,fy=low?-1:.85,fz=0,fa=fx*out.x+fy*out.y+fz*out.z;
+        qx=fx-fa*out.x;qy=fy-fa*out.y;qz=fz-fa*out.z;ql=Math.hypot(qx,qy,qz)||1;
+      }
+      nx=qx/ql;ny=qy/ql;nz=qz/ql;
     }
-    nx=qx/ql;ny=qy/ql;nz=qz/ql;
     // A reachable contact is the intersection of the grip sphere and a shaft of
     // fixed length. Tilt the shaft before taking any reach away from the player.
     const radius=Math.hypot(c.x,c.y,c.z);
@@ -129,7 +162,7 @@ export function createRacketMotion(length) {
         for(let i=0;i<72;i++){
           const f=i/72*Math.PI*2,cf=Math.cos(f),sf=Math.sin(f);
           const cx=ax*coneDot+sinT*(cf*ux+sf*vx),cy=ay*coneDot+sinT*(cf*uy+sf*vy),cz=az*coneDot+sinT*(cf*uz+sf*vz);
-          const cost=Math.abs(cx*out.x+cy*out.y+cz*out.z)+.15*(1-(cx*nx+cy*ny+cz*nz));
+          const cost=lab?1-(cx*nx+cy*ny+cz*nz):Math.abs(cx*out.x+cy*out.y+cz*out.z)+.15*(1-(cx*nx+cy*ny+cz*nz));
           if(cost<bestCost){bestCost=cost;best=[cx,cy,cz];}
         }
         [nx,ny,nz]=best;
@@ -140,6 +173,7 @@ export function createRacketMotion(length) {
     boundGrip(strike);
     strike.heading=nearestAngle(Math.atan2(c.x-strike.x,strike.z-c.z),pose.heading);
     strike.elevation=Math.atan2(c.y-strike.y,Math.hypot(c.x-strike.x,c.z-strike.z));
+    if(lab)strike.roll=squareRoll(strike,{x:lab.face[0]*sideAtHit,y:lab.face[1],z:lab.face[2]})??0;
     // The stroke reaches the contact pose exactly when the simulation launches the shuttle (p.strikeAt).
     // A long travel used to stretch this time, so the shuttle left before the strings arrived (12-03).
     const advance=clamp(p.strikeAt-s.time,.012,.24),m=sideAtHit;
@@ -153,13 +187,21 @@ export function createRacketMotion(length) {
       keys.push({t:-bt,pose:back});
     }
     keys.push({t:0,pose:strike});
-    if(short){
+    if(short&&lab?.flat){
+      // Hairpin: the racket stays lying flat, easing a little forward and up.
+      const fin={...strike,y:strike.y+.03,z:strike.z-.04};
+      keys.push({t:FOLLOW_SHORT,pose:fin},{t:FOLLOW_SHORT+HOLD_SHORT,pose:{...fin}});
+    }else if(short){
       const F=mirror(FINISH.short,m),fin={...F,twist:0};
       keys.push({t:FOLLOW_SHORT,pose:fin},{t:FOLLOW_SHORT+HOLD_SHORT,pose:{...fin}});
+    }else if(lab?.rise){
+      for(const [t,hand,shaft] of RISE)keys.push({t,pose:aimPose(hand,shaft,lab.face,m)});
     }else{
       keys.push({t:WII.cross[0],pose:mirror(asPose(WII.cross.slice(1)),m)});
       for(const f of WII.follow)keys.push({t:f[0],pose:mirror(asPose(f.slice(1)),m)});
       keys.push({t:FOLLOW_TIME,pose:mirror(asPose(WII.hold[0]),m)},{t:FOLLOW_TIME+HOLD_TIME,pose:mirror(asPose(WII.hold[1]),m)});
+      // Overheads: square to the net at the impact, then the body turns left with the follow-through.
+      if(lab?.turn)for(const k of keys)if(k.t>0)k.pose.twist=m*FOLLOW_TURN*smooth(k.t/.25);
     }
     for(const k of keys)k.t+=advance;
     stroke={start:s.time,advance,side:m,short,keys:keyed(keys,rate)};
@@ -199,7 +241,6 @@ export function createRacketMotion(length) {
       }
       seen=p.swing;
     }
-    const crossed=Boolean(target&&face?.crossed);
     // Like the reference, the racket follows the shuttle as soon as it is ours to take (user choice 12-03).
     follow=target ? Math.min(1,follow+dt/FOLLOW_IN) : Math.max(0,follow-dt/FOLLOW_OUT);
     const track=smooth(follow);
@@ -215,8 +256,9 @@ export function createRacketMotion(length) {
     let free=dt;
     if(stroke){
       const t=s.time-stroke.start,keys=stroke.keys,end=keys.at(-1).t;
-      // The next shuttle already coming over cuts the follow-through short (not before CUT_AFTER).
-      const cut=crossed && t>stroke.advance+(stroke.short?FOLLOW_SHORT:CUT_AFTER);
+      // Straight back to ready after CUT_AFTER (user 12-07): won point or not, the finish is never held - a racket
+      // frozen in its finish while the shuttle lands gave the point away. (Until 12-07 only the next shuttle cut it.)
+      const cut=t>stroke.advance+(stroke.short?FOLLOW_SHORT:CUT_AFTER);
       if(t<end && !cut){play(keys,t);free=0;}
       else{
         play(keys,Math.min(t,end));

@@ -24,7 +24,7 @@ export const CONFIG = {
   },
   hitZone: {radius: 1.2, minHeight: .12, maxHeight: 2.75, jumpBonus: .55},
   marker: {showBelowHeight: 2.3, showWithinTime: .75, minScale: .35},   // landing marker only late in the fall, every difficulty
-  timing: {perfectMs: 45, goodMs: 115, hitStopMs: 70},
+  timing: {perfectMs: 45, goodMs: 115, hitStopMs: 50},   // hitStopMs: my PERFECT smash freezes the match (user 12-07)
   quality: {                     // per-timing shot modifiers
     PERFECT: {speed: 1, spread: .08, depth: 1, apexAdd: 0, label: 'PERFECT', color: '#ddff58'},
     GOOD:    {speed: .88, spread: .3, depth: .95, apexAdd: 0, label: 'GOOD', color: '#7fe3ff'},

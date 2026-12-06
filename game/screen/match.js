@@ -10,6 +10,7 @@ import {queueSync} from '../../lobby/sync.js';
 import {gearStats} from '../rules/gear.js';
 import {gearEffect} from '../rules/simulation.js';
 import {createSwing} from '../racket/swing.js';
+import {CONFIG} from '../racket/config.js';
 import {thirdGuide,strokeArt} from '../guide/guide.js';
 // Mobile page /m/ (user 2026-11-30): third person only, touch controls, its own saved settings and a court
 // a little narrower than the desktop default so it fits a phone screen.
@@ -67,7 +68,7 @@ function controlLabels(){
 }
 // Dash key (12-03): a dash in the direction being held, straight ahead when no direction is held.
 function dashNow(){if(aimingStill())return;const mk=moveKeys(),on=k=>mk[k].some(c=>keys.has(c)),x=Number(on('right'))-Number(on('left')),y=Number(on('up'))-Number(on('down')),n=Math.hypot(x,y);startDash(n?{x:x/n,y:y/n}:{x:0,y:1});}
-function startDash(d){if(!['serve','rally'].includes(s.phase)||s.time<dash.ready)return;Object.assign(dash,{x:d.x,y:d.y,start:s.time,until:s.time+DASH_TIME,ready:s.time+.55});}
+function startDash(d){if(!['serve','rally'].includes(s.phase)||s.time<dash.ready)return;Object.assign(dash,{x:d.x,y:d.y,start:s.time,until:s.time+DASH_TIME,ready:s.time+.55});court?.dash?.(d.x,d.y);}
 // Dash curve (12-04): speed eases up to 2.1x and back down over 0.3 s (sine), and the direction blends from the held
 // keys into the dash and back, instead of a hard 2.2x step. Same curve for keyboard, mouse and touch, offline and online.
 const DASH_TIME=.3,DASH_PEAK=1.1;
@@ -633,8 +634,10 @@ function shotTag(){
    const q=hit&&court.project(hit);
    if(q?.visible){
     tagAt=now;
-    shotTagEl.textContent=contactNames[sh.type]??shotNames[sh.type];
-    shotTagEl.dataset.quality=['short','long'].includes(sh.type)?'SERVE':qualityLabel(sh.error,sh);
+    // 12-07 (user): the grade in small English letters - Perfect, Good, Early, Late, Bad - above the shot name.
+    const serve=['short','long'].includes(sh.type),grade=serve?'SERVE':qualityLabel(sh.error,sh);
+    shotTagEl.replaceChildren(...(serve?[]:[Object.assign(document.createElement('small'),{textContent:grade[0]+grade.slice(1).toLowerCase()})]),contactNames[sh.type]??shotNames[sh.type]);
+    shotTagEl.dataset.quality=grade;
     shotTagEl.style.left=clamp((1+q.x)*innerWidth/2,42,innerWidth-42)+'px';
     shotTagEl.style.top=clamp((1-q.y)*innerHeight/2-12,18,innerHeight-10)+'px';
    }
@@ -1166,8 +1169,25 @@ function renderedState(){
  return {...s,players,ball,time:lerp(previousTick,s.time)};
 }
 let parkBackdropDrawn=false;
+// Hit stop (user 12-07, from the motion lab): my PERFECT smash holds the whole match still for CONFIG.timing.hitStopMs
+// (0.05 s) right after the impact. Offline the simulation waits; online only the display clock waits and then
+// follows the snapshots again, so nothing is skipped.
+// Offline the tick loop stops on the very tick of the impact, so the held frame shows the shuttle still on the strings
+// (a smash travels over 1 m in one frame). The shot is recognised by seq: online snapshots copy s.lastShot each time.
+// PERFECT is the grade shown above the shot name (qualityLabel).
+let stopSeq=null,stopUntil=-1;
+const perfectSmash=sh=>Boolean(sh&&sh.id===0&&sh.type==='smash'&&qualityLabel(sh.error,sh)==='PERFECT');
+function holdImpact(time){
+ const sh=s.lastShot,seq=sh?.seq??null;
+ if(seq===stopSeq)return false;
+ stopSeq=seq;
+ if(perfectSmash(sh)){stopUntil=time+CONFIG.timing.hitStopMs;return true;}
+ return false;
+}
+function hitStop(time){holdImpact(time);return time<stopUntil;}
 function frame(time){
  const dt=Math.min(.09,Math.max(0,(time-last)/1000));last=time;
+ if(matchId&&hitStop(time)){requestAnimationFrame(frame);return;}
  if(embeddedPark&&!matchId){
   if(!parkBackdropDrawn){court.render(s,null,tracker.offset,false);parkBackdropDrawn=true;}
   requestAnimationFrame(frame);return;
@@ -1176,7 +1196,7 @@ function frame(time){
  else if(!paused){
   acc+=dt*settings.pace;
   const input=moveInput();input.viewX=-Math.sin(court.yaw);
-  while(acc>=1/120){captureTick();game.tick(1/120,input);acc-=1/120;}
+  while(acc>=1/120){captureTick();game.tick(1/120,input);acc-=1/120;if(matchId&&holdImpact(time))break;}
  }
  {const now=performance.now();tracker.update(dt,now/1000);flickCheck(now);}
  // A swing gesture under way = backswing (court.js).

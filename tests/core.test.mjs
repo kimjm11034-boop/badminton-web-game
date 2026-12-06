@@ -63,3 +63,22 @@ test('hit sounds differ by stroke and timing; a mishit is a dull knock (user 12-
   const power = soundProfile({ type: 'smash', speed: 260, grade: 'PERFECT', boost: true });
   assert.ok(power.gain > smash.gain && power.thump > smash.thump);
 });
+
+test('the contact ring meets the target exactly when the stroke would be PERFECT, and its grade windows are visible (user 12-07)', async () => {
+  const { contactRing, gradeFive, GRADE_WINDOW } = await import('../game/rules/simulation.js');
+  assert.equal(contactRing(0), 20);
+  // the ring line is 2.5 px wide: a GOOD (early) or EARLY press must sit clearly off the 20 px target
+  assert.ok(20 - contactRing(-GRADE_WINDOW.perfect) >= 2.5, 'PERFECT edge 2.5 px or more inside');
+  assert.ok(20 - contactRing(-GRADE_WINDOW.fair) >= 7, 'EARLY begins at least 7 px inside');
+  assert.equal(gradeFive(-.05), 'PERFECT'); assert.equal(gradeFive(-.12), 'GOOD'); assert.equal(gradeFive(-.25), 'EARLY');
+  // the ring reads the same clock as the grade: pressing when timing() is 0 is graded PERFECT, also off the planned spot
+  for (const [px, py] of [[0, -4.45], [.9, -4.9]]) {
+    const g = createMatch({ ...defaults, view: 'third', singles: true }, () => .99, true); g.start(3, 3);
+    const s = g.s; Object.assign(s.players[0], { x: px, y: py });
+    Object.assign(s, { phase: 'rally', last: 2, serviceFlight: false, ball: { x: 0, y: -4, z: 1.9, vx: 0, vy: 0, vz: 0 }, plan: { actor: 0, human: { at: s.time + .065, standX: 0, standY: -4.45 } } });
+    const ring = g.timing();
+    g.swing('fore', [{ x: 0, y: 0, t: 0 }], .1, { force: { type: 'attack', power: 1, aim: 0, lane: true, auto: true } });
+    for (let i = 0; i < 14 && s.last !== 0; i++) g.tick(1 / 120, {});
+    assert.ok(Math.abs(s.lastShot.error - ring) < 1e-9, `graded error ${s.lastShot.error.toFixed(3)} = ring error ${ring.toFixed(3)} (feet ${px}, ${py})`);
+  }
+});

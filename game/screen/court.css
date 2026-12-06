@@ -394,9 +394,11 @@ body.mobile #arena:not(.lobby) .score.named{width:auto;min-width:140px;max-width
 body.mobile #arena:not(.lobby) .score .line:is(.home,.away){gap:7px;padding:6px 12px;font-size:13px}
 body.mobile #arena .score .line b{font-size:21px}
 body #arena #shot-tag{padding:0;border:0;background:none;box-shadow:none;text-shadow:0 1px 2px #17212b,0 0 3px #17212b;transform:translate(-50%,-100%);font-weight:800}
-#arena #shot-tag:is([data-quality=EARLY],[data-quality=LATE]){color:#ff6963}
-#arena #shot-tag:is([data-quality=GOOD],[data-quality=BAD]){color:#ffab57}
-#arena #shot-tag[data-quality=PERFECT]{color:#74ff9b}
+/* 12-07 (user): the shot name stays white; only the small grade above it takes the timing colour. */
+#arena #shot-tag[data-quality]{color:#fff}
+#arena #shot-tag[data-quality=PERFECT] small{color:#74ff9b}#arena #shot-tag[data-quality=GOOD] small{color:#ffe066}
+#arena #shot-tag[data-quality=BAD] small{color:#ffab57}#arena #shot-tag[data-quality=EARLY] small{color:#7cc8ff}
+#arena #shot-tag[data-quality=LATE] small{color:#ff6963}
 
 :root{--safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
 body.mobile #shot-pad{inset:0;width:auto;height:auto}
@@ -442,3 +444,4 @@ dialog .return-lobby{color:#c9d6e8;border-radius:12px;padding:10px 14px}
 dialog .return-lobby:hover{color:#ffe3a5;background:#ffffff0a}
 dialog input[type=range]{accent-color:var(--gold-2)}
 dialog :focus-visible{outline-color:#ffe3a5}
+#shot-tag{text-align:center}#shot-tag small{display:block;font-size:.72em;letter-spacing:.04em;margin-bottom:2px;opacity:.95}

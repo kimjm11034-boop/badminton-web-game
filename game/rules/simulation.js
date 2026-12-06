@@ -1,4 +1,4 @@
-import {COURT,clamp,integrate,shotVelocity,gestureMetrics,judgeTiming,timingRadius} from './physics.js';
+import {COURT,clamp,integrate,shotVelocity,gestureMetrics,judgeTiming} from './physics.js';
 import {tiers,practiceSkill} from './ranks.js';
 
 // The first-person court adds lateral playing room while retaining the existing shot depths.
@@ -134,7 +134,11 @@ export function gearEffect(stats){
 }
 export const GRADE_EFFECT={PERFECT:{power:1,mishit:0,gauge:15},GOOD:{power:.85,mishit:.15,gauge:8},BAD:{power:.85,mishit:.15,gauge:8},
  EARLY:{power:.62,mishit:.45,gauge:3},LATE:{power:.62,mishit:.45,gauge:3}};
-export const contactRing=error=>timingRadius(adjustedError(error));
+// Contact ring (user 12-07: "matched the circle but got EARLY / GOOD"): the inner ring meets the 20 px target at the
+// graded moment and moves RING_SPEED px a second, so the grade windows are visible - PERFECT (0.07 s) is within 2.8 px,
+// EARLY (beyond 0.18 s) over 7 px short. It used to move 14 px a second: GOOD and even EARLY sat inside the 2.5 px stroke.
+export const RING_SPEED=40;
+export const contactRing=error=>clamp(20+error*RING_SPEED,2,34);
 export function contactQuality(error){
  const outsideSweetSpot=Math.max(0,Math.abs(error)-.06);
  return .32+.68*Math.exp(-((outsideSweetSpot/.39)**2));
@@ -502,6 +506,14 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  // Ideal contact time for the human (user 2026-12-01: meet a long drive early, mid-air). Standing near the planned
  // contact spot keeps the planned time (same cue as before); intercepting somewhere else, the shuttle's path is
  // scanned for the window it is inside the player's reach and the early-middle of that window is ideal.
+ // Timing error of a stroke struck at strikeAt (+ late, - early): the same value grades the stroke and drives the
+ // contact ring (timing()), so a ring that meets the target is graded PERFECT.
+ // Sensitivity profile from the tutorial (12-01): the player's own average timing for this kind of stroke is taken
+ // as their "on time", so a player who always swings a little late is not graded late every time.
+ function timingError(p,strikeAt,type=null){
+  const learned=p.id===0?(type&&settings.calib?.timing?.[strokeFamily(type)])??settings.calib?.timing?.all??0:0;
+  return strikeAt-idealContact(p)-clamp(learned,-.12,.12)*.8;
+ }
  function idealContact(p){
   const plan=s.plan?.humans?.[p.id]??(p.id===0?s.plan?.human:null);
   if(plan&&(plan.standX===undefined||Math.hypot(p.x-plan.standX,p.y-plan.standY)<.9))return plan.at;
@@ -591,10 +603,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   p.swing=s.time;p.strikeAt=t0+.065;p.hand=hand;p.shot=g.type;p.hit=null;s.swings++;
   if(team(s.last)===team(id)||s.serviceFlight&&s.receiver!==id||!reachable(p,projected)&&!reachable(p,b)){if(id===0)signal(team(s.last)===0?'상대 코트로 넘어가는 중':s.serviceFlight&&s.receiver!==0?'파트너 리시브':'헛스윙 · 콕 가까이 이동');return;}
   p.hit={x:projected.x,y:projected.y,z:projected.z};
-  // Sensitivity profile from the tutorial (12-01): the player's own average timing for this kind of stroke is
-  // taken as their "on time", so a player who always swings a little late is not graded late every time.
-  const learned=id===0?settings.calib?.timing?.[strokeFamily(g.type)]??settings.calib?.timing?.all??0:0;
-  const error=p.strikeAt-idealContact(p)-clamp(learned,-.12,.12)*.8;
+  const error=timingError(p,p.strikeAt,g.type);
   // Keyboard (user 12-04): power from the timing and the reach - within 0.04 s of the ideal moment and with the
   // shuttle at a comfortable distance from the body (about 0.75 m) is full power; it falls off to 45% by 0.26 s early
   // or late, and by up to 30% more when the shuttle is too close or at full stretch.
@@ -813,5 +822,5 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const lane of s.lanes)if(lane)lane.x*=rx;
   if(s.phase==='rally')forecast();
  }
- return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,release,claim,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
+ return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,release,claim,timing:()=>s.plan?.human?timingError(s.players[0],s.time+.065):null,grade:gradeContact};
 }

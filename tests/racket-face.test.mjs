@@ -69,15 +69,47 @@ test('squareRoll has no answer when the shuttle runs along the shaft', () => {
 
 test('a reachable contact lays the shaft across the shot so the strings face where the shuttle goes', async () => {
   const { shotDirection } = await import('../game/racket/swing.js');
-  for (const [shot, contact] of [['smash', { x: .30, y: .62, z: -.45 }], ['drive', { x: .55, y: .08, z: -.40 }], ['lift', { x: .25, y: -.45, z: -.45 }]]) {
+  const leave = shotDirection('drive');
+  const { frames } = run({ shot: 'drive', contact: { x: .55, y: .08, z: -.40 }, face: { incoming: leave, leave } });
+  const hit = frames.reduce((a, b) => Math.abs(b.t) < Math.abs(a.t) ? b : a);
+  const { shaft, normal } = racketAxes(hit.pose);
+  const across = Math.abs(shaft.x * leave.x + shaft.y * leave.y + shaft.z * leave.z);
+  const square = Math.abs(normal.x * leave.x + normal.y * leave.y + normal.z * leave.z);
+  assert.ok(across < .2 && square > .97, `drive: shaft.leave ${across.toFixed(3)}, face ${square.toFixed(3)}`);
+});
+
+test('motion-lab contact shapes (12-07): smash leans forward over the racket shoulder, clear upright, hairpin flat, lift low in front', async () => {
+  const { shotDirection } = await import('../game/racket/swing.js');
+  const out = 10 * Math.PI / 180, lean = 25 * Math.PI / 180;
+  for (const [shot, contact, want] of [
+    ['smash', { x: .30, y: .62, z: -.45 }, [Math.sin(out), Math.cos(lean) * Math.cos(out), -Math.sin(lean) * Math.cos(out)]],
+    ['clear', { x: .41, y: .60, z: -.12 }, [Math.sin(out), Math.cos(out), 0]],
+    ['net', { x: .80, y: .00, z: -.70 }, [.82, 0, -.57]],
+    ['lift', { x: .25, y: -.45, z: -.45 }, [.6, -.15, -.78]],
+  ]) {
     const leave = shotDirection(shot);
     const { frames } = run({ shot, contact, face: { incoming: leave, leave } });
     const hit = frames.reduce((a, b) => Math.abs(b.t) < Math.abs(a.t) ? b : a);
-    const { shaft, normal } = racketAxes(hit.pose);
-    const across = Math.abs(shaft.x * leave.x + shaft.y * leave.y + shaft.z * leave.z);
+    const { shaft, normal } = racketAxes(hit.pose), n = Math.hypot(...want);
+    const match = (shaft.x * want[0] + shaft.y * want[1] + shaft.z * want[2]) / n;
+    assert.ok(match > .99, `${shot}: shaft follows the lab shape (${match.toFixed(3)})`);
+    // the strings still turn to the shot as far as that shaft allows
+    const along = Math.abs(shaft.x * leave.x + shaft.y * leave.y + shaft.z * leave.z);
     const square = Math.abs(normal.x * leave.x + normal.y * leave.y + normal.z * leave.z);
-    assert.ok(across < .2 && square > .97, `${shot}: shaft.leave ${across.toFixed(3)}, face ${square.toFixed(3)}`);
+    assert.ok(square > Math.sqrt(1 - along * along) - .01, `${shot}: face ${square.toFixed(3)}`);
   }
+});
+
+test('overheads turn the body left after the impact; lifts follow through upward', async () => {
+  const { FOLLOW_TURN } = await import('../game/racket/swing.js');
+  const smash = run({ shot: 'smash', contact: { x: .30, y: .62, z: -.45 }, until: .8 });
+  const at = (f, t) => f.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).pose;
+  assert.ok(Math.abs(at(smash.frames, 0).twist) < .02, 'square to the net at the impact');
+  assert.ok(Math.abs(at(smash.frames, .27).twist - FOLLOW_TURN) < .05, 'turned left during the follow-through (before the quick recovery)');
+  const lift = run({ shot: 'lift', contact: { x: .25, y: -.45, z: -.45 }, until: .6 });
+  const low = at(lift.frames, 0), high = at(lift.frames, .3);
+  assert.ok(high.y > low.y + .3 && high.elevation > 1, `hand and racket rise after a lift (y ${low.y.toFixed(2)} -> ${high.y.toFixed(2)})`);
+  for (const { pose } of lift.frames.filter(f => f.t > 0 && f.t < .45)) assert.ok(pose.y > low.y - .02, 'never dips below the contact');
 });
 
 test('ready stance beside the body like the reference, then the racket follows the shuttle to its side', async () => {
@@ -93,22 +125,14 @@ test('ready stance beside the body like the reference, then the racket follows t
   assert.ok(pose.x < -.1, `racket follows to the shuttle's side (x ${pose.x.toFixed(2)})`);
 });
 
-test('follow-through finishes outside the body on the far side and holds there, unless the next shuttle is coming', async () => {
-  const { FOLLOW_TIME, HOLD_TIME, READY } = await import('../game/racket/swing.js');
+test('follow-through sweeps across to the far side, then comes straight back to ready - never held (user 12-07)', async () => {
+  const { CUT_AFTER, READY } = await import('../game/racket/swing.js');
   for (const [shot, contact] of [['drive', { x: .55, y: .08, z: -.40 }], ['smash', { x: .30, y: .62, z: -.45 }]]) {
+    // no next shuttle at all (the rally is over): the racket must not stay in its finish
     const { frames } = run({ shot, contact, until: 1.5 });
     const at = t => frames.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a).pose;
-    const finish = at(FOLLOW_TIME + .02), held = at(FOLLOW_TIME + HOLD_TIME - .02), high = at(.18), back = at(FOLLOW_TIME + HOLD_TIME + .3);
+    const high = at(.18), back = at(CUT_AFTER + .35);
     assert.ok(high.x < -.3 && high.elevation > .6, `${shot}: swept across to high on the far side first (x ${high.x.toFixed(2)})`);
-    assert.ok(finish.x < -.25 && finish.y < -.1, `${shot}: finishes low on the far (left) side, x ${finish.x.toFixed(2)}`);
-    // the reference hold sinks a few centimetres while it is held (12-03 Wii Sports Tennis trace)
-    assert.ok(Math.hypot(finish.x - held.x, finish.y - held.y, finish.z - held.z) < .06, `${shot}: finish held`);
-    assert.ok(Math.abs(back.heading - READY.heading) < .1 && back.x > .2, `${shot}: back in the ready stance after the hold`);
+    assert.ok(Math.abs(back.heading - READY.heading) < .1 && back.x > .2, `${shot}: back in the ready stance ${CUT_AFTER + .35}s after the contact (x ${back.x.toFixed(2)})`);
   }
-  // the next shuttle already coming over cuts the hold short
-  const motion = createRacketMotion(LENGTH), s = { time: 0, lastShot: null, plan: { actor: 0 } }, p = { swing: 0, strikeAt: .065, shot: 'drive' };
-  const target = { x: .8, y: .1, z: -.5, at: 99 };
-  let pose;
-  for (let t = 0; t <= FOLLOW_TIME + .25; t += 1 / 120) { s.time = t; pose = motion.update(s, p, 1 / 120, target, { x: .55, y: .08, z: -.40 }, false, null, { crossed: t > .2 }); }
-  assert.ok(pose.x > 0, `back on the shuttle's side already (x ${pose.x.toFixed(2)})`);
 });
