@@ -55,7 +55,7 @@ const WII={
 // forehand in racket space (+X right, +Y up, -Z forward; mirrored for the backhand) and the side the strings face.
 // Smash: the racket leans 25 deg forward and 10 deg out over the racket shoulder; clear, drop and cut: upright
 // (10 deg out) so the strings meet the shuttle straight above; hairpin: lying flat, out to the right and toward
-// the net; underhand lift and long serve: low in front-right with the strings open, then the swing rises straight
+// the net; underhand lift: low in front-right with the strings open, then the swing rises straight
 // up from there. The string centre still sits on the real contact point.
 const OUT=10*Math.PI/180,LEAN=25*Math.PI/180;
 const LAB={
@@ -66,7 +66,6 @@ const LAB={
   net:{shaft:[.82,0,-.57],face:[0,1,0],flat:true},
   crossNet:{shaft:[.82,0,-.57],face:[0,1,0],flat:true},
   lift:{shaft:[.6,-.15,-.78],face:[0,1,0],rise:true},
-  long:{shaft:[.6,-.15,-.78],face:[0,1,0],rise:true},
 };
 // Underhand follow-through: [t after the impact, hand, shaft] - up in front to head height, then held briefly.
 const RISE=[[.15,[.30,-.05,-.33],[.35,.55,-.76]],[.30,[.22,.10,-.40],[.25,.85,-.46]],[.45,[.22,.10,-.40],[.25,.85,-.46]]];
@@ -89,7 +88,7 @@ const nearestHalf = (a, from) => from + Math.atan2(Math.sin(2*(a-from)),Math.cos
 // Interpolate shaft angles as well as hand travel. Constructing the face from a cross
 // product each frame used to flip its normal as the shaft swung through the camera axis.
 export function createRacketMotion(length) {
-  let pose={...restPose}, rate={...zeroRate}, stroke=null, recover=null, landed=-10, seen=-10, side=1, wind=0, impactAt=-10, follow=0;
+  let pose={...restPose}, rate={...zeroRate}, stroke=null, recover=null, landed=-10, seen=-10, side=1, wind=0, impactAt=-10, follow=0, squareFace=true;
   const visible={...restPose};
   // Keyframes [{t, pose}] -> shape-preserving cubic tangents (no overshoot between keys); the first key starts
   // with the racket's current velocity, the last one comes to rest.
@@ -119,9 +118,11 @@ export function createRacketMotion(length) {
     // A right-handed player: forehand unless the contact is clearly on the left (12-03, ready stance now tracks the
     // shuttle early, so a centred contact must not inherit the tracking side).
     const sideAtHit=contact ? (contact.x<-.12 ? -1 : 1) : side;
-    const short=['net','crossNet','block','short'].includes(p.shot);
-    const low=['lift','long','short','net','crossNet','block'].includes(p.shot);
-    const high=!low && p.shot!=='drive' && (contact ? contact.y>.35 : p.shot!=='push');
+    // Serves (user 12-07): the long serve is the short-serve motion - only the length of the shot differs.
+    const shot=p.shot==='long'?'short':p.shot;
+    const short=['net','crossNet','block','short'].includes(shot);
+    const low=['lift','short','net','crossNet','block'].includes(shot);
+    const high=!low && shot!=='drive' && (contact ? contact.y>.35 : shot!=='push');
     const c=contact??{x:sideAtHit*(high?.42:.65),y:high?.92:low?-.45:.10,z:-.48};
     const hand={x:.27*sideAtHit,y:high?.31:low?-.25:.02,z:-.16};
     const dx=c.x-hand.x,dy=c.y-hand.y,dz=c.z-hand.z,d=Math.hypot(dx,dy,dz)||1;
@@ -129,8 +130,8 @@ export function createRacketMotion(length) {
     // Square face at contact (user 12-03): lay the shaft across the direction the shot leaves in, so the strings
     // face that direction while their centre stays on the shuttle. Overheads tilt the shaft back, drives lay it
     // out to the side, lifts hang the head down.
-    const out=face?.leave??shotDirection(p.shot,short?null:flick);
-    const lab=LAB[p.shot];
+    const out=face?.leave??shotDirection(shot,short?null:flick);
+    const lab=LAB[shot];
     if(lab){
       // Motion-lab contact shape (user 12-07) instead of laying the shaft across the shot.
       const l=Math.hypot(...lab.shaft);nx=lab.shaft[0]*sideAtHit/l;ny=lab.shaft[1]/l;nz=lab.shaft[2]/l;
@@ -207,6 +208,8 @@ export function createRacketMotion(length) {
     stroke={start:s.time,advance,side:m,short,keys:keyed(keys,rate)};
     recover=null;
     impactAt=s.time+advance;
+    // Motion-lab shapes keep their own string direction through the impact (12-07); only the drive squares to the shuttle.
+    squareFace=!lab;
   }
   function boundGrip(v) {
     const r=Math.hypot(v.x,v.y,v.z);
@@ -302,12 +305,11 @@ export function createRacketMotion(length) {
     // Round off the last 4 cm instead of abruptly stopping the hand on a hard sphere.
     // Only constrain the displayed pose, so repeated frames never shrink the grip radius.
     Object.assign(visible,pose);
-    // Square face (user 12-03): from 0.15 s before to 0.15 s after the impact the strings face the shuttle
-    // squarely - the incoming shuttle before contact, the direction it leaves in afterwards - while the arm
-    // keeps swinging. 0.05 s blends at each end.
+    // Square face (user 12-03, drive only since 12-07): from 0.15 s before to 0.15 s after the impact the strings
+    // face the shuttle squarely (incoming before the contact, outgoing after it when given) while the arm keeps swinging. 0.05 s blends at each end.
     const w=faceWindow(s.time-impactAt);
     const look=s.time<impactAt?face?.incoming:face?.outgoing??face?.incoming;
-    if(w>0&&look){
+    if(w>0&&look&&squareFace){
       const r=squareRoll(pose,look);
       if(r!==null)visible.roll=pose.roll+w*(nearestAngle(r,pose.roll)-pose.roll);
     }
@@ -315,7 +317,7 @@ export function createRacketMotion(length) {
     return visible;
   }
   return {update,get wind(){return wind;},get impactAt(){return impactAt;},
-    reset(){pose={...READY};rate={...zeroRate};stroke=null;recover=null;landed=-10;seen=-10;side=1;wind=0;impactAt=-10;follow=0;}};
+    reset(){pose={...READY};rate={...zeroRate};stroke=null;recover=null;landed=-10;seen=-10;side=1;wind=0;impactAt=-10;follow=0;squareFace=true;}};
 }
 
 // Direction a stroke leaves the strings in toy space (+X right, +Y up, -Z forward): elevation by stroke, plus the

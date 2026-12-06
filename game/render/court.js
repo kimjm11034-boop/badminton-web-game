@@ -284,9 +284,9 @@ export async function createCourt(canvas,settings){
    const faceLook=s.ball&&Math.hypot(s.ball.vx,s.ball.vy,s.ball.vz)>.5?faceLocal.set(s.ball.vx,s.ball.vz,-s.ball.vy).applyQuaternion(toyInvYaw):null;
    // Where this stroke will leave the strings: across the net (+y), sideways by the chosen aim, at the stroke's
    // measured launch elevation. Expressed in toy space so a turned camera does not skew it.
-   const leaveE=LEAVE[p.shot]??.1,leaveX=T.MathUtils.clamp(p.aim??0,-1,1)*.45,leaveH=Math.hypot(leaveX,1);
+   const leaveE=LEAVE[p.shot==='long'?'short':p.shot]??.1,leaveX=T.MathUtils.clamp(p.aim??0,-1,1)*.45,leaveH=Math.hypot(leaveX,1);
    leaveLocal.set(leaveX/leaveH*Math.cos(leaveE),Math.sin(leaveE),-Math.cos(leaveE)/leaveH).applyQuaternion(toyInvYaw);
-   const pose=toyMotion.update(s,p,dt,target?targetLocal:null,p.hit?inToySpace(contactLocal,p.hit):null,winding,pendingDir,{incoming:faceLook,leave:leaveLocal,crossed:Boolean(target&&s.ball&&s.ball.y<0)});
+   const pose=toyMotion.update(s,p,dt,target?targetLocal:null,p.hit?inToySpace(contactLocal,p.hit):null,winding,pendingDir,{incoming:faceLook,leave:leaveLocal});
    if(p.swing!==lastToySwing){lastToySwing=p.swing;pendingDir=null;}
    twist=pose.twist;
    q2.setFromAxisAngle(UP,yaw+twist);f.body.quaternion.multiplyQuaternions(q2,q1);
@@ -430,10 +430,15 @@ export async function createCourt(canvas,settings){
  // FLOOR_CLEAR of the floor, the racket tips up about its grip. Head outline in the racket's own units.
  const FLOOR_CLEAR=.05,headRing=L=>Array.from({length:16},(_,i)=>V(.205*L*Math.sin(i*Math.PI/8),L+.26*L*Math.cos(i*Math.PI/8),0));
  const ownRing=headRing(stringBedHeight),aiRing=headRing(.49);
+ ownRing.reach=1.27*stringBedHeight;aiRing.reach=1.27*.49;   // farthest head point from the grip, racket units
  const lowP=V(),gripW=V(),toLow=V(),tipAxis=V(),tipQ=new T.Quaternion(),worldQ=new T.Quaternion(),parentQ=new T.Quaternion();
  function keepOffFloor(obj,ring){
+  // Cheap test first: the whole head is out of reach of the floor in almost every frame. Only the racket's own world
+  // matrix is refreshed here (not its mesh children); the renderer updates those once per frame anyway.
+  obj.updateMatrix();obj.updateWorldMatrix(true,false);
+  if(gripW.setFromMatrixPosition(obj.matrixWorld).y-ring.reach*obj.getWorldScale(toLow).x>=FLOOR_CLEAR)return;
   for(let n=0;n<3;n++){
-   obj.updateMatrix();obj.updateMatrixWorld(true);
+   if(n){obj.updateMatrix();obj.updateWorldMatrix(false,false);}
    let min=Infinity;for(const point of ring){obj.localToWorld(toLow.copy(point));if(toLow.y<min){min=toLow.y;lowP.copy(toLow);}}
    if(min>=FLOOR_CLEAR)return;
    obj.getWorldPosition(gripW);toLow.subVectors(lowP,gripW);const r=toLow.length();
@@ -441,7 +446,7 @@ export async function createCourt(canvas,settings){
    tipQ.setFromAxisAngle(tipAxis.normalize(),Math.asin(T.MathUtils.clamp((FLOOR_CLEAR-gripW.y)/r,-1,1))-Math.asin(T.MathUtils.clamp(toLow.y/r,-1,1)));
    obj.getWorldQuaternion(worldQ).premultiply(tipQ);obj.parent.getWorldQuaternion(parentQ);obj.quaternion.copy(parentQ.invert().multiply(worldQ));
   }
-  obj.updateMatrix();obj.updateMatrixWorld(true);
+  obj.updateMatrix();obj.updateWorldMatrix(false,false);
  }
  // AI strokes in the motion-lab shapes (user 12-07, motion-lab/club): forehand clips only. Keys: [s from the contact,
  // shaft, grip offset from the chest or null to keep the string centre where the clip puts it]; directions in the
@@ -509,7 +514,7 @@ export async function createCourt(canvas,settings){
  // out, the other closing); backward the existing dash stride. Directions relative to the body (x right, y forward).
  let dashStep=null;
  const LUNGE={out:.22,hold:.32,back:.23},SIDE_STEP={out:.26,hold:.26,back:.24};
- const stepF=V(),stepR=V(),stepD=V();
+ const stepF=V(),stepR=V(),stepD=V(),stepBase=V(),stepAt=V();
  function stepFeet(f,p,now){
   if(!dashStep)return;
   if(dashStep.start==null)dashStep.start=now;
@@ -517,16 +522,16 @@ export async function createCourt(canvas,settings){
   if(u<0||u>T_.hold+T_.back){dashStep=null;return;}
   const e=smooth01(u/T_.out),w=1-smooth01((u-T_.hold)/T_.back);
   stepF.set(-Math.sin(yaw),0,-Math.cos(yaw));stepR.set(Math.cos(yaw),0,-Math.sin(yaw));
-  const base=V(p.x,0,-p.y),[left,right]=f.feet,lift=Math.sin(Math.PI*smooth01(u/T_.out));
+  const base=stepBase.set(p.x,0,-p.y),[left,right]=f.feet,lift=Math.sin(Math.PI*smooth01(u/T_.out));
   if(dashStep.kind==='lunge'){
    stepD.copy(stepR).multiplyScalar(dashStep.x).addScaledVector(stepF,dashStep.y).normalize();
-   right.position.lerp(V().copy(base).addScaledVector(stepR,.12).addScaledVector(stepD,.55*e).setY(p.jump+.14*lift*(u<T_.out?1:0)),w);
-   left.position.lerp(V().copy(base).addScaledVector(stepR,-.2).addScaledVector(stepD,-.45*e).setY(p.jump),w);
+   right.position.lerp(stepAt.copy(base).addScaledVector(stepR,.12).addScaledVector(stepD,.55*e).setY(p.jump+.14*lift*(u<T_.out?1:0)),w);
+   left.position.lerp(stepAt.copy(base).addScaledVector(stepR,-.2).addScaledVector(stepD,-.45*e).setY(p.jump),w);
    f.body.position.y-=.12*e*w;
   }else{
    const sg=Math.sign(dashStep.x),lead=sg>0?right:left,trail=sg>0?left:right,h=u/T_.out;
-   lead.position.lerp(V().copy(base).addScaledVector(stepR,sg*(.221+.25*e)).setY(p.jump+.10*Math.sin(Math.PI*T.MathUtils.clamp(2*h,0,1))),w);
-   trail.position.lerp(V().copy(base).addScaledVector(stepR,-sg*(.221-.12*e)).setY(p.jump+.08*Math.sin(Math.PI*T.MathUtils.clamp(2*h-1,0,1))),w);
+   lead.position.lerp(stepAt.copy(base).addScaledVector(stepR,sg*(.221+.25*e)).setY(p.jump+.10*Math.sin(Math.PI*T.MathUtils.clamp(2*h,0,1))),w);
+   trail.position.lerp(stepAt.copy(base).addScaledVector(stepR,-sg*(.221-.12*e)).setY(p.jump+.08*Math.sin(Math.PI*T.MathUtils.clamp(2*h-1,0,1))),w);
    f.body.position.y-=.05*e*w;
   }
  }

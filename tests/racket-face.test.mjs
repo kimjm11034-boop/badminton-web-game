@@ -37,10 +37,11 @@ test('at the impact the string centre sits on the contact point', () => {
   assert.ok(Math.hypot(head.x - contact.x, head.y - contact.y, head.z - contact.z) < .02, 'string centre within 2 cm of the shuttle');
 });
 
-test('the strings face the shuttle squarely for 0.3 s around the impact, then the swing roll returns', () => {
+test('drive: the strings face the shuttle squarely for 0.3 s around the impact, then the swing roll returns', () => {
   // Shuttle velocity in toy space: coming at the player before the hit, leaving forward-down (smash) after it.
   const incoming = { x: -.2, y: -.35, z: .9 }, outgoing = { x: .1, y: -.45, z: -.9 };
-  const squared = run({ face: { incoming, outgoing } }), free = run({ face: null });
+  // drive only since 12-07: the motion-lab shapes keep their own string direction
+  const squared = run({ shot: 'drive', face: { incoming, outgoing } }), free = run({ shot: 'drive', face: null });
   let checked = 0, skipped = 0;
   for (let i = 0; i < squared.frames.length; i++) {
     const { t, pose } = squared.frames[i];
@@ -81,22 +82,27 @@ test('a reachable contact lays the shaft across the shot so the strings face whe
 test('motion-lab contact shapes (12-07): smash leans forward over the racket shoulder, clear upright, hairpin flat, lift low in front', async () => {
   const { shotDirection } = await import('../game/racket/swing.js');
   const out = 10 * Math.PI / 180, lean = 25 * Math.PI / 180;
-  for (const [shot, contact, want] of [
-    ['smash', { x: .30, y: .62, z: -.45 }, [Math.sin(out), Math.cos(lean) * Math.cos(out), -Math.sin(lean) * Math.cos(out)]],
-    ['clear', { x: .41, y: .60, z: -.12 }, [Math.sin(out), Math.cos(out), 0]],
-    ['net', { x: .80, y: .00, z: -.70 }, [.82, 0, -.57]],
-    ['lift', { x: .25, y: -.45, z: -.45 }, [.6, -.15, -.78]],
+  for (const [shot, contact, want, faceTo] of [
+    ['smash', { x: .30, y: .62, z: -.45 }, [Math.sin(out), Math.cos(lean) * Math.cos(out), -Math.sin(lean) * Math.cos(out)], { x: 0, y: 0, z: -1 }],
+    ['clear', { x: .41, y: .60, z: -.12 }, [Math.sin(out), Math.cos(out), 0], { x: 0, y: 0, z: -1 }],
+    ['net', { x: .80, y: .00, z: -.70 }, [.82, 0, -.57], { x: 0, y: 1, z: 0 }],
+    ['lift', { x: .25, y: -.45, z: -.45 }, [.6, -.15, -.78], { x: 0, y: 1, z: 0 }],
   ]) {
-    const leave = shotDirection(shot);
-    const { frames } = run({ shot, contact, face: { incoming: leave, leave } });
-    const hit = frames.reduce((a, b) => Math.abs(b.t) < Math.abs(a.t) ? b : a);
-    const { shaft, normal } = racketAxes(hit.pose), n = Math.hypot(...want);
-    const match = (shaft.x * want[0] + shaft.y * want[1] + shaft.z * want[2]) / n;
-    assert.ok(match > .99, `${shot}: shaft follows the lab shape (${match.toFixed(3)})`);
-    // the strings still turn to the shot as far as that shaft allows
-    const along = Math.abs(shaft.x * leave.x + shaft.y * leave.y + shaft.z * leave.z);
-    const square = Math.abs(normal.x * leave.x + normal.y * leave.y + normal.z * leave.z);
-    assert.ok(square > Math.sqrt(1 - along * along) - .01, `${shot}: face ${square.toFixed(3)}`);
+    // as in the match: the shuttle comes in from across the net, low and slightly sideways - it must not turn the strings
+    const incoming = { x: .3, y: -.25, z: .92 }, leave = shotDirection(shot);
+    const { frames } = run({ shot, contact, face: { incoming, leave } });
+    for (const t of [-.08, 0, .08]) {
+      const hit = frames.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+      const { shaft, normal } = racketAxes(hit.pose), n = Math.hypot(...want);
+      if (t === 0) {
+        const match = (shaft.x * want[0] + shaft.y * want[1] + shaft.z * want[2]) / n;
+        assert.ok(match > .99, `${shot}: shaft follows the lab shape (${match.toFixed(3)})`);
+      }
+      // the strings face the lab direction (net for overheads, up for hairpin and lift) as far as the shaft allows
+      const along = Math.abs(shaft.x * faceTo.x + shaft.y * faceTo.y + shaft.z * faceTo.z);
+      const square = Math.abs(normal.x * faceTo.x + normal.y * faceTo.y + normal.z * faceTo.z);
+      if (Math.abs(t) < .01 || (shot === 'net' && t > 0)) assert.ok(square > Math.sqrt(1 - along * along) - .02, `${shot} at ${t}s: face ${square.toFixed(3)}`);
+    }
   }
 });
 
@@ -134,5 +140,15 @@ test('follow-through sweeps across to the far side, then comes straight back to 
     const high = at(.18), back = at(CUT_AFTER + .35);
     assert.ok(high.x < -.3 && high.elevation > .6, `${shot}: swept across to high on the far side first (x ${high.x.toFixed(2)})`);
     assert.ok(Math.abs(back.heading - READY.heading) < .1 && back.x > .2, `${shot}: back in the ready stance ${CUT_AFTER + .35}s after the contact (x ${back.x.toFixed(2)})`);
+  }
+});
+
+test('long serve plays the short-serve motion - only the length differs (user 12-07)', () => {
+  const contact = { x: .35, y: -.40, z: -.40 };
+  const shortServe = run({ shot: 'short', contact, until: .5 }), longServe = run({ shot: 'long', contact, until: .5 });
+  assert.equal(longServe.frames.length, shortServe.frames.length);
+  for (let i = 0; i < shortServe.frames.length; i++) {
+    const a = shortServe.frames[i].pose, b = longServe.frames[i].pose;
+    for (const k of ['x', 'y', 'z', 'heading', 'elevation', 'roll', 'twist']) assert.ok(Math.abs(a[k] - b[k]) < 1e-9, `${k} at ${shortServe.frames[i].t.toFixed(3)}s`);
   }
 });

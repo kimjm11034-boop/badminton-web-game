@@ -2255,3 +2255,18 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 변경: game/rules/simulation.js(timingError 하나로 판정과 game.timing() 통일, contactRing 초당 40px RING_SPEED, 안 쓰는 timingRadius import 제거), tests/core.test.mjs(원-판정 일치·경계 px 테스트), docs/DEVELOPER_GUIDE.md. 판정 폭(GRADE_WINDOW)·파워 효과는 바꾸지 않음. 판정 글자는 이미 sim의 lastShot.grade(장비 폭 포함)를 쓰고 있었음.
 - 확인: npm test 127/127. ego-browser AI 연습 단식 자동 입력(원 맞는 순간 W) 9타 모두 PERFECT, 원 표시 정상, 콘솔 오류 0.
 - 영향: 원이 타점 약 0.45초 전부터 커지기 시작한다(전에는 0.85초 전부터 천천히). 다음 단계: 사용자 체감 확인. writer: Claude.
+
+## 2026-12-07 · Claude · 배포와 배포 뒤 최적화·안정화
+
+- 사용자 결정: A(라켓 복귀·판정 글자·퍼펙트 정지·타이밍 재계산)와 B(실험실 동작 이식) 모두 배포, 단 판정 글자는 타이밍별 색(Perfect 초록·Good 노랑·Bad 주황·Early 파랑·Late 빨강)·기술명 흰색. 실험실의 방향키+Shift 대쉬 시연은 로컬 전용(motion-lab, git 제외)이라 배포와 무관.
+- 배포: npm test 127/127 → Worker 배포(f30d1272-b833-4c06-a864-255ca4f99cc2, 마이그레이션 없음) → main 98eb51e push. 운영 사이트에서 새 파일 확인, AI 연습 자동 입력 3타 PERFECT, 콘솔 오류 0.
+- 배포 뒤 안정화(로컬, 미배포): swing.js squareFace(12-03 임팩트 정면 규칙을 드라이브만 적용 - 실제 경기의 들어오는 콕 방향이 실험실 줄 면을 덮어쓰던 문제), court.js keepOffFloor 조기 종료·updateWorldMatrix(false,false), stepFeet 벡터 재사용, 안 쓰는 crossed 인자 제거, match.js 타구 이름표 seq 비교(온라인에서 안 사라지던 문제). 테스트: 드라이브 정면 테스트, 실험실 모양 테스트에 상대 쪽에서 오는 콕 방향 추가.
+- 확인: npm test 127/127, ego-browser 로컬 40초 자동 플레이 프레임 중간값 8.1ms·p95 11.8ms, 4타 PERFECT, 콘솔 오류 0.
+- 다음 단계: 사용자 확인 후 요청 시 배포. writer: Claude.
+
+## 2026-12-07 · Claude · 롱 서브 모션, 안정화분 배포
+
+- 사용자 결정: 롱 서브는 예전대로 - 숏 서브와 같은 모션이고 길게/짧게 보내는 차이만. 안정화분(실험실 샷의 임팩트 정면 규칙 제외 포함)과 함께 배포.
+- 참고: 배포 전(ec365b1)에도 숏 서브는 짧은 팔로스루, 롱 서브는 큰 팔로스루로 달랐다. 사용자 설명에 맞춰 swing.js begin()이 long을 short 모션으로 처리하고(LAB에서 long 제거), court.js의 떠나는 방향(LEAVE)도 short 값을 쓴다.
+- 확인: npm test 128/128(롱·숏 서브 라켓 포즈 매 프레임 동일 테스트 추가), 로컬 25초 자동 플레이 콘솔 오류 0. 서버가 쓰는 파일(simulation.js) 변경 없음 → Worker 재배포 불필요, main push만.
+- writer: Claude.

@@ -627,8 +627,9 @@ let tagShot=null,tagAt=-Infinity;
 function shotTag(){
  const sh=s.lastShot,now=performance.now();
  if(!sh){tagShot=null;tagAt=-Infinity;}
- if(sh&&sh!==tagShot){
-  tagShot=sh;
+ // By seq, not object identity: online snapshots copy s.lastShot 40 times a second, which kept the tag from fading.
+ if(sh&&sh.seq!==tagShot){
+  tagShot=sh.seq;
   if(sh.id===0){
    const hit=s.players[0].hit;
    const q=hit&&court.project(hit);
