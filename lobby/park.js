@@ -984,13 +984,13 @@ parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile
   counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});
 $('lobby').classList.add('intro');setTimeout(()=>$('lobby').classList.remove('intro'),2600);
 setScene('lobby');
-// 12-06 (user "새로고침해도 / 탭 닫았다 열어도 경기 재접속"): an online game this browser was playing within the last ~27 s
-// (the room keeps the seat 30 s) - reopen the court in resume mode and go straight onto it, without the room or the
+// 12-06 (user "새로고침해도 / 탭 닫았다 열어도 경기 재접속"): an online game this browser was playing within the last ~57 s
+// (the room keeps the seat 60 s) - reopen the court in resume mode and go straight onto it, without the room or the
 // loading screen. Not when another open tab is still playing it (it holds the 'minton-match' lock, match.js).
 function readResume(){
   let r=null;try{r=JSON.parse(localStorage.getItem('minton-resume')||'null');}catch{}
   if(!r)return null;
-  if(!/^[A-Z0-9]{5}$/.test(r.code||'')||!r.key||Date.now()-(Number(r.at)||0)>27000){try{localStorage.removeItem('minton-resume');}catch{}return null;}
+  if(!/^[A-Z0-9]{5}$/.test(r.code||'')||!r.key||Date.now()-(Number(r.at)||0)>57000){try{localStorage.removeItem('minton-resume');}catch{}return null;}
   return r;
 }
 const matchLockFree=()=>navigator.locks?navigator.locks.request('minton-match',{ifAvailable:true},lock=>!!lock).catch(()=>true):Promise.resolve(true);

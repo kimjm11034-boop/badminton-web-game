@@ -2164,3 +2164,9 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 변경: server/migrations/0007_active_games.sql(신규), server/src/room.js(cfg.code, /seat, listActive·unlistActive), server/src/index.js(GET /api/match/active, 방 init에 code), server/src/queue.js(방 init에 code), lobby/park.js(checkActive·askTakeOver), lobby/park.css(.resume-ask), game/screen/match.js(4003 문구), docs/DEVELOPER_GUIDE.md.
 - 검증: npm test 124/124, 재접속 시나리오 5종 재통과. ego-browser(기기 A = localhost:5173, 기기 B = localhost:5174 - 같은 로그인, 저장소·잠금은 따로) + 노드 상대: B에서 사이트 열기 → "다른 기기에서 경기 중입니다" 창 → 가져오기 0.8초 만에 경기, A는 공원으로 "다른 창이나 기기에서…" 토스트. B를 닫고 재접속 기록 없는 A에서 열기 → 확인 없이 1.2초 만에 자동 복귀. 나가기 → 상대 즉시 기권승, 로컬 active_games 0행.
 - 한계: 끊긴 뒤 30초 안이어야 함. 실기기 미확인. writer: Claude.
+
+## 2026-12-06 · Claude · 재접속 유예 시간 60초, 배포
+
+- 사용자 지시(12-06 15차): 유예 시간 60초로 늘리고 배포.
+- 변경: server/src/room.js GRACE_MS 60000, game/online/online.js RESUME_MS 60000, lobby/park.js 재접속 기록 유효 57초, game/screen/match.js 안내 문구(60초, 상대 쪽은 서버 grace 값으로 표시), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 124/124. 로컬 시나리오: 끊김 45초 뒤 재접속 성공(예전 30초 기준이면 실패하던 시점), 돌아오지 않으면 60.15초 뒤 기권, 나머지(복귀·무응답 5.4초·bye·잘못된 키) 통과. writer: Claude.

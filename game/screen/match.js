@@ -133,7 +133,7 @@ if(tutorial){settings.tutorial=true;settings.singles=true;}
 // Reload resume (12-06, user "새로고침해도 경기 재접속"): while an online game runs, this tab keeps the room code and the
 // seat's resume key in localStorage (RESUME_KEY; 12-06 2nd: localStorage so closing the tab and opening the site again
 // also works). After a reload or a new tab the park opens ?online=resume and the match picks the seat up again within
-// the room's 30-second grace (server/src/room.js resume). The playing tab holds the Web Lock 'minton-match', so a
+// the room's 60-second grace (server/src/room.js resume). The playing tab holds the Web Lock 'minton-match', so a
 // second open tab sees the game is taken and does not pull the seat away (lobby/park.js resumeOnline).
 const RESUME_KEY='minton-resume';
 const resumeInfo=query.get('online')==='resume'?(()=>{try{const r=JSON.parse(localStorage.getItem(RESUME_KEY)||'null');return r&&/^[A-Z0-9]{5}$/.test(r.code)&&r.key&&r.ws?r:null;}catch{return null;}})():null;
@@ -147,7 +147,7 @@ let releaseMatchLock=null,replacedElsewhere=false;
 function holdMatchLock(){if(releaseMatchLock||!navigator.locks)return;releaseMatchLock=()=>{};navigator.locks.request('minton-match',()=>new Promise(done=>{releaseMatchLock=done;})).catch(()=>{});}
 function clearResume(){releaseMatchLock?.();releaseMatchLock=null;if(replacedElsewhere)return;try{localStorage.removeItem(RESUME_KEY);}catch{}}
 addEventListener('pagehide',()=>saveResume());
-// Leaving on purpose (the park closes the match): give the seat up at once instead of leaving it to the AI for 30 s.
+// Leaving on purpose (the park closes the match): give the seat up at once instead of leaving it to the AI for 60 s.
 window.mintonLeave=()=>{clearResume();if(net&&!net.ended){net.ended=true;net.close();}};
 const netHistory=[];
 // 12-06 (user): in an online match the score plate names the players - my nickname / my partner's on the first
@@ -341,12 +341,12 @@ if(online){
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
    if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
    if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
-  // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 30 seconds.
-  reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','30초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',31000);},
+  // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 60 seconds.
+  reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','60초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',61000);},
   reconnected(){if(onlineStarted)callout('재접속','다시 연결됐습니다','경기를 이어서 진행합니다.',1600);},
   // Someone else dropped (away) or came back (back).
   away(m){if(!onlineStarted||m.seat===net.seat)return;const mate=(m.seat>>1)===(net.seat>>1),who=roster.get(m.seat)??(mate?'파트너':'상대');
-   callout(mate?'파트너 연결 끊김':'상대 연결 끊김',`${escHtml(who)} 재접속 대기`,`최대 30초 동안 AI ${tiers[m.ai]?.name??''}이(가) 대신 칩니다.`);},
+   callout(mate?'파트너 연결 끊김':'상대 연결 끊김',`${escHtml(who)} 재접속 대기`,`최대 ${Math.round((m.grace??60000)/1000)}초 동안 AI ${tiers[m.ai]?.name??''}이(가) 대신 칩니다.`);},
   back(m){if(!onlineStarted||m.seat===net.seat)return;callout('재접속',`${escHtml(roster.get(m.seat)??'선수')} 복귀`,'다시 직접 경기합니다.',1800);},
   error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
   closed(e){
@@ -354,7 +354,7 @@ if(online){
    if(e?.code===4003){replacedElsewhere=true;clearResume();if(net)net.ended=true;lessonCall.hidden=true;notifyPark('status',{text:'다른 창이나 기기에서 이 경기를 이어서 하고 있습니다.',failed:true});return;}
    clearResume();
    // 12-06: the reconnect window ran out mid-game - the room counted it as leaving, so show the end like a forfeit.
-   if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다';return;}
+   if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 60초 넘게 끊겨 경기에서 빠졌습니다';return;}
    if(!net?.ended){notifyPark('status',{text:'서버 연결이 끊겼습니다.',failed:true});startLabel('연결 끊김',false);}},
  };
  const fail=e=>{notifyPark('status',{text:e.message,failed:true});para.textContent=e.message;startLabel('다시 시도',true);$('start').onclick=()=>location.reload();};

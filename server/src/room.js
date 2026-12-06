@@ -22,7 +22,7 @@ import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
-const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 30000, SILENT_MS = 6000;
+const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
 // made a snapshot ~1.6 KB; rounded it is about half, sent 40 times a second to every player in the room.
 const round4 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v;

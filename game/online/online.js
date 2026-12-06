@@ -51,7 +51,7 @@ export async function findMatch({mode, name, target}, on) {
 // Reconnect (12-06): once the game has started, a dropped or silent connection is retried with the seat's private
 // resume key for up to RESUME_MS (the room keeps the seat that long, the AI playing it meanwhile). The handlers hear
 // on.reconnecting({until}) and on.reconnected(hello); on.closed only when the connection is really gone.
-const RESUME_MS = 30000, SILENT_MS = 3500;
+const RESUME_MS = 60000, SILENT_MS = 3500;
 // resume ({code, key, ws, seat}, 12-06): after a page reload, go straight back to the seat with its key; the handlers
 // hear on.resumed(hello) - with the room's players - instead of on.hello.
 export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false, resume=null}, on) {
