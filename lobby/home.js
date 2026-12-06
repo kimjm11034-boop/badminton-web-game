@@ -4,6 +4,7 @@ import {career,tiers,PROMOTE_POINTS} from '../game/rules/ranks.js';
 import { rewards } from './catalog.js';
 import { markSignedIn, pullAccountData } from './sync.js';
 import { cleanNickname, nicknameProblem, NICKNAME_RULE } from '../game/rules/nickname.js';
+import { minPassword } from '../game/rules/masters.js';
 
 const panel = document.querySelector('#account-panel');
 const body = document.querySelector('#panel-body');
@@ -89,6 +90,12 @@ function showAuth(registering) {
     input.autocomplete = key === 'name' ? 'username' : key === 'nickname' ? 'nickname' : registering ? 'new-password' : 'current-password';
     wrap.append(input); form.append(wrap); fields[key]=input;
   }
+  // 12-07: logging in, the password minimum follows the id as the server checks it (game/rules/masters.js) - only the
+  // two developer master ids allow 4 characters; a fixed 8 stopped their login in the browser before it reached the
+  // server. Making a new account always asks for 8.
+  const passwordMin = () => { fields.password.minLength = registering ? 8 : minPassword(fields.name.value); };
+  for (const type of ['input','change']) fields.name.addEventListener(type, passwordMin);
+  passwordMin();
   // 12-06 (user): the nickname is what other players see and no two accounts share it. 중복 확인 must pass for the
   // nickname as typed before the account can be made; changing it afterwards asks for another check.
   let checked = '';
