@@ -93,3 +93,19 @@ __pycache__/
 !/docs/evidence/sportarc-game.png
 !/docs/evidence/sportarc-motion.png
 !/docs/evidence/impact-trail.png
+
+# 12-06 cleanup: files the build, Vercel and the tests need were tracked without an allow line (so a new file next to
+# them would not be committed). Allow them by name. Generated output (.cache/), local data (.local/, *.sqlite),
+# the local-only motion review tool (motion-lab/review/) and scratch files stay out of GitHub.
+!/package.json
+!/package-lock.json
+!/vercel.json
+!/dev-server.mjs
+!/index.html
+!/vendor/three.module.js
+!/vendor/three.core.js
+!/vendor/THREE-LICENSE
+!/vendor/jsm/
+!/vendor/jsm/**
+!/tools/build-playtest.mjs
+!/tests/*.test.mjs

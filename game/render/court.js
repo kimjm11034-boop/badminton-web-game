@@ -27,7 +27,7 @@ function banner(parent,words,w,h,x,y,z,bg,fg){
  const plane=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}));plane.position.set(x,y,z);parent.add(plane);
 }
 export async function createCourt(canvas,settings){
- const gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;
+ const gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;
  // Third-person view (user 2026-11-30): the same match, court, colours and rules as first person, seen
  // from a fixed camera behind and above the player (court-facing, like a sports-game singles view).
  // The player's view anchor faces the net and carries the racket; articulated figures stand in for

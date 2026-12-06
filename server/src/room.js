@@ -100,7 +100,8 @@ export class Room {
   resume(key) {
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
-    const seat = key ? [...this.seats].find(([, q]) => q.key === key)?.[0] : undefined;
+    // Only a running (or just finished) game is resumed; before the start a dropped seat is simply free again.
+    const seat = key && (this.game || this.overMsg) ? [...this.seats].find(([, q]) => q.key === key)?.[0] : undefined;
     if (seat === undefined) {
       ws.send(this.overMsg ?? JSON.stringify({t: 'error', code: 'expired', message: '재접속 시간이 지나 경기에서 빠졌습니다.'}));
       ws.close(4002, 'expired'); return new Response(null, {status: 101, webSocket: client});

@@ -25,7 +25,7 @@
 | | | `config.js` | 스윙 감도 등 조정값 | |
 | 조작법 그림 | `game/guide/` | `guide.js` | 조작법 창: 키보드 3키·타이밍 5단계·코스 그림, 모바일 버튼 | |
 | 타구음 | `game/audio/` | `impact-audio.js` | 타구음 재생(세기·거리·방향) | |
-| 온라인 | `game/online/` | `online.js` | 방·빠른 대전 소켓 클라이언트 | `multiplayer` |
+| 온라인 | `game/online/` | `online.js` | 방·대회 매칭 소켓 클라이언트, 경기 중 재접속(끊김 감지·다시 붙기·`resume` 키) | `multiplayer` |
 | 모델·소리 | `game/assets/` | `*.glb`, `audio/`, `clip-contacts.json` | 선수·라켓·셔틀 모델, 타구음. 제작 원본은 `player-source/`, `source/` (서버·배포 제외) | |
 | 로비 | `lobby/` | `park.js` · `park.css` · `park-avatar.js` · `park-live.js` · `park/` · `home.js` · `sync.js` · `accounts.mjs` | 강변 공원(라이브 공원 아바타·대화·대결 신청은 park-live.js), 입장 영상과 신청서, 상점 피팅·장착, 선수증, 경기 HUD와 결과 카드. 계정·도움말 대화상자는 home.js | `lobby`, `ranks` |
 | 페이지 진입점 | `index.html` · `play/` · `m/` | | 공원 로비. PC·모바일 경기 주소는 `game/screen/entry.js`에서 공원으로 연결하고 공원 내부 프레임에서 실제 코트를 시작 | |

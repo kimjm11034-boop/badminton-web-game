@@ -2176,3 +2176,12 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 사용자 지시(12-06 17차): 손님용 이어하기 코드(방 코드 + 비밀 6자리, 코드·링크로 다른 기기 입장)는 필요 없으니 없애고 배포.
 - 변경: 커밋 0667fc6을 되돌림(server/src/room.js pin·/pin, server/src/index.js /api/match/rejoin, game/online/online.js net.pin, game/screen/match.js showRejoinCode, game/screen/court.css .rejoin, lobby/park.js rejoinWithCode·코드 칸·?rejoin=). 같은 커밋의 버그 수정 2개는 유지: lobby/park.js checkActive에서 열린 경기 창을 먼저 닫고 기록 저장, game/screen/match.js 기록 없는 ?online=resume는 공원에 실패 알림. docs/DEVELOPER_GUIDE.md 갱신.
 - 손님은 다시 같은 브라우저(새로고침·탭 다시 열기)에서만 이어짐. 로그인 계정의 다른 기기 재접속은 그대로. writer: Claude.
+
+## 2026-12-06 · Claude · 전체 점검·오류 수정·파일 정리·문서 최신화, 배포
+
+- 사용자 지시(12-06 18차): 지금까지 버그 전체 검토, 오류 해결, 파일 정리·최신화, 필요 없는 파일은 깃허브에 올리지 않기, 깃허브 업데이트, 배포.
+- 점검: ego-browser로 공원(웹 bots=40·모바일), AI 연습(웹 복식·모바일 가로 단식), 헌볼 레슨, 상점의 콘솔 오류·실패 요청 수집 → 오류 0, 경고 1(three.js PCFSoftShadowMap 폐지). 최근 재접속·계정·공원 코드 다시 읽기.
+- 수정: game/render/court.js(그림자 PCFShadowMap), server/src/room.js(경기 시작 전 resume 거부 - 시작 전 끊긴 자리는 비워지므로), dev-server.mjs(깃허브에 없는 로컬 전용 motion-lab/review를 있으면만 불러옴 - 새로 받은 저장소에서 npm run dev가 실패하던 문제).
+- 정리: .gitignore 허용 목록에 빌드·Vercel·테스트에 필요한 파일(package.json·package-lock.json·vercel.json·dev-server.mjs·index.html·vendor three·jsm·tools/build-playtest.mjs·tests/*.test.mjs)을 이름으로 추가. 로컬 자료(.local, .cache, *.sqlite, motion-lab/review, AGENTS.md·CLAUDE.md, 스크래치 이미지)는 계속 깃허브 밖. 지금 올라가 있는 연구 보관 자료(motion-lab 1,154개, court-studio, tools/archive)는 사용자 지시(12-03 보관)에 따라 건드리지 않음 - 내리려면 사용자 결정 필요.
+- 최신화: README(공원 로비 기준 게임 모드, 재접속·로그인 유지, 부하 시험 명령, 개발자 가이드 링크, 로드맵), docs/SYSTEMS.md(온라인 행), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 124/124, 재접속 시나리오 5종(60.08초 기권), 레슨 시작 콘솔 오류 0·경고 0, 부하 시험(로컬) 공원 100명 p95 0.56초·복식 25방 100명 스냅샷 42.7/s·p99 49ms(100ms 초과 20회/약 8.5만 회, 최대 164ms - 같은 컴퓨터의 브라우저 종료 시점과 겹침), 깨끗한 복제본에서 npm test·빌드·개발 서버 확인(아래 커밋 후). writer: Claude.

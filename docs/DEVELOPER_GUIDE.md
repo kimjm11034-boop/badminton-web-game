@@ -341,6 +341,7 @@ sequenceDiagram
   - **탭을 닫았다 다시 열어도** (12-06 2차): 저장소가 `localStorage`라 탭·창을 닫고 57초 안에 사이트를 다시 열면 같은 방식으로 돌아간다. 경기 중인 탭은 Web Lock `minton-match`를 쥐고 있고(`holdMatchLock`), 공원은 잠금이 비어 있을 때만 재접속한다(`matchLockFree`). 그래서 경기 중에 다른 탭을 열어도 자리를 빼앗지 않고 "다른 창에서 경기 중입니다" 토스트만 띄운다. 그래도 다른 곳에서 같은 키로 들어오면 서버가 예전 소켓을 4003으로 닫고, 그 화면은 "다른 창에서 이 경기를 이어서 하고 있습니다"로 공원에 돌아간다(저장 기록은 지우지 않음).
   - **다른 기기에서도** (12-06 3차, 로그인한 계정만): 경기가 시작되면 방이 D1 `active_games(account, code, at)`에 계정마다 지금 방을 적고(`room.js` `listActive`), 끝나거나 나가면 지운다(`unlistActive`). 공원은 이 기기에 재접속 기록이 없으면 `GET /api/match/active`를 부른다. Worker는 세션 계정의 방에 `/seat?account=`로 물어 그 자리의 키를 받아 돌려준다(자리가 없거나 경기가 끝났으면 행을 지우고 `game:null`). 그 자리가 끊겨 있으면(`away`) 바로 재접속하고, 다른 기기에서 아직 경기 중이면 "다른 기기에서 경기 중입니다 · 이 기기에서 이어서 하기 / 그대로 두기" 창을 띄운다(`park.js` `checkActive`·`askTakeOver`, `.resume-ask`). 열려 있던 경기 창을 먼저 닫은 뒤 기록을 저장한다(닫히는 창의 `mintonLeave`가 기록을 지우므로). 기록 없이 `?online=resume`이 열리면 혼자 하는 경기를 시작하지 않고 공원에 "이어할 경기 정보를 찾지 못했습니다"를 알린다. 가져오면 원래 기기는 4003으로 닫히고 공원에 "다른 창이나 기기에서 이 경기를 이어서 하고 있습니다"가 뜬다. 끊긴 뒤 60초 안이어야 한다(방의 유예 시간). 손님(로그인 안 함)은 같은 브라우저에서만 이어진다.
   - 서버를 배포하면 진행 중인 방이 새로 시작되므로 그 순간의 경기는 이어지지 않는다(재접속 키가 사라짐 → `error expired`).
+  - 재접속은 경기가 시작된 뒤에만 받는다. 시작 전에 끊긴 자리는 바로 비워지므로 그때의 `?resume=`은 `error expired`로 거절한다.
 
 ---
 
@@ -511,6 +512,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-06 | Claude | 전체 점검: 경기 시작 전 `?resume=` 거부(`room.js`), 그림자 `PCFShadowMap`(three 경고 제거), `dev-server.mjs`가 로컬 전용 `motion-lab/review` 없이도 실행, `.gitignore` 허용 목록에 빌드·테스트 필수 파일 추가, README·SYSTEMS 최신화 |
 | 2026-12-06 | Claude | 손님용 이어하기 코드(방 코드+숫자 6자리, `POST /api/match/rejoin`)를 사용자 요청으로 제거. 계정 재접속 기록 저장 순서 수정과 기록 없는 `?online=resume` 안내는 유지 |
 | 2026-12-06 | Claude | 재접속 유예 시간 30초 → 60초(`room.js` `GRACE_MS`, `online.js` `RESUME_MS`, 공원 재접속 기록 57초, 안내 문구) |
 | 2026-12-06 | Claude | 다른 기기에서도 경기 재접속(로그인 계정): D1 `active_games`(0007), `GET /api/match/active`, 방 `/seat`, 방 init에 `code`, 공원 `checkActive`·가져오기 확인 창 |

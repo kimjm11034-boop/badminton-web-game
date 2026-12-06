@@ -2,12 +2,12 @@ import http from 'node:http';
 import { readFile, watch } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import {createReviewService} from './motion-lab/review/service.mjs';
 import {createAccounts} from './lobby/accounts.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const clients = new Set();
-const review=createReviewService();
+// The motion review tool (motion-lab/review/) is a local-only folder that is not on GitHub; the game runs without it.
+const review=await import('./motion-lab/review/service.mjs').then(m=>m.createReviewService()).catch(()=>null);
 const accounts=createAccounts(process.env.ASTRA_ACCOUNT_DB || path.join(root,'.local','accounts.sqlite'));
 const mime = { '.mp4':'video/mp4', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
 // Game files are served by folder (12-03 reorganisation): anything under game/ except the heavy authoring sources.
@@ -37,7 +37,7 @@ const server = http.createServer(async (req, res) => {
   if(url.pathname==='/m/')url.pathname+='index.html';
   // The old standalone third-person page was archived (archive/third-prototype); keep its address working.
   if(url.pathname==='/play3'||url.pathname==='/play3/'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
-  if(url.pathname.startsWith('/motion-lab/review/api/'))return review(req,res,url);
+  if(review&&url.pathname.startsWith('/motion-lab/review/api/'))return review(req,res,url);
   if(url.pathname==='/motion-lab/review'){res.writeHead(308,{Location:'/motion-lab/review/'});res.end();return;}
   if(url.pathname==='/motion-lab/review/')url.pathname+='index.html';
   if (url.pathname === '/__live') {
