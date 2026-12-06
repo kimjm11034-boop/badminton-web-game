@@ -129,7 +129,8 @@ function showAuth(registering) {
     submit.disabled = true; error.textContent = '';
     try {
       await accountRequest(registering ? 'register' : 'login', { name:fields.name.value, password:fields.password.value, ...(registering ? {nickname: checked} : {}) });
-      if (panel.open && form.isConnected) show('profile', 'replace');
+      // 12-07 (user): signed in (or signed up), straight back to the badminton park instead of the profile panel.
+      if (panel.open && form.isConnected) panel.close();
     } catch (err) { error.textContent = err.message; if (/닉네임/.test(err.message)) checked = ''; } finally { submit.disabled = false; syncSubmit(); }
   };
   body.append(form,button(registering ? '기존 계정으로 로그인' : '새 계정 만들기',()=>show(registering ? 'login' : 'register', 'push')));
@@ -161,7 +162,8 @@ function showProfile() {
   if (user.master) heading.append(masterBadge());
   body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(user.standing), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
-  for (const time of user.logins) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
+  // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
+  for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
   const status = element('p','','error');
   const logout = button('로그아웃',async()=>{
     logout.disabled = true;

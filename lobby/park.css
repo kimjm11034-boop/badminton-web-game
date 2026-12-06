@@ -427,10 +427,20 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
 @keyframes fade{from{opacity:0}}
 /* 프로필: 목걸이 카드 */
 .lanyard-stage{perspective:1400px;width:min(760px,92vw)}
-.id-card{position:relative;width:100%;aspect-ratio:827/486;transform-style:preserve-3d;transform-origin:50% -20%;container-type:inline-size;
-  transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) rotateY(var(--flip,0deg));transition:transform .18s ease-out;animation:swing-in 2.1s var(--ease-out) both}
+.id-card{position:relative;width:100%;aspect-ratio:827/486;transform-style:preserve-3d;transform-origin:50% -20%;container-type:inline-size;will-change:transform;
+  transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) rotateY(var(--flip,0deg));transition:transform .18s ease-out;animation:swing-in 2.2s linear both}
 .id-card.flipping{transition:transform .9s var(--spring)}
-@keyframes swing-in{0%{transform:translateY(-110vh) rotateZ(-18deg)}35%{transform:translateY(0) rotateZ(12deg)}52%{transform:rotateZ(-7deg)}68%{transform:rotateZ(4deg)}82%{transform:rotateZ(-1.5deg)}100%{transform:none}}
+/* 12-07 (user "메달 애니메이션이 뚝딱거림"): a damped pendulum. The drop eases into the first swing, then every swing
+   eases in and out of its turning point (zero speed there, as a real pendulum) - the old single ease-out curve ran per
+   keyframe, so each swing stopped dead and restarted. Every keyframe has the same function list (no matrix blending). */
+@keyframes swing-in{
+  0%{transform:translateY(-110vh) rotateZ(-14deg);animation-timing-function:cubic-bezier(.25,.6,.35,1)}
+  30%{transform:translateY(0) rotateZ(10deg);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+  46%{transform:translateY(0) rotateZ(-6deg);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+  61%{transform:translateY(0) rotateZ(3.5deg);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+  75%{transform:translateY(0) rotateZ(-1.8deg);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+  88%{transform:translateY(0) rotateZ(.7deg);animation-timing-function:cubic-bezier(.45,0,.55,1)}
+  100%{transform:translateY(0) rotateZ(0deg)}}
 .face{position:absolute;inset:0;border-radius:18px;overflow:hidden;-webkit-backface-visibility:hidden;backface-visibility:hidden}
 .face.front img{width:100%;height:100%;display:block;object-fit:cover;-webkit-mask-image:radial-gradient(120% 120% at 50% 45%,#000 62%,transparent 100%);mask-image:radial-gradient(120% 120% at 50% 45%,#000 62%,transparent 100%)}
 .holo,.glare{position:absolute;inset:0;pointer-events:none;clip-path:polygon(15% 14%,83.5% 10.5%,84.5% 93.5%,7% 89%,4.5% 80%,7.5% 50%)}
