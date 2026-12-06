@@ -68,8 +68,9 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
   const drop = ws => { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch {} };
   function lost(e) {
     net.open = false;
-    // Before the start the seat is simply free again; after the end, or when the room says the seat is gone, stop.
-    if (gone || !net.key || !net.started || net.over || [4000, 4001, 4002].includes(e?.code)) return end(e);
+    // Before the start the seat is simply free again; after the end, or when the room says the seat is gone (4002) or
+    // taken over by another tab (4003), stop.
+    if (gone || !net.key || !net.started || net.over || [4000, 4001, 4002, 4003].includes(e?.code)) return end(e);
     const now = performance.now();
     if (!lostAt) { lostAt = now; attempt = 0; on.reconnecting?.({until: Date.now() + RESUME_MS});
       deadline = setTimeout(() => { if (lostAt) { if (net.ws) drop(net.ws); end({code: 4002, reason: 'resume timeout'}); } }, RESUME_MS - 500); }

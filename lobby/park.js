@@ -984,17 +984,25 @@ parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile
   counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});
 $('lobby').classList.add('intro');setTimeout(()=>$('lobby').classList.remove('intro'),2600);
 setScene('lobby');
-// 12-06 (user "새로고침해도 경기 재접속"): an online game this tab was playing within the last ~27 s (the room keeps the
-// seat 30 s) - reopen the court in resume mode and go straight onto it, without the room or the loading screen.
-function resumeOnline(){
-  let r=null;try{r=JSON.parse(sessionStorage.getItem('minton-resume')||'null');}catch{}
-  if(!r)return false;
-  if(!/^[A-Z0-9]{5}$/.test(r.code||'')||!r.key||Date.now()-(Number(r.at)||0)>27000){try{sessionStorage.removeItem('minton-resume');}catch{}return false;}
+// 12-06 (user "새로고침해도 / 탭 닫았다 열어도 경기 재접속"): an online game this browser was playing within the last ~27 s
+// (the room keeps the seat 30 s) - reopen the court in resume mode and go straight onto it, without the room or the
+// loading screen. Not when another open tab is still playing it (it holds the 'minton-match' lock, match.js).
+function readResume(){
+  let r=null;try{r=JSON.parse(localStorage.getItem('minton-resume')||'null');}catch{}
+  if(!r)return null;
+  if(!/^[A-Z0-9]{5}$/.test(r.code||'')||!r.key||Date.now()-(Number(r.at)||0)>27000){try{localStorage.removeItem('minton-resume');}catch{}return null;}
+  return r;
+}
+const matchLockFree=()=>navigator.locks?navigator.locks.request('minton-match',{ifAvailable:true},lock=>!!lock).catch(()=>true):Promise.resolve(true);
+function resumeOnline(r){
   const config={mode:'multi',fmt:r.doubles?'doubles':'singles',multi:r.quick?'quick':'friend',resume:true};
   form.mode='multi';form.multi=config.multi;form.fmt=config.fmt;
   mountCourt(config,'resume');startMatch(config);toast('경기로 돌아가는 중…',2600);
-  return true;
 }
-if(resumeOnline()){}
-else if(['practice','tutorial'].includes(incoming.get('mode')))enter('lesson');
-else if(pendingInvite || incoming.get('entry')==='arena')enter('arena');
+function startEntry(){
+  if(['practice','tutorial'].includes(incoming.get('mode')))enter('lesson');
+  else if(pendingInvite || incoming.get('entry')==='arena')enter('arena');
+}
+const resumable=readResume();
+if(resumable)matchLockFree().then(free=>{if(free)resumeOnline(resumable);else{toast('다른 창에서 경기 중입니다.',2600);startEntry();}});
+else startEntry();

@@ -2149,3 +2149,10 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 변경: game/screen/match.js(sessionStorage minton-resume 저장·삭제, ?online=resume, handlers.resumed, window.mintonLeave, 재접속 경기는 일시정지 문구 안내, park-start 중복 begin 방지), game/online/online.js(connectOnline resume 옵션, pagehide bye 제거), server/src/room.js(닫기 코드 4000 = 바로 나감, 재접속 hello에 방 정보), lobby/park.js(resumeOnline, stopMatch에서 mintonLeave, 재접속 실패 토스트, 재접속은 플레이 횟수 미집계), docs/DEVELOPER_GUIDE.md.
 - 검증: npm test 124/124. 로컬 서버 시나리오 재실행(복귀·무응답 5.4초·bye 즉시 기권·잘못된 키·30.2초 기권) 통과. ego-browser + 노드 상대: PC 1280×760 경기 중 새로고침 → 1.2초 뒤 같은 경기(상대 쪽 away 0.6초 뒤 back), 점수 계속 올라감. 모바일 390×844 터치 → 1.3초 뒤 복귀, 일시정지 창에 "경기로 돌아왔습니다…" 안내. 로비로 돌아가기 → 상대 즉시 기권승, 저장 기록 삭제.
 - 한계: 같은 탭 새로고침만(탭 저장소). 다른 탭·기기, 30초 초과는 이어지지 않음. 실기기 미확인. writer: Claude.
+
+## 2026-12-06 · Claude · 탭을 닫았다 열어도 경기 재접속, 배포
+
+- 사용자 지시(12-06 13차): 탭을 닫았다 다시 열어도 재접속. 그리고 배포.
+- 변경: game/screen/match.js(재접속 기록을 localStorage로, Web Lock minton-match 유지·해제, closed 4003 = 다른 창이 이어 받음), game/online/online.js(4003이면 다시 붙지 않음), lobby/park.js(readResume·matchLockFree·resumeOnline·startEntry, 다른 탭이 경기 중이면 토스트만), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 124/124. ego-browser + 노드 상대: 경기 중 두 번째 탭을 열어도 재접속하지 않음(상대에게 away 없음, 첫 탭 경기 계속). 경기 탭을 닫고 2초 뒤 새 탭으로 사이트 열기 → 1.4초 만에 같은 경기(away→back 2.9초), 점수 계속. 로비로 돌아가기 → 상대 즉시 기권승, 기록 삭제.
+- 한계: 같은 브라우저에서만(다른 기기·브라우저 불가), 닫은 뒤 27초 안. 실기기 미확인. writer: Claude.

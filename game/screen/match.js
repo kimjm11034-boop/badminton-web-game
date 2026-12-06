@@ -131,16 +131,21 @@ if(tutorial){settings.tutorial=true;settings.singles=true;}
 // Online (12-02): ?online=create[&target=11|15|21][&format=doubles] opens a friend room, ?online=CODE joins one,
 // ?online=quick[&format=doubles] finds random players (21 points). The server runs the match.
 // Reload resume (12-06, user "새로고침해도 경기 재접속"): while an online game runs, this tab keeps the room code and the
-// seat's resume key in sessionStorage (RESUME_KEY). After a reload the park opens ?online=resume and the match picks
-// the seat up again within the room's 30-second grace (server/src/room.js resume).
+// seat's resume key in localStorage (RESUME_KEY; 12-06 2nd: localStorage so closing the tab and opening the site again
+// also works). After a reload or a new tab the park opens ?online=resume and the match picks the seat up again within
+// the room's 30-second grace (server/src/room.js resume). The playing tab holds the Web Lock 'minton-match', so a
+// second open tab sees the game is taken and does not pull the seat away (lobby/park.js resumeOnline).
 const RESUME_KEY='minton-resume';
-const resumeInfo=query.get('online')==='resume'?(()=>{try{const r=JSON.parse(sessionStorage.getItem(RESUME_KEY)||'null');return r&&/^[A-Z0-9]{5}$/.test(r.code)&&r.key&&r.ws?r:null;}catch{return null;}})():null;
+const resumeInfo=query.get('online')==='resume'?(()=>{try{const r=JSON.parse(localStorage.getItem(RESUME_KEY)||'null');return r&&/^[A-Z0-9]{5}$/.test(r.code)&&r.key&&r.ws?r:null;}catch{return null;}})():null;
 const onlineParam=resumeInfo?(resumeInfo.quick?'quick':resumeInfo.code):query.get('online')==='resume'?null:query.get('online'),online=Boolean(onlineParam);
 function saveResume(){
  if(!net?.key||!onlineStarted||net.ended)return;
- try{sessionStorage.setItem(RESUME_KEY,JSON.stringify({code:net.code,key:net.key,ws:net.wsUrl,seat:net.seat,doubles:!settings.singles,target:settings.target,quick:onlineParam==='quick',at:Date.now()}));}catch{}
+ holdMatchLock();
+ try{localStorage.setItem(RESUME_KEY,JSON.stringify({code:net.code,key:net.key,ws:net.wsUrl,seat:net.seat,doubles:!settings.singles,target:settings.target,quick:onlineParam==='quick',at:Date.now()}));}catch{}
 }
-function clearResume(){try{sessionStorage.removeItem(RESUME_KEY);}catch{}}
+let releaseMatchLock=null,replacedElsewhere=false;
+function holdMatchLock(){if(releaseMatchLock||!navigator.locks)return;releaseMatchLock=()=>{};navigator.locks.request('minton-match',()=>new Promise(done=>{releaseMatchLock=done;})).catch(()=>{});}
+function clearResume(){releaseMatchLock?.();releaseMatchLock=null;if(replacedElsewhere)return;try{localStorage.removeItem(RESUME_KEY);}catch{}}
 addEventListener('pagehide',()=>saveResume());
 // Leaving on purpose (the park closes the match): give the seat up at once instead of leaving it to the AI for 30 s.
 window.mintonLeave=()=>{clearResume();if(net&&!net.ended){net.ended=true;net.close();}};
@@ -344,7 +349,9 @@ if(online){
    callout(mate?'파트너 연결 끊김':'상대 연결 끊김',`${escHtml(who)} 재접속 대기`,`최대 30초 동안 AI ${tiers[m.ai]?.name??''}이(가) 대신 칩니다.`);},
   back(m){if(!onlineStarted||m.seat===net.seat)return;callout('재접속',`${escHtml(roster.get(m.seat)??'선수')} 복귀`,'다시 직접 경기합니다.',1800);},
   error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
-  closed(){
+  closed(e){
+   // The same seat was picked up in another tab or window (room.js resume closes the old socket with 4003).
+   if(e?.code===4003){replacedElsewhere=true;clearResume();if(net)net.ended=true;lessonCall.hidden=true;notifyPark('status',{text:'다른 창에서 이 경기를 이어서 하고 있습니다.',failed:true});return;}
    clearResume();
    // 12-06: the reconnect window ran out mid-game - the room counted it as leaving, so show the end like a forfeit.
    if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다';return;}
