@@ -26,7 +26,14 @@ function restoreProfile(){
   Object.assign(me,stats);
   flushPlayEntries().catch(()=>{});
   bind(); $('account-open').textContent=user?'계정 관리':'로그인';
+  // 12-07 (user): logging in or out in the park re-enters the live park, so everyone - me included - sees the
+  // account's nickname and tier instead of the guest it joined as. 'minton-account' also fires on every account
+  // refresh, so only a real change of who I am (or my standing) reconnects.
+  const key=[user?.id??user?.name??'',me.name,me.tier,me.points].join('|');
+  if(parkLive&&liveKey!==null&&key!==liveKey)parkLive.rejoin();
+  liveKey=key;
 }
+let liveKey=null;
 function playNumber(){
   const count=user?(user.plays??((user.record?.wins||0)+(user.record?.losses||0)+(user.online?.games||0))):guestPlayCount(localStorage);
   return 'No. '+String(count).padStart(4,'0');

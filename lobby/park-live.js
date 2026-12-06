@@ -191,7 +191,8 @@ export function startLive(hooks) {
     if (people.has(person.id)) return;
     const mine = person.id === myId;
     const hit = el('button', 'live-hit'); hit.type = 'button'; hit.setAttribute('aria-label', person.name + (mine ? ' (나)' : '') + ' 프로필');
-    const name = el('span', 'live-name' + (mine ? ' me' : ''), esc(mine ? '나 · ' + person.name : person.name));
+    // 12-07 (user): my own label is just my name - the "(나)" stays in the hover card and the button label.
+    const name = el('span', 'live-name' + (mine ? ' me' : ''), esc(person.name));
     const v = {person, mine, hit, name, bubble: null, colour: colourOf(person.seed), walk: {web: walker(GRAPHS.web, person.seed, person.since), touch: walker(GRAPHS.touch, person.seed, person.since)}};
     hit.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') showTip(v); });
     hit.addEventListener('pointerleave', hideTip);
@@ -397,7 +398,12 @@ export function startLive(hooks) {
 
   /* ───── connection ───── */
   function send(m) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
+  // connecting: an enter request is on its way. redo: my identity changed (login, logout) - drop this connection
+  // and enter again at once with the new name and standing, not after the back-off.
+  let connecting = false, redo = false;
   async function connect() {
+    if (connecting) return;
+    connecting = true;
     try {
       const me = hooks.me();
       const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name})});
@@ -405,7 +411,8 @@ export function startLive(hooks) {
       const info = await res.json();
       const q = new URLSearchParams({t: info.ticket, device: matchMedia('(pointer:coarse)').matches ? 'touch' : 'web', rank: me.tier, points: me.points, games: me.games || 0, wins: me.wins || 0});
       ws = new WebSocket(info.ws + '?' + q);
-    } catch { return later(); }
+    } catch { connecting = false; redo = false; return later(); }   // the retry reads the new identity anyway
+    connecting = false;
     // 12-06: a connection that stops answering pings (a phone that slept, a dead Wi-Fi) is closed and reopened.
     let heard = Date.now();
     const ping = setInterval(() => { if (ws?.readyState !== 1) return; if (Date.now() - heard > 60000) return ws.close(); ws.send('ping'); }, 25000);
@@ -429,7 +436,14 @@ export function startLive(hooks) {
       }
       if (m.t === 'slow') note('잠시 후 다시 보내 주세요.');
     };
-    ws.onclose = () => { clearInterval(ping); ws = null; later(); };
+    ws.onclose = () => { clearInterval(ping); ws = null; if (redo) { redo = false; retry = 0; connect(); } else later(); };
+    // Asked to re-enter while this one was being opened: it still carries the old name.
+    if (redo) ws.close();
+  }
+  function rejoin() {
+    redo = true;
+    if (ws) ws.close();
+    else if (!connecting) { redo = false; clearTimeout(again); again = null; retry = 0; connect(); }
   }
   let again = null;
   function later() { clearTimeout(again); again = setTimeout(connect, Math.min(30000, 2000 * 2 ** retry++)); }
@@ -443,5 +457,6 @@ export function startLive(hooks) {
     // The friend room the accepter opened now has a code: send it to the challenger.
     roomCode(code) { if (replyTo && /^[A-Z0-9]{5}$/.test(code || '')) { send({t: 'reply', to: replyTo, ok: true, code}); replyTo = null; } },
     get count() { return people.size; },
+    rejoin,
   };
 }
