@@ -3,6 +3,7 @@
 //   POST /api/room/create  {target}  -> {code, ticket, ws}
 //   POST /api/room/join    {code}    -> {code, ticket, ws}
 //   GET  /ws/room/:code?t=ticket     -> WebSocket into the room's Durable Object
+//   GET  /ws/room/:code?resume=key   -> the same seat again after a dropped connection (room.js resume)
 //   POST /api/match/quick {mode}    -> {ticket, ws}: quick match queue (singles | doubles, 21 points)
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
@@ -91,6 +92,11 @@ export default {
       const m = path.match(/^\/ws\/room\/([A-Z0-9]{5})$/);
       if (m) {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        // Reconnect (12-06): the private key the room gave this seat in hello takes the place of a ticket.
+        if (url.searchParams.has('resume')) {
+          if (!/^[0-9a-f-]{36}$/.test(url.searchParams.get('resume'))) return new Response('bad key', {status: 401});
+          return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
+        }
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== m[1]) return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');

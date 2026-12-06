@@ -9,12 +9,17 @@
 //   AI seats play at the average tier of the people in the room (user 12-06). In doubles, a player who leaves while
 //   their partner stays is replaced by that AI and the game goes on; only the leaver is recorded as a forfeit loss.
 //   Singles, or a team with nobody left, forfeits as before.
+//   Reconnect (12-06): a player whose connection drops during the game is not out at once. The AI plays their seat
+//   for up to GRACE_MS while their client reconnects with the private `resume` key it got in hello; then they take
+//   the seat back where the rally is. Only when the grace time runs out does the drop count as leaving (above).
+//   A socket that stays silent for SILENT_MS (no input, no ping) is treated as dropped. A client that leaves on
+//   purpose says {t:'bye'} and leaves at once.
 import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
-const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000;
+const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 30000, SILENT_MS = 6000;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
 // made a snapshot ~1.6 KB; rounded it is about half, sent 40 times a second to every player in the room.
 const round4 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v;
@@ -32,7 +37,7 @@ export class Room {
   }
   get order() { return this.cfg.doubles ? [0, 2, 1, 3] : [0, 2]; }
   info() {
-    return {exists: this.exists, players: this.order.filter(s => this.seats.has(s)).map(s => ({seat: s, name: this.seats.get(s).name, rank:this.seats.get(s).rank, ready: this.seats.get(s).ready})),
+    return {exists: this.exists, players: this.order.filter(s => this.seats.has(s)).map(s => ({seat: s, name: this.seats.get(s).name, rank:this.seats.get(s).rank, ready: this.seats.get(s).ready, away: !!this.seats.get(s).away})),
       started: !!this.game, over: this.over, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick, capacity: this.order.length};
   }
   async fetch(request) {
@@ -45,23 +50,60 @@ export class Room {
     }
     if (url.pathname === '/info') return Response.json(this.info());
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 426});
+    if (url.searchParams.has('resume')) return this.resume(url.searchParams.get('resume'));
     const seat = this.order.find(s => !this.seats.has(s));
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
     if (seat === undefined || this.over || this.game || !this.exists) { ws.send(JSON.stringify({t: 'error', message: '방이 가득 찼거나 이미 시작한 경기입니다.'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
-    const player = {ws, name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
+    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
       ready: this.cfg.quick && url.searchParams.get('ready')!=='manual', input: {x: 0, y: 0, boost: 1}};
     player.rank=Number(request.headers.get('X-Player-Rank'))||0;this.seats.set(seat, player);
-    ws.addEventListener('message', e => this.message(seat, e.data));
-    ws.addEventListener('close', () => this.leave(seat));
-    ws.addEventListener('error', () => this.leave(seat));
-    ws.send(JSON.stringify({t: 'hello', seat, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
+    this.listen(seat, ws);
+    ws.send(JSON.stringify({t: 'hello', seat, resume: player.key, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
     this.broadcast({t: 'lobby', ...this.info()});
     if (this.cfg.quick) {
       this.firstJoin ??= Date.now();
       if (!this.waitTimer) this.waitTimer = setInterval(() => this.maybeStart(), 1000);
     }
     this.maybeStart();
+    return new Response(null, {status: 101, webSocket: client});
+  }
+  // Every socket of a seat reports to the seat only while it is the seat's current socket (a resumed seat may still
+  // hear the old one closing).
+  listen(seat, ws) {
+    ws.addEventListener('message', e => { const p = this.seats.get(seat); if (p?.ws === ws) { p.seen = Date.now(); this.message(seat, e.data); } });
+    const gone = () => { if (this.seats.get(seat)?.ws === ws) this.drop(seat); };
+    ws.addEventListener('close', gone); ws.addEventListener('error', gone);
+  }
+  // A dropped connection: before the start (or after the end) the seat is simply free; during the game the AI keeps
+  // the seat warm for GRACE_MS.
+  drop(seat) {
+    const p = this.seats.get(seat); if (!p || p.away) return;
+    if (!this.game || this.over) return this.leave(seat);
+    const old = p.ws; p.ws = null; p.away = Date.now(); p.input = {x: 0, y: 0, boost: 1};
+    try { old?.close(4004, 'dropped'); } catch {}
+    const rank = this.averageRank();
+    this.game.release?.(seat, rank); this.humans = (this.humans ?? []).filter(s => s !== seat);
+    p.awayTimer = setTimeout(() => { if (this.seats.get(seat) === p && p.away) this.leave(seat); }, GRACE_MS);
+    this.broadcast({t: 'away', seat, ai: rank, grace: GRACE_MS, ...this.info()});
+  }
+  resume(key) {
+    const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
+    ws.accept();
+    const seat = key ? [...this.seats].find(([, q]) => q.key === key)?.[0] : undefined;
+    if (seat === undefined) {
+      ws.send(this.overMsg ?? JSON.stringify({t: 'error', code: 'expired', message: '재접속 시간이 지나 경기에서 빠졌습니다.'}));
+      ws.close(4002, 'expired'); return new Response(null, {status: 101, webSocket: client});
+    }
+    const p = this.seats.get(seat), old = p.ws, wasAway = !!p.away;
+    clearTimeout(p.awayTimer); p.away = null; p.ws = ws; p.seen = Date.now(); p.posAt = 0;
+    this.listen(seat, ws);
+    try { old?.close(4003, 'replaced'); } catch {}
+    if (wasAway && this.game && !this.over) { this.game.claim?.(seat); if (!this.humans.includes(seat)) this.humans.push(seat); }
+    ws.send(JSON.stringify({t: 'hello', seat, resume: p.key, resumed: true, started: !!this.game, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
+    if (this.overMsg) ws.send(this.overMsg);
+    else if (this.game) ws.send(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
+    if (wasAway) this.broadcast({t: 'back', seat, ...this.info()});
     return new Response(null, {status: 101, webSocket: client});
   }
   maybeStart() {
@@ -78,6 +120,7 @@ export class Room {
   message(seat, raw) {
     const p = this.seats.get(seat); if (!p || typeof raw !== 'string' || raw.length > 4096) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 'bye') return this.leave(seat);
     if (m.t === 'ping') return p.ws.send(JSON.stringify({t: 'pong', c: m.c, s: this.game?.s.time ?? 0}));
     // Equipment (12-04): racket and shoe ids; the stats come from game/rules/gear.js, never from the client.
     if (m.t === 'gear') {
@@ -136,6 +179,10 @@ export class Room {
     this.timer = setInterval(() => {
       const now = Date.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
       if(now-reported>=20000){reported=now;this.reportCourt(true);}
+      // Silent sockets count as dropped; with nobody connected the match waits instead of playing AI against AI.
+      if (now - (this.checked ?? 0) >= 1000) { this.checked = now; for (const [seat, q] of this.seats) if (q.ws && now - q.seen > SILENT_MS) this.drop(seat); }
+      if (!this.game || this.over) return;
+      if (![...this.seats.values()].some(q => q.ws)) return;
       acc += dt * settings.pace;
       const s = this.game.s, others = {};
       for (const seat of this.humans) if (seat !== 0) others[seat] = this.seats.get(seat)?.input ?? {x: 0, y: 0};
@@ -160,7 +207,8 @@ export class Room {
     const s = this.game?.s, score = s ? s.score : [0, 0];
     // Team 0 = seats 0 and 1, team 1 = seats 2 and 3. A player who leaves forfeits for the team.
     const winnerTeam = leftSeat != null ? 1 - (leftSeat >> 1) : score[0] > score[1] ? 0 : 1;
-    this.broadcast({t: 'over', score, winnerTeam, winnerSeat: winnerTeam ? 2 : 0, forfeit: leftSeat != null});
+    this.overMsg = JSON.stringify({t: 'over', score, winnerTeam, winnerSeat: winnerTeam ? 2 : 0, forfeit: leftSeat != null});
+    this.broadcastRaw(this.overMsg);
     if (this.recorded || !s) return; this.recorded = true;
     const now = Date.now(), rows = [];
     // 12-06 (user): tournament games (quick match, not friend rooms) count for the tier exactly like single play - each
@@ -201,6 +249,7 @@ export class Room {
   }
   leave(seat) {
     if (!this.seats.has(seat)) return;
+    clearTimeout(this.seats.get(seat).awayTimer);
     if (this.game && !this.over && this.cfg.doubles && this.seats.has(seat ^ 1)) {
       const p = this.seats.get(seat), rank = this.averageRank();
       this.game.release?.(seat, rank); this.humans = (this.humans ?? []).filter(s => s !== seat);
@@ -215,5 +264,5 @@ export class Room {
     this.broadcast({t: 'left', seat, ...this.info()});
   }
   broadcast(m) { this.broadcastRaw(JSON.stringify(m)); }
-  broadcastRaw(raw) { for (const p of this.seats.values()) try { p.ws.send(raw); } catch {} }
+  broadcastRaw(raw) { for (const p of this.seats.values()) if (p.ws) try { p.ws.send(raw); } catch {} }
 }

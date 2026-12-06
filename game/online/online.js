@@ -48,24 +48,69 @@ export async function findMatch({mode, name, target}, on) {
 }
 
 // Friend room (mode create / join) or a room the quick match found (mode matched, with {code, ticket, ws}).
+// Reconnect (12-06): once the game has started, a dropped or silent connection is retried with the seat's private
+// resume key for up to RESUME_MS (the room keeps the seat that long, the AI playing it meanwhile). The handlers hear
+// on.reconnecting({until}) and on.reconnected(hello); on.closed only when the connection is really gone.
+const RESUME_MS = 30000, SILENT_MS = 3500;
 export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false}, on) {
   const info = matched ?? await post(mode === 'create' ? '/api/room/create' : '/api/room/join', {code, target, doubles, name});
-  const ws = new WebSocket(info.ws + '?t=' + encodeURIComponent(info.ticket) + (manualReady ? '&ready=manual' : ''));
-  const net = {code: info.code, name: info.name, seat: null, rtt: 120, pace: .72, ws, open: false, est: null,
-    send(m) { if (ws.readyState === 1) ws.send(JSON.stringify(m)); },
+  let lastMsg = performance.now(), lostAt = 0, attempt = 0, retryTimer = null, deadline = null, gone = false;
+  const net = {code: info.code, name: info.name, seat: null, rtt: 120, pace: .72, ws: null, open: false, est: null, key: null, started: false, over: false,
+    get reconnecting() { return !!lostAt; },
+    send(m) { if (net.ws?.readyState === 1) net.ws.send(JSON.stringify(m)); },
     // Estimated match time on the server now (for swing timing): last snapshot time + half the round trip + time since.
     serverTime() { return net.est ? net.est.time + ((performance.now() - net.est.at) + net.rtt / 2) / 1000 * net.pace : null; },
-    close() { clearInterval(ping); try { ws.close(); } catch {} }};
-  const ping = setInterval(() => net.send({t: 'ping', c: performance.now()}), 2000);
-  ws.onopen = () => { net.open = true; net.send({t: 'ping', c: performance.now()}); };
-  ws.onmessage = e => {
-    let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
-    if (m.t === 'hello') { net.seat = m.seat; net.doubles = m.doubles; on.hello?.(m); return; }
-    if (m.t === 'state') { net.est = {time: m.s.time, at: performance.now()}; on.state?.(mirrorState(m.s, net.seat)); return; }
-    if (m.t === 'over') { const mine = net.seat >> 1; on.over?.({...m, won: (m.winnerTeam ?? (m.winnerSeat >> 1)) === mine, score: mine ? [m.score[1], m.score[0]] : m.score}); return; }
-    on[m.t]?.(m);
-  };
-  ws.onclose = e => { clearInterval(ping); on.closed?.(e); };
+    // Leaving on purpose: the room frees the seat at once instead of waiting for a reconnect.
+    close() { if (gone) return; gone = true; clearInterval(ping); clearTimeout(retryTimer); net.send({t: 'bye'}); try { net.ws?.close(4000, 'bye'); } catch {} }};
+  const end = e => { if (gone) return; gone = true; lostAt = 0; clearInterval(ping); clearTimeout(retryTimer); clearTimeout(deadline); on.closed?.(e); };
+  const drop = ws => { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch {} };
+  function lost(e) {
+    net.open = false;
+    // Before the start the seat is simply free again; after the end, or when the room says the seat is gone, stop.
+    if (gone || !net.key || !net.started || net.over || [4000, 4001, 4002].includes(e?.code)) return end(e);
+    const now = performance.now();
+    if (!lostAt) { lostAt = now; attempt = 0; on.reconnecting?.({until: Date.now() + RESUME_MS});
+      deadline = setTimeout(() => { if (lostAt) { if (net.ws) drop(net.ws); end({code: 4002, reason: 'resume timeout'}); } }, RESUME_MS - 500); }
+    if (now - lostAt > RESUME_MS - 500) return end({code: 4002, reason: 'resume timeout'});
+    clearTimeout(retryTimer); retryTimer = setTimeout(retry, Math.min(3000, 300 * 2 ** attempt++));
+  }
+  function retry() {
+    clearTimeout(retryTimer); if (gone || !lostAt) return; if (net.ws) drop(net.ws);
+    const ws = open(info.ws + '?resume=' + encodeURIComponent(net.key));
+    // A try that has not got the seat back within 4 s (a half-dead network) is given up and tried again.
+    retryTimer = setTimeout(() => { if (net.ws === ws && lostAt) { drop(ws); lost({code: 1006}); } }, 4000);
+  }
+  function open(url) {
+    const ws = new WebSocket(url); net.ws = ws; lastMsg = performance.now();
+    ws.onopen = () => { net.open = true; lastMsg = performance.now(); net.send({t: 'ping', c: performance.now()}); };
+    ws.onmessage = e => {
+      lastMsg = performance.now();
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
+      if (m.t === 'hello') {
+        net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key;
+        if (m.resumed) { const was = !!lostAt; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); if (m.started) net.started = true; if (was) on.reconnected?.(m); return; }
+        on.hello?.(m); return;
+      }
+      if (m.t === 'start') net.started = true;
+      if (m.t === 'state') { net.est = {time: m.s.time, at: performance.now()}; on.state?.(mirrorState(m.s, net.seat)); return; }
+      if (m.t === 'over') { net.over = true; lostAt = 0; clearTimeout(deadline); const mine = net.seat >> 1; on.over?.({...m, won: (m.winnerTeam ?? (m.winnerSeat >> 1)) === mine, score: mine ? [m.score[1], m.score[0]] : m.score}); return; }
+      on[m.t]?.(m);
+    };
+    ws.onclose = e => { if (net.ws === ws) lost(e); };
+    ws.onerror = () => {};
+    return ws;
+  }
+  // Ping for the round trip; during the game, a connection that has gone quiet (snapshots come 40 times a second)
+  // is dropped and resumed rather than waited on.
+  const ping = setInterval(() => {
+    net.send({t: 'ping', c: performance.now()});
+    if (net.started && !net.over && !lostAt && net.ws?.readyState === 1 && performance.now() - lastMsg > SILENT_MS) { const ws = net.ws; drop(ws); lost({code: 4005, reason: 'silent'}); }
+  }, 1000);
+  // Back online or back to the tab: try again now instead of waiting for the next back-off step.
+  const hurry = () => { if (lostAt && !gone && document.visibilityState !== 'hidden') { attempt = 0; retry(); } };
+  addEventListener('online', hurry); document.addEventListener('visibilitychange', hurry);
+  addEventListener('pagehide', e => { if (!e.persisted) net.close(); });
+  open(info.ws + '?t=' + encodeURIComponent(info.ticket) + (manualReady ? '&ready=manual' : ''));
   return net;
 }

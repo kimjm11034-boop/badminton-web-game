@@ -406,8 +406,11 @@ export function startLive(hooks) {
       const q = new URLSearchParams({t: info.ticket, device: matchMedia('(pointer:coarse)').matches ? 'touch' : 'web', rank: me.tier, points: me.points, games: me.games || 0, wins: me.wins || 0});
       ws = new WebSocket(info.ws + '?' + q);
     } catch { return later(); }
-    const ping = setInterval(() => { if (ws?.readyState === 1) ws.send('ping'); }, 25000);
+    // 12-06: a connection that stops answering pings (a phone that slept, a dead Wi-Fi) is closed and reopened.
+    let heard = Date.now();
+    const ping = setInterval(() => { if (ws?.readyState !== 1) return; if (Date.now() - heard > 60000) return ws.close(); ws.send('ping'); }, 25000);
     ws.onmessage = e => {
+      heard = Date.now();
       if (e.data === 'pong') return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'welcome') {
@@ -428,7 +431,11 @@ export function startLive(hooks) {
     };
     ws.onclose = () => { clearInterval(ping); ws = null; later(); };
   }
-  function later() { setTimeout(connect, Math.min(30000, 2000 * 2 ** retry++)); }
+  let again = null;
+  function later() { clearTimeout(again); again = setTimeout(connect, Math.min(30000, 2000 * 2 ** retry++)); }
+  // Back online or back to the tab while disconnected: reconnect now rather than at the end of the back-off.
+  const hurry = () => { if (!ws && again && document.visibilityState !== 'hidden') { clearTimeout(again); again = null; retry = 0; connect(); } };
+  addEventListener('online', hurry); document.addEventListener('visibilitychange', hurry);
   addBots();
   connect();
 

@@ -2132,3 +2132,13 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 검증: npm test 123/123, build ok, wrangler --dry-run ok. 부하 시험(로컬): 공원 100명 전원 입장 p95 0.5초, 복식 방 25개·100명 전원 시작·스냅샷 41.6/s·간격 p99 49ms·최대 78ms·100ms 초과 0회. 2배 부하도 전원 시작(로컬 단일 프로세스라 31/s). ego-browser: 웹 공원 bots=60 - 새 길(왼쪽 산책로·강변 길·레슨 코트)에서 걷고 문으로 드나듦(30초 동안 안에 있는 사람 1~9명), 모바일 세로 공원 확인.
 - 배포: 운영 D1에 0003·0004·0005 적용(--remote). mwg-server 배포(버전 1249099b-0d03-415e-ad35-4a7d94ae621d). main 커밋·푸시 → Vercel 자동 배포. .gitignore에 tools/load-test.mjs, tests/club-player.test.mjs 허용 추가. 이번 커밋에는 아직 커밋되지 않았던 12-05~06 공원 로비·닉네임·Codex 경기 선수 작업이 모두 포함됨.
 - 미확인: 실기기, 운영 환경에서 실제 100명 동시 접속(로컬 부하 시험만). 경기 중 연결이 끊긴 사람의 재접속 기능은 없음(끊기면 기존 규칙대로 기권/AI 대체). writer: Claude.
+
+## 2026-12-06 · Claude · 경기 중 재접속, 로그인 유지, 공원 연결 안정화, 배포
+
+- 사용자 지시(12-06 11차): 그림에 빨간 선으로 표시한 길 노드 추가. 경기 중 재접속 기능. 각 유저 로그인 저장. 안정화·최적화·플레이 안정감이 확인되면 배포.
+- 길: 보내 준 그림(68.png)은 지난번 확인용으로 만든 web2.png와 픽셀 단위로 같았다. 빨간 선 31개 구간은 모두 park-live.js GRAPHS.web에 이미 있고 운영에도 배포되어 있음을 확인(운영 park-live.js edges 동일). 코드 변경 없음.
+- 재접속: server/src/room.js(hello에 resume 키, drop/resume/listen, 무응답 6초 감지, 30초 유예 뒤 leave, 아무도 없으면 시계 멈춤, bye, overMsg 재전송), server/src/index.js(/ws/room/:code?resume=), game/rules/simulation.js(claim), game/online/online.js(connectOnline 재접속·감시·백오프·연결 시도 4초 제한·30초 마감·pagehide bye), game/screen/match.js(reconnecting·reconnected·away·back 안내, 30초 초과 시 종료 화면), game/screen/court.css(.lesson-call.hold).
+- 로그인 유지: server/src/accounts.js(일반 30일·마스터 1년, /me 호출 시 하루 한 번 기한 연장+쿠키 재발급), lobby/accounts.mjs(로컬 개발 서버 30일), server/migrations/0006_session_expiry.sql(sessions(expires) 색인).
+- 공원: lobby/park-live.js(60초 무응답이면 다시 연결, online·visibilitychange 때 바로 재연결).
+- 검증: npm test 124/124(재접속 claim 테스트 추가), wrangler --dry-run ok. 로컬 서버 시나리오(scratchpad rc/reconnect.mjs): 끊김→재접속 같은 자리·상태 이어짐, 무응답 5.4초 감지, bye 즉시 기권, 잘못된 키 4002, 30.07초 뒤 기권. ego-browser + 노드 상대: 오프라인 9초 → "다시 연결하는 중" 유지 → 복귀 후 점수 계속, 상대는 away 6초·back 수신. 오프라인 36초 → "패배 · 연결이 30초 넘게 끊겨" 화면, 상대 over(기권승) 정확히 30초 뒤. 로그인: 가입 Max-Age 2592000, 20일 지난 세션에 /me가 새 쿠키 발급(로컬 시험 계정 삭제). 부하 시험 재측정: 공원 100명 p95 0.59초, 복식 25방 100명 스냅샷 41.9/s·최대 간격 83ms·100ms 초과 0회.
+- 한계: 배포 순간 진행 중인 경기는 이어지지 않음. 탭을 새로 고치거나 브라우저를 다시 연 경우는 재접속하지 않음(같은 페이지 안의 끊김만). 실기기·운영 100명 동시 접속은 미확인. writer: Claude.

@@ -284,6 +284,8 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  const tierFor=id=>seatTier[id]??(id===1?mateTier:aiTier);
  // Online doubles (user 12-06): a player who leaves mid-game is replaced by the AI at the given tier.
  function release(id,rank){if(!HUMANS.delete(id))return;seatTier[id]=tiers[rank]??aiTier;const p=s.players[id];if(p)p.dash=false;}
+ // Reconnect (12-06): a player who dropped and came back within the grace time takes their seat back from the AI.
+ function claim(id){if(HUMANS.has(id))return;HUMANS.add(id);const p=s.players[id];if(p)p.dash=false;}
  function start(rank=null,mateRank=rank){aiTier=tiers[rank]??null;if(practice&&aiTier)aiTier=practiceSkill(aiTier);s.aiSkill=aiTier;mateTier=tiers[mateRank]??aiTier;s.rank=aiTier&&!practice?rank:null;s.score=[0,0];s.gauge=0;s.gauges={};s.server=0;s.right=[0,2];s.lastShot=null;setup();}
  function point(winner,why){
   s.landing=null;
@@ -811,5 +813,5 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const lane of s.lanes)if(lane)lane.x*=rx;
   if(s.phase==='rally')forecast();
  }
- return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,release,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
+ return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,release,claim,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
 }

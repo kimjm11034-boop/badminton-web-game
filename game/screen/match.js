@@ -315,8 +315,18 @@ if(online){
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
    if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
    if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
+  // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 30 seconds.
+  reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','30초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',31000);},
+  reconnected(){if(onlineStarted)callout('재접속','다시 연결됐습니다','경기를 이어서 진행합니다.',1600);},
+  // Someone else dropped (away) or came back (back).
+  away(m){if(!onlineStarted||m.seat===net.seat)return;const mate=(m.seat>>1)===(net.seat>>1),who=roster.get(m.seat)??(mate?'파트너':'상대');
+   callout(mate?'파트너 연결 끊김':'상대 연결 끊김',`${escHtml(who)} 재접속 대기`,`최대 30초 동안 AI ${tiers[m.ai]?.name??''}이(가) 대신 칩니다.`);},
+  back(m){if(!onlineStarted||m.seat===net.seat)return;callout('재접속',`${escHtml(roster.get(m.seat)??'선수')} 복귀`,'다시 직접 경기합니다.',1800);},
   error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
-  closed(){if(!net?.ended){notifyPark('status',{text:'서버 연결이 끊겼습니다.',failed:true});startLabel('연결 끊김',false);}},
+  closed(){
+   // 12-06: the reconnect window ran out mid-game - the room counted it as leaving, so show the end like a forfeit.
+   if(onlineStarted&&!net?.ended){lessonCall.hidden=true;const sc=s.score.slice();onlineOver({won:false,score:sc,forfeit:true});$('intro').querySelector('p').textContent=sc.join(' : ')+' · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다';return;}
+   if(!net?.ended){notifyPark('status',{text:'서버 연결이 끊겼습니다.',failed:true});startLabel('연결 끊김',false);}},
  };
  const fail=e=>{notifyPark('status',{text:e.message,failed:true});para.textContent=e.message;startLabel('다시 시도',true);$('start').onclick=()=>location.reload();};
  if(quick){
@@ -632,13 +642,13 @@ const lessonCall=document.createElement('div');lessonCall.className='lesson-call
 // Short centre callout (lesson changes, a doubles player replaced by the AI).
 function callout(small,title,text,ms=ANNOUNCE_MS){
  lessonCall.innerHTML=`<small>${small}</small><strong>${title}</strong><p>${text}</p>`;lessonCall.hidden=false;
- lessonCall.classList.remove('on');void lessonCall.offsetWidth;lessonCall.classList.add('on');
+ lessonCall.classList.toggle('hold',ms>ANNOUNCE_MS*2);lessonCall.classList.remove('on');void lessonCall.offsetWidth;lessonCall.classList.add('on');
  clearTimeout(announceLesson.t);announceLesson.t=setTimeout(()=>{lessonCall.hidden=true;},ms);
 }
 function announceLesson(L){
  const total=lessonOrder.length,step=total?`<small>레슨 ${lessonIndex+1} / ${total}</small>`:'<small>레슨</small>';
  lessonCall.innerHTML=`${step}<strong>${L.name}</strong><p>${L.how()}</p>`;lessonCall.hidden=false;
- lessonCall.classList.remove('on');void lessonCall.offsetWidth;lessonCall.classList.add('on');
+ lessonCall.classList.remove('on','hold');void lessonCall.offsetWidth;lessonCall.classList.add('on');
  clearTimeout(announceLesson.t);announceLesson.t=setTimeout(()=>{lessonCall.hidden=true;},ANNOUNCE_MS);
 }
 // Lesson picker (user 12-04): like the difficulty picker - a button that opens a list of shots with what each one

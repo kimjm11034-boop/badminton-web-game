@@ -9,7 +9,7 @@ import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '..
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
-const week = 7 * 24 * 3600, year = 365 * 24 * 3600, MASTER_COINS = 9999;
+const month = 30 * 24 * 3600, year = 365 * 24 * 3600, MASTER_COINS = 9999;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const deny = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
@@ -159,7 +159,7 @@ export function createAccounts(file) {
       const salt = registering ? randomBytes(16).toString('hex') : account?.salt ?? '00000000000000000000000000000000';
       const verifier = await derive(password, salt, 64);
       if (!registering && (!account || !timingSafeEqual(verifier,account.verifier))) deny(401, '아이디 또는 비밀번호를 확인하세요.');
-      const fresh = randomBytes(32).toString('hex'), age = isMaster(name) ? year : week;
+      const fresh = randomBytes(32).toString('hex'), age = isMaster(name) ? year : month;
       db.exec('BEGIN IMMEDIATE');
       try {
         if (registering) {

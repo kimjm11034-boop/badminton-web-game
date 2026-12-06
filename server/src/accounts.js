@@ -6,7 +6,9 @@ import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
 
 // Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
-const cookieName = 'astra_session', week = 7 * 24 * 3600, year = 365 * 24 * 3600, DATA_LIMIT = 32 * 1024;
+// Everyone else stays signed in for 30 days, renewed whenever they come back (user 12-06: "각 유저들 로그인 저장") -
+// a player who visits at least once a month never has to sign in again on that device.
+const cookieName = 'astra_session', month = 30 * 24 * 3600, year = 365 * 24 * 3600, day = 24 * 3600 * 1000, DATA_LIMIT = 32 * 1024;
 const MASTER_COINS = 9999;
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -77,8 +79,18 @@ export async function handleAccount(request, env, action) {
   try {
     const now = Date.now(), secure = new URL(request.url).protocol === 'https:' || request.headers.get('X-Forwarded-Proto') === 'https';
     const token = sessionToken(request), tokenHash = await sha256(token);
-    const session = token ? await env.DB.prepare('SELECT account FROM sessions WHERE token = ? AND expires > ?').bind(tokenHash, now).first() : null;
-    if (request.method === 'GET' && action === 'me') return json(200, {user: session ? await profile(env, session.account) : null});
+    const session = token ? await env.DB.prepare('SELECT account, expires FROM sessions WHERE token = ? AND expires > ?').bind(tokenHash, now).first() : null;
+    const cookie = (value, age) => ({'Set-Cookie': `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`});
+    if (request.method === 'GET' && action === 'me') {
+      if (!session) return json(200, {user: null});
+      const user = await profile(env, session.account), age = user.master ? year : month;
+      // Sliding sign-in: at most once a day, push the expiry back to a full period and send the cookie again.
+      if (session.expires < now + age * 1000 - day) {
+        await env.DB.prepare('UPDATE sessions SET expires = ? WHERE token = ?').bind(now + age * 1000, tokenHash).run();
+        return json(200, {user}, cookie(token, age));
+      }
+      return json(200, {user});
+    }
     if (request.method === 'GET' && action === 'data') {
       if (!session) deny(401, '로그인이 필요합니다.');
       const row = await env.DB.prepare('SELECT data, updated FROM player_data WHERE account = ?').bind(session.account).first();
@@ -96,7 +108,6 @@ export async function handleAccount(request, env, action) {
     if (!['POST', 'PUT'].includes(request.method)) deny(405, '지원하지 않는 요청 방식입니다.');
     if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
     if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
-    const cookie = (value, age) => ({'Set-Cookie': `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`});
     if (action === 'logout') {
       await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(tokenHash).run();
       return json(200, {user: null}, cookie('', 0));
@@ -161,7 +172,7 @@ export async function handleAccount(request, env, action) {
       if (!ins.meta.changes) deny(409, '이미 사용 중인 아이디입니다.');
       account = {id: ins.meta.last_row_id};
     }
-    const fresh = random(32), age = isMaster(name) ? year : week;
+    const fresh = random(32), age = isMaster(name) ? year : month;
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').bind(now, tokenHash),
       env.DB.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await sha256(fresh), account.id, now + age * 1000),

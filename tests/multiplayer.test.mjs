@@ -75,3 +75,17 @@ test('service formation fixes the diagonal pair and allows both doubles partners
   g.tick(1/120,{x:1},{2:{x:1}});assert.ok(s.players[0].x>before[0].x);assert.ok(s.players[2].x>before[2].x);
  }
 });
+
+// Reconnect (12-06): a dropped seat is played by the AI (release) and handed back when the player returns (claim).
+test('a released online seat is played by the AI and can be claimed back', () => {
+  const g = createMatch({...defaults, singles: true, view: 'third', humans: [0, 2], target: 15}, Math.random, true);
+  g.start(3, 3);
+  assert.ok(g.isHuman(2));
+  g.release(2, 3); assert.equal(g.isHuman(2), false);
+  for (let i = 0; i < 240; i++) g.tick(1 / 120, {x: 0, y: 0}, {});
+  g.claim(2); assert.ok(g.isHuman(2));
+  g.claim(2); assert.ok(g.isHuman(2));   // claiming twice is harmless
+  const before = {...g.s.players[2]};
+  for (let i = 0; i < 60; i++) g.tick(1 / 120, {x: 0, y: 0}, {2: {x: 1, y: 0}});
+  if (g.s.phase === 'rally') assert.notEqual(g.s.players[2].x, before.x);
+});

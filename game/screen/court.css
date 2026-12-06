@@ -417,6 +417,9 @@ body.mobile #arena:not(.lobby) #match-hud{top:auto;bottom:max(14px,env(safe-area
 .lesson-call strong{display:block;margin:4px 0 6px;font-size:clamp(24px,4vw,36px);font-weight:900}
 .lesson-call p{margin:0;color:#d7e3ef;font-size:14px;line-height:1.45;word-break:keep-all}
 .lesson-call.on{animation:lesson-call 2.8s ease forwards}
+/* 12-06: a call-out that waits on something (reconnecting) fades in and stays until it is replaced or hidden. */
+.lesson-call.on.hold{animation:lesson-hold .3s ease forwards}
+@keyframes lesson-hold{0%{opacity:0;transform:translate(-50%,10px)}100%{opacity:1;transform:translate(-50%,0)}}
 @keyframes lesson-call{0%{opacity:0;transform:translate(-50%,10px)}10%,82%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
 /* ── 경기 메뉴 창 (12-06, 사용자): 로비의 UI 콘셉트에 맞춘 디자인만 변경 - 남색 유리 판, 금빛 테두리와 버튼, 둥근 줄.
    창 안의 내용과 동작은 그대로다. --lime을 창 안에서만 금빛으로 바꿔 슬라이더·강조색도 같이 맞춘다. ── */

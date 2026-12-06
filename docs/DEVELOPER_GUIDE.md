@@ -331,6 +331,13 @@ sequenceDiagram
 - **나가기·끊김** (12-06):
   - 단식, 또는 복식에서 그 팀에 남은 사람이 없으면 → 기권. 나간 팀이 진다(7절 규칙).
   - 복식에서 파트너가 남아 있으면 → 나간 자리를 AI(평균 급수)가 맡고 경기가 이어진다(`simulation.js` `release(id, rank)`, `room.js` `leave`). 나간 사람만 그 자리에서 목표 점수 차 패배로 기록(`recordLeaver`)하고, 남은 사람들은 경기가 끝난 뒤 평소처럼 기록한다. 화면에는 "AI ○○조가 대신합니다" 안내가 뜬다(`left` 메시지의 `ai`).
+- **경기 중 재접속** (12-06): 경기가 시작된 뒤 연결이 끊기면 바로 나간 것으로 치지 않는다.
+  - 서버(`room.js`): `hello`에 자리별 비밀 키 `resume`(UUID)를 준다. 소켓이 닫히거나 `SILENT_MS`(6초) 동안 아무 메시지도 없으면 `drop(seat)` → 그 자리를 AI(평균 급수)가 잠시 맡고(`release`) 모두에게 `away {seat, ai, grace}`를 보낸다. `GRACE_MS`(30초) 안에 `/ws/room/:code?resume=키`로 다시 들어오면(`resume`) 자리를 돌려받고(`simulation.js` `claim`) 모두에게 `back`을 보낸다. 다시 들어온 사람에게는 `hello {resumed:true}`와 최신 `state`(끝났으면 `over`)를 바로 보낸다. 30초가 지나면 그때 `leave`(위 나가기 규칙: 단식 기권, 복식 AI 대체)를 한다.
+  - 연결된 사람이 아무도 없으면 경기 시계를 멈춘다(AI끼리 점수를 내지 않게).
+  - 일부러 나가는 경우(경기 창 닫기·공원으로 돌아가기)는 클라이언트가 `bye`를 보내 바로 `leave`한다(`online.js` `pagehide`).
+  - 클라이언트(`online.js` `connectOnline`): 경기 중 소켓이 닫히거나 3.5초 동안 아무것도 못 받으면 0.3→0.6→1.2…최대 3초 간격으로 다시 붙는다. 한 번의 시도는 4초까지 기다린다. 인터넷이 돌아오거나(`online`) 탭으로 돌아오면(`visibilitychange`) 바로 시도한다. 핸들러는 `reconnecting`·`reconnected`·`away`·`back`, 30초가 지나면 `closed`.
+  - 화면(`match.js`): 끊긴 사람에게는 "연결 끊김 · 다시 연결하는 중…" 안내가 떠 있고(`.lesson-call.hold`), 붙으면 "다시 연결됐습니다". 다른 사람들에게는 "상대/파트너 연결 끊김 · 최대 30초 동안 AI ○○가 대신 칩니다"와 "복귀"가 뜬다. 30초가 지나면 끊긴 사람 화면은 "패배 · 연결이 30초 넘게 끊겨 경기에서 빠졌습니다"로 끝난다.
+  - 서버를 배포하면 진행 중인 방이 새로 시작되므로 그 순간의 경기는 이어지지 않는다(재접속 키가 사라짐 → `error expired`).
 
 ---
 
@@ -378,7 +385,9 @@ flowchart LR
 - 공원 DO는 접속자 목록을 한 번 만들어 두고 누가 들어오거나 나갈 때만 다시 만든다(`park.js` `people()`). 메시지마다 모든 소켓을 다시 읽지 않는다. 최대 200명.
 - 계정 읽기는 동시에 보낸다: `career()` 3개, 프로필 4개+경력, 공원 입장 시 경력+온라인 기록(`Promise.all`). 로비 첫 화면과 공원 입장의 기다림이 줄어든다.
 - 경기 방은 방마다 Durable Object 하나라서 방끼리 서로 느려지게 하지 않는다.
+- 공원 연결(`park-live.js`): 60초 넘게 아무 응답이 없으면 닫고 다시 붙는다. 끊긴 동안 인터넷이 돌아오거나 탭으로 돌아오면 대기 시간을 건너뛰고 바로 다시 붙는다.
 - 부하 시험: 서버를 켠 뒤 `node tools/load-test.mjs --park 100 --rooms 25 --seconds 30`. 공원에 손님 N명을 넣어 입장 시간을 재고, 복식 친구 방 R개(방마다 4명)가 입력을 초당 30번 보내는 동안 각자 받는 스냅샷 간격을 잰다. 계정은 만들지 않는다.
+- 재접속 추가 뒤 다시 잰 결과 (12-06 2차): 공원 100명 모두 입장(p95 0.59초), 방 25개·100명 모두 시작, 스냅샷 초당 41.9회, 간격 p50 23ms · p99 50ms · 최대 83ms, 100ms 넘는 끊김 0회. 3D 경기 화면을 띄운 브라우저를 같은 컴퓨터에서 함께 돌리면 수치가 크게 나빠지므로 시험할 때는 닫는다.
 - 결과 (12-06, 로컬 `wrangler dev` 한 프로세스): 공원 100명 모두 입장(입장 p95 0.5초). 방 25개·100명 모두 시작, 스냅샷 초당 41.6회, 간격 p50 29ms · p99 49ms · 최대 78ms, 100ms 넘는 끊김 0회. 두 배(공원 200명·방 50개·200명)에서도 모두 시작했지만, 방 50개가 한 프로세스를 나눠 써서 초당 31회로 줄었다. 운영 환경에서는 방마다 따로 실행된다.
 
 ### 시뮬레이션(가짜 유저)
@@ -416,7 +425,8 @@ sequenceDiagram
 | 플레이 횟수(신청서 번호) | 브라우저 기록 | D1 `play_entries` |
 | 온라인 전적 | 없음 | D1 `online_results` |
 
-- 로그인 세션: 쿠키 `astra_session`(7일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
+- 로그인 세션: 쿠키 `astra_session`(30일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
+- **로그인 유지** (12-06, 사용자 "각 유저들 로그인 저장"): 로비가 열릴 때마다 부르는 `GET /api/account/me`가 세션 기한을 다시 30일(마스터 1년)로 늘리고 쿠키를 새로 보낸다(하루 한 번까지). 한 달에 한 번 이상 들어오는 사람은 그 기기에서 다시 로그인할 일이 없다. 로그인 기록은 계정마다 최근 20회가 `logins`에 남는다. 만료된 세션은 로그인할 때마다 지운다(`sessions(expires)` 색인, 0006).
 - **아이디와 닉네임** (12-06): 아이디(`accounts.name`)는 로그인과 저장 데이터 키에만 쓰고, 다른 사람에게 보이는 이름은 닉네임(`accounts.nickname`)이다.
   - 규칙(`game/rules/nickname.js`): 한글·영문·숫자·밑줄 2~12자, 대소문자 구분 없이 **중복 불가**(DB 유일 인덱스). `게스트…`, `코치님`, `파트너`, `아우라` 같은 게임이 쓰는 말은 금지.
   - 가입: 아이디·닉네임·비밀번호 입력 → **중복 확인**(`GET /api/account/nickname?name=`) 통과한 닉네임 그대로여야 가입 버튼이 켜진다. 서버가 가입 때 한 번 더 확인한다(409).
@@ -445,7 +455,7 @@ sequenceDiagram
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트 |
-| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록 |
+| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
 | `POST /api/account/nickname` | `{nickname}` | 닉네임 변경(현재 마스터만), `{user}` |
@@ -461,11 +471,11 @@ sequenceDiagram
 
 | 경로 | 받는 곳 | 클라이언트 → 서버 | 서버 → 클라이언트 |
 |---|---|---|---|
-| `/ws/room/:code?t=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping` | `hello`, `lobby`, `start`, `state`, `over`, `left`, `error`, `pong` |
+| `/ws/room/:code?t=` · `?resume=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping`, `bye` | `hello`(`resume` 키, 재접속이면 `resumed`), `lobby`, `start`, `state`, `over`, `left`, `away`, `back`, `error`, `pong` |
 | `/ws/queue?mode=&target=&t=` | Queue DO(`global`/`park-15`) | `"ping"` | `matched {code, ticket, ws}`, 대기 상태 |
 | `/ws/park?t=&device=&rank=&points=` | Park DO(`main`) | `chat`, `challenge`, `reply`, `"ping"` | `welcome`, `join`, `leave`, `chat`, `challenge`, `reply`, `slow`, `full`, `"pong"` |
 
-- 모든 소켓은 `ALLOWED_ORIGINS` 검사와 서명 티켓 검사를 거친다. 이름·계정·등급은 **티켓/서버 기록**에서 오고 클라이언트 값을 믿지 않는다. 게스트의 공원 등급만 브라우저 값을 표시용으로 쓴다.
+- 모든 소켓은 `ALLOWED_ORIGINS` 검사와 서명 티켓 검사를 거친다(경기 재접속 `?resume=`만 티켓 대신 그 자리의 비밀 키를 방이 확인한다). 이름·계정·등급은 **티켓/서버 기록**에서 오고 클라이언트 값을 믿지 않는다. 게스트의 공원 등급만 브라우저 값을 표시용으로 쓴다.
 
 ### Durable Object (`server/wrangler.toml`)
 
@@ -480,7 +490,7 @@ sequenceDiagram
 | 테이블 | 열 | 용도 | 마이그레이션 |
 |---|---|---|---|
 | `accounts` | id, name, salt, verifier, created, nickname(NOCASE 유일) | 계정 | 0001, 0005 |
-| `sessions` | token(해시), account, expires | 로그인 세션 | 0001 |
+| `sessions` | token(해시), account, expires | 로그인 세션(만료 색인 `session_expiry`) | 0001, 0006 |
 | `logins` | account, at | 최근 로그인 | 0001 |
 | `ranked_wins` | account, match, rank, at | 12-04 이전 승리 기록 | 0001 |
 | `player_data` | account, data(JSON), updated | 설정·장비 | 0001 |
@@ -496,6 +506,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-06 | Claude | 경기 중 재접속(30초 동안 AI가 자리 유지, `resume` 키, `away`·`back`·`bye`, `simulation.js` `claim`), 로그인 30일 유지·방문 시 자동 연장(0006 색인), 공원 연결 빠른 재접속·무응답 감지 |
 | 2026-12-06 | Claude | 공원 길 전체를 걷는 길 그래프(웹·모바일), 건물 출입(문 노드), 서버 최적화(스냅샷 소수 4자리, 공원 목록 캐시, D1 읽기 병렬), 부하 시험 도구 `tools/load-test.mjs`, 운영 배포 |
 | 2026-12-06 | Claude | 급수 색 재교체(실업 선수 루비 `tier-ruby`, 국가대표 무지개), 로딩 배경 3종(레드 vs 블루 삭제)·VS 글자 잘림 수정, 단식·레슨 배너 상대 왼쪽/나 오른쪽(웹·모바일 공통), 모바일 안내 문구 아래로 |
 | 2026-12-06 | Claude | 매치 로딩 배경을 사용자 참고 그림 4장(버튼만 지움, `vs-*.webp`)으로 교체, 헌볼 레슨 배너(코치 왼쪽·나 오른쪽)와 키/버튼 안내 설명, 온라인 점수판 닉네임·크기 확대(모바일 포함), 공원 채팅 오른쪽 아래·LAB 왼쪽 아래, 온라인 빈 자리 AI 배너 급수=방 평균, Codex 공원 미니어처 선수(`park-miniatures.js`) 인계·문서화 |
