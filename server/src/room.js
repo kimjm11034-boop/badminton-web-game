@@ -17,12 +17,15 @@
 //   the key (game/screen/match.js localStorage) and resumes the seat.
 //   Another device (12-06): a signed-in player's game is listed in D1 active_games while it runs; the Worker asks
 //   /seat?account= for that account's seat key (GET /api/match/active) so the player can take the seat on any device.
+//   Guests too (12-06): every seat also has a 6-digit `pin` (sent in hello). Room code + pin = the 이어하기 코드 the
+//   player sees in the pause menu; another device trades it for the seat key (POST /api/match/rejoin -> /pin). After
+//   PIN_TRIES wrong pins the room stops answering, so the pin cannot be guessed.
 import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
-const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
+const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000, PIN_TRIES = 20;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
 // made a snapshot ~1.6 KB; rounded it is about half, sent 40 times a second to every player in the room.
 const round4 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v;
@@ -58,17 +61,25 @@ export class Room {
       const [seat, p] = hit;
       return Response.json({found: true, seat, key: p.key, away: !!p.away, doubles: this.cfg.doubles, target: this.cfg.target, quick: this.cfg.quick});
     }
+    if (url.pathname === '/pin') {
+      const pin = url.searchParams.get('pin') || '';
+      if (!this.game || this.over || (this.pinMiss ?? 0) >= PIN_TRIES) return Response.json({found: false, ended: !this.game || this.over});
+      const hit = /^\d{6}$/.test(pin) ? [...this.seats].find(([, p]) => p.pin === pin) : null;
+      if (!hit) { this.pinMiss = (this.pinMiss ?? 0) + 1; return Response.json({found: false}); }
+      const [seat, p] = hit;
+      return Response.json({found: true, seat, key: p.key, away: !!p.away, doubles: this.cfg.doubles, target: this.cfg.target, quick: this.cfg.quick});
+    }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 426});
     if (url.searchParams.has('resume')) return this.resume(url.searchParams.get('resume'));
     const seat = this.order.find(s => !this.seats.has(s));
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
     if (seat === undefined || this.over || this.game || !this.exists) { ws.send(JSON.stringify({t: 'error', message: '방이 가득 찼거나 이미 시작한 경기입니다.'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
-    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
+    const player = {ws, key: crypto.randomUUID(), pin: this.newPin(), seen: Date.now(), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
       ready: this.cfg.quick && url.searchParams.get('ready')!=='manual', input: {x: 0, y: 0, boost: 1}};
     player.rank=Number(request.headers.get('X-Player-Rank'))||0;this.seats.set(seat, player);
     this.listen(seat, ws);
-    ws.send(JSON.stringify({t: 'hello', seat, resume: player.key, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
+    ws.send(JSON.stringify({t: 'hello', seat, resume: player.key, pin: player.pin, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
     this.broadcast({t: 'lobby', ...this.info()});
     if (this.cfg.quick) {
       this.firstJoin ??= Date.now();
@@ -110,7 +121,7 @@ export class Room {
     this.listen(seat, ws);
     try { old?.close(4003, 'replaced'); } catch {}
     if (wasAway && this.game && !this.over) { this.game.claim?.(seat); if (!this.humans.includes(seat)) this.humans.push(seat); }
-    ws.send(JSON.stringify({...this.info(), t: 'hello', seat, resume: p.key, resumed: true, started: !!this.game}));
+    ws.send(JSON.stringify({...this.info(), t: 'hello', seat, resume: p.key, pin: p.pin, resumed: true, started: !!this.game}));
     if (this.overMsg) ws.send(this.overMsg);
     else if (this.game) ws.send(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
     if (wasAway) this.broadcast({t: 'back', seat, ...this.info()});
@@ -242,6 +253,9 @@ export class Room {
       }
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
+  }
+  newPin() {
+    for (;;) { const pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0'); if (![...this.seats.values()].some(p => p.pin === pin)) return pin; }
   }
   // D1 active_games: which room each signed-in player is in (another device finds it there).
   listActive() {

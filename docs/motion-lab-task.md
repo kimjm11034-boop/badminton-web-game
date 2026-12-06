@@ -2170,3 +2170,11 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 사용자 지시(12-06 15차): 유예 시간 60초로 늘리고 배포.
 - 변경: server/src/room.js GRACE_MS 60000, game/online/online.js RESUME_MS 60000, lobby/park.js 재접속 기록 유효 57초, game/screen/match.js 안내 문구(60초, 상대 쪽은 서버 grace 값으로 표시), docs/DEVELOPER_GUIDE.md.
 - 검증: npm test 124/124. 로컬 시나리오: 끊김 45초 뒤 재접속 성공(예전 30초 기준이면 실패하던 시점), 돌아오지 않으면 60.15초 뒤 기권, 나머지(복귀·무응답 5.4초·bye·잘못된 키) 통과. writer: Claude.
+
+## 2026-12-06 · Claude · 손님도 다른 기기에서 재접속(이어하기 코드), 배포
+
+- 사용자 지시(12-06 16차): 손님도 다른 기기에서 재접속.
+- 방식: 손님은 기기 사이에 본인을 알아볼 정보가 없어서, 경기 중 일시정지 메뉴에 이어하기 코드(방 코드 + 숫자 6자리, 예 ABCDE-123456)와 링크 복사 버튼을 보여 주고 다른 기기에서 코드 칸이나 링크(/?rejoin=)로 들어오게 함. 계정도 같이 쓸 수 있음.
+- 변경: server/src/room.js(자리 pin, /pin, 틀림 20회 제한, hello에 pin), server/src/index.js(POST /api/match/rejoin), game/online/online.js(net.pin), game/screen/match.js(showRejoinCode, 끊김 안내에 코드, 기록 없는 ?online=resume는 공원에 실패 알림), game/screen/court.css(.rejoin), lobby/park.js(rejoinWithCode, 코드 칸 11자리 처리, ?rejoin=, 예전 경기 창을 먼저 닫은 뒤 기록 저장 - checkActive도 같은 순서로 수정), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 124/124, 재접속 시나리오 5종 재통과(60.08초 기권). 노드 손님 2명 경기 + API(틀린 pin 404, 형식 오류 400, 맞는 pin = 자리 키). ego-browser: 다른 저장소 주소(5174)에서 링크로 1.6초 만에 손님 자리 복귀(점수 이어짐), 일시정지 메뉴 코드 표시, 또 다른 탭에서 코드 칸 입력으로 0.9초 만에 넘겨받기(이전 화면은 "다른 창이나 기기에서…"), 끝난 경기 코드는 안내 토스트, 모바일 세로 /m/ 메뉴 코드 한 줄. 처음 시험에서 코드 칸 입력 때 예전 경기 창이 기록을 지우는 순서 문제를 찾아 수정.
+- 한계: 끊기기 전에 코드를 봐 두거나 링크를 보내 둬야 함(끊긴 기기 화면이 살아 있으면 끊김 안내에도 나옴). 60초 안. 실기기 미확인. writer: Claude.

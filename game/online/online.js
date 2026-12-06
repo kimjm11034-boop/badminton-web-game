@@ -91,7 +91,7 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
       if (m.t === 'hello') {
-        net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key;
+        net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key; net.pin = m.pin ?? net.pin;
         if (m.resumed && first) { first = false; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); net.started = !!m.started; on.resumed?.(m); return; }
         if (m.resumed) { const was = !!lostAt; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); if (m.started) net.started = true; if (was) on.reconnected?.(m); return; }
         on.hello?.(m); return;
