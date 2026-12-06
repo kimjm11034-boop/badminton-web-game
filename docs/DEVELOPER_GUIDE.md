@@ -1,0 +1,508 @@
+# Minton Web Game 개발자 가이드
+
+> **이 문서는 살아 있는 문서다.** 기능·서버 경로·데이터 구조·규칙을 바꾸면 같은 작업 안에서 이 문서의 해당 절도 고친다.
+> 맨 아래 [변경 이력](#12-변경-이력)에 한 줄을 남긴다. (사용자 지시 2026-12-06)
+>
+> - 처음 보는 개발자: 1 → 2 → 3절을 읽은 뒤 필요한 기능 절로 간다.
+> - 파일 단위 지도는 [`docs/SYSTEMS.md`](SYSTEMS.md)에 있다. 이 문서는 **기획·설계·로직·서버 연결**을 설명한다.
+> - 작업 이력은 [`docs/motion-lab-task.md`](motion-lab-task.md)에 있다.
+
+최종 갱신: 2026-12-06 (2차)
+
+---
+
+## 목차
+
+1. [기획 요약](#1-기획-요약)
+2. [전체 구조(설계도)](#2-전체-구조설계도)
+3. [실행 환경과 주소](#3-실행-환경과-주소)
+4. [화면 흐름](#4-화면-흐름)
+5. [경기 엔진(규칙·물리·AI)](#5-경기-엔진규칙물리ai)
+6. [조작(키보드·모바일)](#6-조작키보드모바일)
+7. [등급·승급 포인트](#7-등급승급-포인트)
+8. [온라인 대전(친구 대전·대회 출전)](#8-온라인-대전친구-대전대회-출전)
+9. [라이브 공원](#9-라이브-공원)
+10. [계정·저장 데이터](#10-계정저장-데이터)
+11. [서버 API·소켓·DB 레퍼런스](#11-서버-api소켓db-레퍼런스)
+12. [변경 이력](#12-변경-이력)
+
+---
+
+## 1. 기획 요약
+
+| 항목 | 내용 |
+|---|---|
+| 한 줄 소개 | 브라우저에서 바로 하는 **배드민턴 간단 웹 온라인 게임** |
+| 대상 기기 | PC 브라우저(키보드), 휴대폰 브라우저(터치). 웹과 모바일이 같은 서버에서 같이 논다 |
+| 핵심 재미 | 콕 위치에 맞는 샷이 자동으로 나가는 **3키 조작**과 **타이밍 5단계 판정**. 등급을 올리는 성장 |
+| 로비 | 강변 **배드민턴 공원**. 건물 세 곳(대회 신청·레슨장·상점)과 접속자가 걸어 다니는 **라이브 공원** |
+| 경기 | 15점 단판(2점 차, 최대 21점), 단식·복식. 싱글(AI), 멀티(친구 대전·대회 출전) |
+| 성장 | 8단계 등급(초심 → 국가대표). 승급 포인트 100P면 승급, 0P 밑이면 강등 |
+| 수익/상점 | 상점 네 칸: 라켓·옷·신발(능력치 소폭 영향) · **기타**(배너 꾸미기·닉네임 변경권·프로필 꾸미기, 디자인만) |
+
+### 용어
+
+| 용어 | 뜻 |
+|---|---|
+| 싱글 정규전 | 내 등급 AI와 하는 경기. 승급 포인트 반영 |
+| AI 연습 | 원하는 난이도 AI와 하는 연습. 포인트 없음 |
+| 헌볼 레슨 | 코치가 콕을 계속 올려 주는 샷 연습 |
+| 친구 대전 | 방 코드로 친구와 하는 온라인 경기. **포인트 없음** |
+| 대회 출전 | 자동 매칭(빠른 대전) 온라인 경기. **싱글과 같은 승급 포인트·강등** |
+| 라이브 공원 | 로비에 접속한 사람들이 3D 아바타로 걸어 다니는 공간 |
+
+---
+
+## 2. 전체 구조(설계도)
+
+```mermaid
+flowchart LR
+  subgraph Browser["브라우저 (웹 · 모바일)"]
+    Park["공원 로비<br/>index.html · lobby/park.js"]
+    Live["라이브 공원<br/>lobby/park-live.js"]
+    Court["경기 화면 (iframe)<br/>play/ · m/ → game/screen/match.js"]
+    Rules["경기 규칙<br/>game/rules/*"]
+    Park --> Live
+    Park -->|iframe| Court
+    Court --> Rules
+  end
+  subgraph Vercel["Vercel (정적 사이트)"]
+    Static[".cache/playtest-public<br/>(tools/build-playtest.mjs)"]
+  end
+  subgraph CF["Cloudflare Worker mwg-server"]
+    API["server/src/index.js<br/>/api/*  /ws/*"]
+    Acc["accounts.js"]
+    Room[("Room DO<br/>방 1개 = 1개")]
+    Queue[("Queue DO<br/>global · park-15")]
+    ParkDO[("Park DO<br/>main 1개")]
+    D1[("D1 mwg")]
+    API --> Acc --> D1
+    API --> Room
+    API --> Queue
+    API --> ParkDO
+    Room --> D1
+    Room --> Rules2["game/rules/* (같은 코드)"]
+  end
+  Browser -->|HTML/JS| Static
+  Browser -->|/api/* (Vercel이 프록시)| API
+  Browser -->|WebSocket 직접| Room
+  Browser -->|WebSocket 직접| Queue
+  Browser -->|WebSocket 직접| ParkDO
+```
+
+설계 원칙
+
+- **규칙 코드는 하나.** `game/rules/`를 브라우저(싱글·화면 예측)와 Worker(온라인 판정)가 그대로 같이 쓴다. 규칙을 바꾸면 서버 번들도 바뀐다.
+- **온라인은 서버 판정.** Room Durable Object가 120Hz로 경기를 돌리고 25ms마다 상태를 보낸다. 클라이언트는 입력만 보내고 화면은 보간한다.
+- **로비와 경기 분리.** 공원(`index.html`)이 경기 화면을 iframe으로 띄우고 `postMessage`로 시작·결과·HUD를 주고받는다.
+- **API는 같은 도메인처럼.** 브라우저는 `/api/*`만 부른다. 배포에서는 Vercel이, 로컬에서는 `dev-server.mjs`가 Worker로 넘긴다. 쿠키가 1st-party로 유지된다.
+- **소켓은 티켓으로.** `/api/...`가 HMAC 서명 티켓(2분 유효)을 주고, 브라우저는 Worker 주소로 WebSocket을 직접 연다(`server/src/tickets.js`).
+
+---
+
+## 3. 실행 환경과 주소
+
+### 로컬
+
+| 무엇 | 명령 | 주소 |
+|---|---|---|
+| Worker(계정·방·대기열·공원) | `cd server && npm run dev` (처음엔 `npm run db:local`) | `http://127.0.0.1:8787` |
+| 웹 서버 + Worker 연결 | `MWG_WORKER=http://127.0.0.1:8787 node dev-server.mjs` | `http://localhost:5173` |
+| 두 번째 웹 서버(선택) | `MOTION_LAB_PORT=5174 MWG_WORKER=… node dev-server.mjs` | `http://localhost:5174` |
+| 휴대폰 확인 | 같은 와이파이에서 PC의 LAN IP:5173 | |
+
+- `MWG_WORKER`가 없으면 `dev-server.mjs`가 `/api/account/*`를 로컬 SQLite(`lobby/accounts.mjs`)로 처리한다. 방·대기열·공원은 Worker가 있어야 한다.
+- `dev-server.mjs`는 **허용 목록** 방식이다. `game/` 아래 런타임 파일은 자동 허용. `lobby/`에 새 파일을 만들면 `dev-server.mjs`와 `tools/build-playtest.mjs` 목록에 추가해야 한다(안 하면 404).
+- Worker의 `ALLOWED_ORIGINS`(`server/wrangler.toml`)에 없는 주소에서 오는 요청은 403이다.
+
+### 배포
+
+| 무엇 | 어디 | 방법 |
+|---|---|---|
+| 정적 사이트 | Vercel `badminton-web-game.vercel.app` | `vercel.json`: 빌드 `node tools/build-playtest.mjs`, 출력 `.cache/playtest-public` |
+| API 프록시 | Vercel rewrite | `/api/:path*` → `https://mwg-server.mwg-server.workers.dev/api/:path*` |
+| Worker | Cloudflare `mwg-server` | `cd server && npx wrangler deploy` |
+| DB | Cloudflare D1 `mwg` | `cd server && npm run db:remote` (새 마이그레이션이 있을 때 **배포 전에**) |
+
+배포 전 확인: `npm test`, `node tools/build-playtest.mjs`, `cd server && npx wrangler deploy --dry-run`.
+
+---
+
+## 4. 화면 흐름
+
+```mermaid
+flowchart TD
+  P[공원 로비] -->|대회 신청 간판| A[신청서]
+  P -->|레슨장 간판| L[레슨 신청서]
+  P -->|상점 간판| S[상점 피팅]
+  P -->|아바타 클릭| M[대화 · 대결 신청 · 프로필]
+  A -->|싱글 플레이| G1[AI 정규전 경기]
+  A -->|멀티 · 친구 대전| R[방 코드 대기] --> VS[매치 로딩: 메달 VS · 게이지] --> D[체육관 입장 영상] --> G2[온라인 경기]
+  A -->|멀티 · 대회 출전| Q[자동 매칭] --> VS
+  M -->|대결 수락| R
+  L --> G3[AI 연습 / 헌볼 레슨]
+  G1 & G2 & G3 --> RES[결과 카드] --> P
+```
+
+| 단계 | 파일 | 요점 |
+|---|---|---|
+| 공원 | `index.html`, `lobby/park.js`·`park.css` | 데스크톱은 1568×1100 원화(`park-riverside-v2.webp`), 휴대폰 세로는 `park-mobile.webp`(cover). 간판 좌표는 원화 기준 % |
+| 신청서 | `park.js` `arenaBoard`·`lessonBoard` | 종목(단식/복식) → 방식(싱글/멀티) → 멀티 방식(친구/대회). 제출 시 도장 → 입장 영상 |
+| 경기 | `park.js` `mountCourt` → iframe `play/`(PC) 또는 `m/`(모바일) → `game/screen/match.js` | 공원이 iframe에 `park-start`를 보내면 시작. 코트는 신청 단계에서 미리 띄워 둔다 |
+| HUD·결과 | `match.js` `notifyPark` → `park.js` `message` 이벤트 | `{type:'minton-court', event:'ready'|'room'|'started'|'hud'|'result'|'exit'|…}` |
+| 선수 배너 | `match.js` `placeParkLabels` → `park.js` `park-player-anchors` | 아래 참고 |
+| 매치 로딩 | `lobby/park-vs.js` `showMatchLoading`, `park.js` `matchLoading` | 아래 참고 |
+
+### 매치 로딩 화면 (2026-12-06)
+
+멀티(친구 대전·대회 출전) 신청서를 내면 체육관 입장 영상 **전에** 나온다(`submitArena`).
+- 배치: 왼쪽 상대 팀 메달(선수 카드), 오른쪽 우리 팀 메달(나 → 파트너 순), 가운데 VS와 경기 종류, 아래 로딩 게이지. 빈 자리는 "AI 선수"와 방 평균 급수.
+- 게이지는 실제 단계를 따른다: 서버 연결 확인(`roomState`) → 경기장 불러오기(iframe `ready`) → 선수 입장 확인(`arenaReady`) → 연결 안정화(앞 단계가 0.9초 유지). 모두 끝나고 최소 2.6초가 지나면 100% → 입장 영상 → 경기. 20초 안에 준비되지 않거나 방 연결이 끊기면 안내 후 공원으로 돌아간다.
+- 배경 3종 무작위(`BACKDROPS`): 사용자가 준 참고 그림을 그대로 쓰고, 메뉴 버튼(게임 시작·AI 연습·튜토리얼)과 오른쪽 위 사용자 표시만 지웠다. `lobby/park/vs-tunnel.webp`(코트 01로 가는 터널), `vs-callroom.webp`(콜룸, 안내판은 빈 화면), `vs-entrance.webp`(공원 체육관 입구). 레드 vs 블루 그림은 사용자 요청으로 뺐다(12-06). 배경을 바꾸려면 같은 이름의 webp 파일만 바꾸면 된다.
+- 가운데 경기 종류는 실제 설정을 쓴다: "복식 · 15점 · 친구 대전"처럼 단식/복식, 15점, 친구 대전/대회 출전. VS 글자는 기울어진 S가 잘리지 않게 좌우 여백을 둔다.
+- 긴 이름·등급: 선수 카드의 이름과 등급, 신청서 등급 메달은 글자 수에 따라 글자 크기를 줄인다(`park.js` `fitScale`, CSS `--fit`).
+
+### 선수 배너 (2026-12-06 기준)
+
+- 경기 시작 후 **4초만** 보이고 0.6초 동안 사라진다. 랠리마다 다시 뜨지 않는다. 모든 게임(정규전·AI 연습·레슨·온라인)에 적용된다.
+- 디자인: 원본 배너 그림(`lobby/park/player-banner.png`)을 그대로 쓴다. 투명 프레임 `player-banner-frame.png`(260×61)를 세 조각으로 나눠 그린다(border-image).
+  - 왼쪽 82px 조각: 얼굴
+  - 가운데 조각: 이름 / 등급이 들어가는 패널. 이 부분만 글자 길이에 맞춰 늘어난다.
+  - 오른쪽 40px 조각: 화살표 꼬리
+- 화살표는 늘어나지 않고 **항상 선수를 가리킨다**. 배너가 선수 오른쪽에 있으면 프레임을 좌우로 뒤집는다(`.flip`). 글자는 뒤집지 않는다.
+- 위치: 화살표 끝이 선수 **머리 높이(1.35m)**에 오고, 몸 옆 바깥쪽에 붙는다(몸 반폭 × 1.1 + 4px). 복식에서는 같은 팀 둘 중 왼쪽 선수는 왼쪽, 오른쪽 선수는 오른쪽에 둔다. 같은 팀이 없으면(단식·헌볼 레슨) 상대·코치 배너는 **왼쪽**, 내 배너는 **오른쪽**에 둔다(12-06 3차). 웹과 모바일(가로·세로)이 같은 규칙이다. 공간이 없으면 반대쪽에 둔다. 위치 계산은 `park.js`의 `park-player-anchors`, 높이는 `match.js`의 `placeParkLabels`에 있다.
+- 표시 내용: 상대가 AI면 등급만 보이고, 온라인이면 이름과 등급이 보인다. 온라인의 빈 자리 AI는 방 평균 급수로 표시한다(서버 AI와 같은 값). 레슨장에서는 상대 쪽을 **"코치님"**으로 표시한다. 헌볼 레슨은 등급 없이 "코치님"만, AI 연습은 "코치님 / 고른 조"로 표시한다. 헌볼 레슨에는 나와 코치 배너만 나온다.
+
+---
+
+## 5. 경기 엔진(규칙·물리·AI)
+
+| 기능 | 위치 | 로직 요약 |
+|---|---|---|
+| 득점·서브 순서 | `simulation.js` | 15점 단판, 14:14부터 2점 차, 21점 상한. 복식 서브 위치·로테이션 |
+| 셔틀 비행 | `physics.js` `integrate` | 중력 + 속도 제곱 항력. 샷별 발사 각·속도 |
+| 키 샷 결정 | `simulation.js` `keyShot` | 누른 키(공격/올리기/놓기) + 콕 높이·위치로 샷 종류 결정(아래 표) |
+| 타이밍 판정 | `simulation.js` `gradeFive` | EARLY · GOOD · PERFECT(±0.07초) · BAD · LATE. 판정별 파워·삑샷 확률 |
+| 코스 | `simulation.js` `laneX`·`aimShot` | 누르는 순간 방향키: ← 왼쪽, ↑/없음 가운데, → 오른쪽. 상대 위치 기준 빈 곳 |
+| 랠리 압박 | `simulation.js` `pressure`·`killChance` | 강한 공이 이어지면 받는 쪽 실수 확률 증가 |
+| 파워 게이지 | `simulation.js` | 스매시·드라이브를 타이밍 맞춰 치면 충전. 가득 차면 다음 스매시가 파워 샷 |
+| 장비 효과 | `gear.js` + `simulation.js` `gearEffect` | 라켓·신발 능력치. 온라인에서는 서버가 id로 다시 조회(클라이언트 값 불신) |
+| AI | `simulation.js`, 수치 `ranks.js` `tiers` | 등급별 발 속도·반응·실수율·공격성 |
+| 레슨 코치 | `simulation.js` `FEEDS`·`coachReturn`, `match.js` `LESSONS`·`tutTick` | 아래 "헌볼 레슨" 참고 |
+
+### 헌볼 레슨 (2026-12-06 기준)
+
+| 레슨 | 방식 | 코치가 하는 일 |
+|---|---|---|
+| 스매시 · 클리어 · 드롭 | **랠리** (`rally:true`) | 높게 올려 주고, 내가 친 공을 따라가 다시 올려 준다 |
+| 커트 · 드라이브 · 헤어핀 · 언더 · 수비 | **매번 새 콕** (`rally:false`) | 내가 친 공은 받지 않고 다음 콕을 준다. 헤어핀은 네트 앞 무작위 위치에 떨군다. 수비는 여러 코스로 스매시한다 |
+
+- 각 콕은 앞 콕이 떨어지고 **1.5초 뒤**에 나온다(`FEED_GAP`). 준비할 시간을 주기 위해서다.
+- 신청서에서 고른 순서대로 진행한다. 한 레슨에서 3번 치면 다음 레슨으로 넘어간다.
+- 레슨이 시작되거나 바뀔 때마다 화면 위쪽에 **"레슨 n / 전체 · 이름 · 설명"** 안내가 2.8초 동안 나온다(`announceLesson`). 코치는 안내가 끝난 뒤에 시작한다.
+- 설명은 **무엇을 눌러 보라고** 알려 준다(12-06). 컴퓨터에서는 지금 설정된 키 이름(예: "W(공격) 키를 눌러 내리꽂아 보세요", 방향키), 휴대폰에서는 화면 버튼 이름("공격 버튼을", "이동 스틱으로")을 쓴다. `LESSONS[].how()`가 `pressKey`·`moveBy`·`crossBy`로 문장을 만들며, 레슨 목록 설명에도 같은 문장이 쓰인다.
+
+### 경기 선수와 상점 피팅 모델
+
+경기 선수 네 명과 상점 피팅은 같은 Blender 모델 `game/assets/club-player.glb`를 사용한다. 기본 복장은 클럽 블루와 검은 반바지다. 기존 흰 티도 상점에서 무료로 장착할 수 있다. 유니폼과 신발 색은 선수별 재질에 적용한다.
+
+`game/render/figure.js`의 `poseLimbs`는 몸통의 어깨·골반에서 기존 스윙의 그립과 풋워크의 발목까지 팔꿈치·무릎 위치를 구한다. 표시는 손과 발의 현재 좌표를 따라가며, 판정은 기존 경기 엔진이 처리한다. AI의 모션 원본은 `player.glb`, 편집용 캐릭터 제작 스크립트는 `game/assets/source/build_club_player.py`다.
+
+### 라켓 크기
+
+모든 선수의 라켓을 같은 크기로 그린다(`court.js` `RS = 1.9`, PC·모바일 공통). 손잡이에서 줄 중심까지 `stringBedHeight(0.455) × 1.9`다. 다른 선수의 GLB 라켓도 같은 길이가 되도록 배율을 맞춘다.
+
+### 3키 샷 표
+
+| 키 | 머리 위(1.55m 이상) | 가슴~허리 | 네트 앞 | 서브 |
+|---|---|---|---|---|
+| 공격(W) | 2.0m 이상 스매시, 아래 드라이브 | 드라이브 | 1.25m 이상 푸시 | 롱 서브 |
+| 올리기(Q) | 클리어 | 언더 | 언더 | 롱 서브 |
+| 놓기(E) | 코트 뒤쪽 드롭, 중간~앞 커트 | 커트 | 헤어핀(←/→ 함께면 크로스) | 쇼트 서브 |
+
+---
+
+## 6. 조작(키보드·모바일)
+
+PC는 **키보드만** 쓴다. 마우스 조작은 2026-12-06 사용자 지시로 삭제했다. 시뮬레이션의 흔들기 판정 코드(`readFlick`)는 규칙 파일에 남아 있지만 화면에서는 쓰지 않는다.
+
+| 동작 | PC 기본 키 | 모바일 |
+|---|---|---|
+| 이동 | 방향키 | 왼쪽 아래 고정 조이스틱 |
+| 대시 | L-Shift (또는 같은 방향키 두 번) | 조이스틱을 **같은 방향으로 두 번 빠르게** 밀기 |
+| 점프 | Space | **점프 버튼**(놓기 오른쪽, 올리기 왼쪽 아래) |
+| 공격 · 올리기 · 놓기 | W · Q · E | 오른쪽 아래 세 버튼. 버튼 아래에 지금 나갈 기술 이름 표시 |
+| 메뉴 | Esc | Ⅱ 버튼 |
+
+- 키 바꾸기: 설정 → 키 설정 (`settings.keys`, 로그인 시 계정에도 저장).
+- 모바일 버튼 위치: 설정 → 버튼 위치 편집 (`game/screen/touch-layout.js`).
+- 대시 곡선: 0.3초 동안 사인 곡선으로 최대 2.1배(`match.js` `dashInput`). 키보드·터치·온라인 공통.
+- 조작 안내 창: `game/guide/guide.js` `thirdGuide`. 상세 규칙: [`docs/keyboard-controls.md`](keyboard-controls.md).
+
+---
+
+## 7. 등급·승급 포인트
+
+파일: `game/rules/ranks.js`(공통 규칙). 서버 기록은 `server/src/accounts.js` `career`, 게스트 기록은 브라우저 `localStorage`의 `minton-ranked-log`에 둔다.
+
+| 규칙 | 값 |
+|---|---|
+| 등급(8) | 초심 → D조 → C조 → B조 → A조 → 자강조 → 실업 선수 → 국가대표 |
+| 시작 | **모든 신규 유저는 초심 0P** |
+| 승리 | `10 + 1.5 × 점수 차`, 최소 12P, 최대 40P |
+| 패배 | `-(5 + 1.2 × 점수 차)`, 최소 -6P, 최대 -30P |
+| 승급 | 100P 도달 → 다음 등급, 넘친 포인트는 최대 30P까지 이월 |
+| 강등 | 0P 미만 → 아래 등급 60P (초심은 0P에서 멈춤) |
+| 반영되는 경기 | 싱글 정규전(**내 등급** AI), **대회 출전**(빠른 대전) |
+| 반영 안 되는 경기 | AI 연습, 헌볼 레슨, 친구 대전, 내 등급보다 낮은 AI 정규전 |
+
+```mermaid
+sequenceDiagram
+  participant C as 경기 화면(match.js)
+  participant W as Worker
+  participant D as D1
+  Note over C: 싱글 정규전 종료
+  C->>W: POST /api/account/result {match, rank, won, margin}
+  W->>D: INSERT ranked_log
+  W-->>C: standing {rank, points, last}
+  Note over C: 대회 출전 종료 (온라인)
+  W->>D: Room.finish → 각 계정 현재 등급으로 INSERT ranked_log
+  W-->>C: {t:'over', score, winnerTeam}
+  C->>C: applyResult로 같은 계산 → 결과 카드 (게스트는 localStorage에 기록)
+```
+
+- 등급은 **기록을 처음부터 다시 계산**(`replay`)해서 정한다. 따라서 기록(`ranked_log`)만 있으면 언제든 같은 결과가 나온다.
+- 대회 출전 기권: 나간 사람은 목표 점수(15)만큼 진 것으로, 남은 상대 팀은 승리로 기록한다. 같은 팀이 나가서 진 사람은 기록하지 않는다.
+- 12-04 이전 기록(`ranked_wins`)은 승리 1회 = +10P로 다시 계산한다(`legacyEvents`).
+
+### 급수 색 (2026-12-06)
+
+급수를 보여 주는 모든 곳은 `class="tier-fx" data-tier="0~7"` 하나로 칠한다(정의: `lobby/park.css` 맨 아래). 글자만 칠할 곳(선수 카드 앞면 등급)은 `.tier-text`.
+적용 위치: 공원 툴팁·메뉴·프로필 카드(`park-live.js` `who()`), 경기 배너(`park.js` `prepareBadges`), 로비 오른쪽 위 배지와 선수 카드(`data-bind="tier"` → `bind()`가 `data-tier`를 넣음), 계정 패널(`home.js` `tierBadge`).
+
+| 등급 | 색 | 효과 |
+|---|---|---|
+| 초심 | 브론즈 | 빛 띠가 지나감(모든 등급 공통, 3.4초) |
+| D조 | 실버 | 〃 |
+| C조 | 골드 | 〃 |
+| B조 | 플래티넘(하늘) | 〃 |
+| A조 | 다이아(파랑) | 빛 띠가 더 빠름(2.4초) |
+| 자강조 | 자수정(보라) | 〃(3.4초) |
+| 실업 선수 | 루비(빛나는 빨강) | 붉은 면 위로 흰 반짝임이 지나가고 붉은 빛이 숨 쉬듯 번짐(`tier-ruby`) |
+| 국가대표 | 무지개 | 무지개가 흐르며 반짝임(`tier-rainbow`) |
+
+움직임 줄이기 설정(`prefers-reduced-motion`)에서는 애니메이션을 끈다. 색은 각 `[data-tier]`의 CSS 변수(`--t-bg`, `--t-ink`, `--t-edge`, `--t-glow`)만 바꾸면 된다.
+
+---
+
+## 8. 온라인 대전(친구 대전·대회 출전)
+
+클라이언트: `game/online/online.js` (`connectOnline`, `findMatch`), 화면 쪽은 `match.js` `onlineStep`·`onlineOver`.
+서버: `server/src/room.js`(경기), `server/src/queue.js`(매칭).
+
+```mermaid
+sequenceDiagram
+  participant A as 플레이어 A
+  participant B as 플레이어 B
+  participant W as Worker
+  participant Q as Queue DO (park-15)
+  participant R as Room DO
+  A->>W: POST /api/match/quick {mode, target:15}
+  W-->>A: {ticket, ws}
+  A->>Q: WS /ws/queue?mode=&target=15&t=
+  B->>W: POST /api/match/quick
+  B->>Q: WS /ws/queue
+  Q->>R: /init {target, doubles, quick:true, need}
+  Q-->>A: {t:'matched', code, ticket, ws}
+  Q-->>B: {t:'matched', code, ticket, ws}
+  A->>R: WS /ws/room/CODE?t=
+  B->>R: WS /ws/room/CODE?t=
+  R-->>A: hello / lobby / start / state(25ms) / over
+  A->>R: input · swing · jump · aim · ping
+```
+
+- **친구 대전**: `POST /api/room/create`로 방을 만들고 코드(5자리)를 공유한다. 상대는 `POST /api/room/join {code}`로 들어온다. 둘 다 신청서를 제출(ready)하면 시작한다.
+- **대회 출전**: 대기열 이름은 15점 공원 대회 `park-15`, 21점 기본 `global`이다. 단식은 2명, 복식은 4명(20초 뒤 2~3명이면 AI가 채움). **기기 구분 없이** 웹과 모바일이 함께 매칭된다.
+- 스냅샷 크기 (12-06 최적화): 상태 메시지의 숫자는 소수 4자리(0.1mm·0.1ms)로 줄여 보낸다(`room.js` `round4`). 복식 랠리 기준 1.5KB → 1.1KB 정도다.
+- 서버 시뮬레이션: `TICK = 1/120`, 스냅샷 `SNAP_MS = 25`. 서버는 클라이언트 위치를 속도 검사 후 받아들인다(내 화면은 즉시 반응). 스윙에는 보였던 시각을 실어 보내고, 서버가 그 시각의 콕으로 판정한다(지연 보정).
+- **점수판** (12-06): 경기 중 왼쪽 위 점수판이 커졌다. 온라인(친구 대전·대회 출전)에서는 "우리/상대" 대신 닉네임을 쓴다. 복식은 첫 줄 "내 닉네임 / 파트너 닉네임", 둘째 줄 "상대1 / 상대2", 단식은 "내 닉네임" / "상대 닉네임"이다. 빈 자리는 "AI", 경기 중 나간 자리는 "AI 급수"로 바뀐다. 좌석 번호로 팀을 나눈다(`seat>>1`이 팀, 파트너는 `seat^1`). 코드는 `match.js` `roster`·`scoreNames()`(`lobby`·`left` 메시지에서 갱신), 긴 이름은 말줄임(…)으로 줄인다. 오프라인 게임은 그대로 "우리/상대"다. 모바일은 파워 게이지를 점수판 아래로 내렸고, 서브 안내 같은 문구(`#match-hud`)는 웹처럼 화면 아래 가운데에 둔다(세로 화면은 조작 버튼 위).
+- 결과: 계정 플레이어는 `online_results`에 기록한다. 대회 출전이면 `ranked_log`에도 기록한다(7절).
+- **AI 실력** (12-06): 빈 자리와 대신 들어가는 AI는 방에 있는 사람들 급수의 **평균**(반올림, `Room.averageRank`)으로 경기한다. 예전에는 B조 고정이었다.
+- **나가기·끊김** (12-06):
+  - 단식, 또는 복식에서 그 팀에 남은 사람이 없으면 → 기권. 나간 팀이 진다(7절 규칙).
+  - 복식에서 파트너가 남아 있으면 → 나간 자리를 AI(평균 급수)가 맡고 경기가 이어진다(`simulation.js` `release(id, rank)`, `room.js` `leave`). 나간 사람만 그 자리에서 목표 점수 차 패배로 기록(`recordLeaver`)하고, 남은 사람들은 경기가 끝난 뒤 평소처럼 기록한다. 화면에는 "AI ○○조가 대신합니다" 안내가 뜬다(`left` 메시지의 `ai`).
+
+---
+
+## 9. 라이브 공원
+
+클라이언트: `lobby/park-live.js` (`startLive`), 연결은 `lobby/park.js` 끝부분. 서버: `server/src/park.js` (`Park` Durable Object, 인스턴스 `main` 하나).
+
+### 기획
+
+- 로비에 접속한 사람이 웹·모바일 구분 없이 공원을 **자동으로 걸어 다닌다**(NPC처럼).
+- 마우스를 올리면 프로필 툴팁(이름 옆 등급, 포인트, 전적, 접속 기기)이 뜬다.
+- 누르면 **대화하기 / 대결 신청 / 프로필 보기** 메뉴가 열린다. 내 아바타를 누르면 내 선수증이 열린다.
+- 대화는 1:1이다. 상대 머리 위 말풍선(5초)과 알림으로 보이고, 80자로 제한된다.
+- 대결 신청은 단식 15점 친구 대전으로 이어진다. 20초 안에 응답이 없으면 거절로 처리한다. 경기 중인 사람은 자동으로 "경기 중" 응답을 보낸다.
+
+### 설계: 위치를 보내지 않는 동기화
+
+```mermaid
+flowchart LR
+  S["Park DO<br/>입장 시 seed·since 부여"] -->|welcome / join| C1["화면 1"]
+  S -->|welcome / join| C2["화면 2"]
+  C1 --> W1["walker(seed, since).at(now)"]
+  C2 --> W2["walker(seed, since).at(now)"]
+  W1 -.같은 위치.- W2
+```
+
+- 서버는 각 접속자에게 `seed`(난수 씨앗)와 `since`(입장 시각)만 준다. 모든 화면이 같은 씨앗으로 **같은 산책 경로**(길 그래프의 노드 사이 이동 + 쉬는 시간)를 재생한다.
+- 그래서 위치 패킷이 없다. 네트워크가 느려도 끊기거나 버퍼링되지 않는다. 서버 시각과의 차이(`offset`)는 `welcome.now`로 맞춘다.
+- 길 그래프: `GRAPHS.web`(데스크톱 원화 %)과 `GRAPHS.touch`(모바일 세로 원화 %). 그림이 다르므로 같은 사람이 각 그림의 다른 길을 걷는다. 쉬는 지점은 노드에서 조금씩 흩어진다.
+- 공원 그림을 바꾸면 **노드 좌표를 다시 찍어야 한다.**
+- 걷는 길 (12-06 2차): 그림의 포장된 길을 모두 그래프에 넣었다. 웹 그림은 체육관 왼쪽 산책로(W1~W4), 계단 앞 광장(P·A·B), 난간과 잔디 사이 강변 길(R1~R4), 레슨장 앞길과 야외 코트(C1~C3·CT), 상점 앞길(S1·G), 아래로 이어지는 큰 길(M1~M3·H~L)이다. 모바일 그림은 체육관 계단 앞, 다리(r1~r3), S자 길(c1~c5), 상점 앞 디딤돌(s), 강변 길(m1~m5)이다. 노드를 찍을 때는 그림 위에 격자와 그래프를 그려 모든 노드가 포장 위에 있는지 확인했다.
+- 건물 출입 (12-06 2차): 대회장·레슨장·상점 문 앞이 `doors` 노드다(웹 `AD D SD`, 모바일 `AD LD SD`). 문으로 가는 사람은 문 위치로 정확히 걸어가며 마지막 0.7초 동안 작아지며 사라지고(들어감), 안에서 5~15초 머문 뒤 다시 커지며 나온다. 안에 있는 동안은 그림·이름표·클릭 영역을 숨긴다. 이것도 씨앗으로 정해지므로 모든 화면에서 같은 사람이 같은 때 드나든다.
+
+### 아바타와 성능
+
+- 모양 (Codex 12-06, Claude가 이어받아 확인): 경기 선수와 같은 클럽 선수 모델(`game/assets/club-player.glb`)에 기본 라켓을 쥐여 작게 그린다. `game/render/park-miniatures.js` `loadMiniatures(capacity, scene)`가 모델을 몸·셔츠·왼다리·오른다리 4묶음의 InstancedMesh로 합친다. `place(i, world, stride, color)`로 위치·보폭·셔츠 색을 넣고 `update(count)`로 반영한다. 다리 묶음은 엉덩이(0.47m)를 축으로 보폭만큼 돌려 걷는 모습을 만든다.
+- 색: 사람마다 `seed`로 정한 무작위 색이라 모든 화면에서 같다(`colourOf`). 내 아바타는 발밑에 민트 링이 있다.
+- 모션: 높이의 약 4%만큼 떠서 ±1.5% 둥실거린다(약 2.6초 주기). 걸을 때는 진행 방향으로 살짝 기운다.
+- 렌더: three.js 직교 카메라 오버레이. **InstancedMesh**를 써서 묶음마다 draw call 1번이다(선수 4묶음 + 그림자, 최대 256명). 매 프레임 그리고 프레임을 건너뛰지 않는다. 픽셀 비율은 최대 1.5다.
+- DOM: 클릭 영역·이름표는 `transform`으로만 움직인다. 화면 크기는 리사이즈 때만 다시 잰다. 휴대폰 세로 화면은 좁아서 내 이름표만 보인다.
+- 서버: 하이버네이션 WebSocket을 써서 접속자가 가만히 있으면 비용이 없다. 클라이언트가 25초마다 보내는 `ping`에는 서버가 깨지 않고 자동으로 `pong`을 응답한다. 3초에 6개를 넘는 메시지는 버리고 `slow`를 돌려준다. 최대 200명이다.
+
+### 동시 접속과 부하 시험 (12-06)
+
+- 공원 DO는 접속자 목록을 한 번 만들어 두고 누가 들어오거나 나갈 때만 다시 만든다(`park.js` `people()`). 메시지마다 모든 소켓을 다시 읽지 않는다. 최대 200명.
+- 계정 읽기는 동시에 보낸다: `career()` 3개, 프로필 4개+경력, 공원 입장 시 경력+온라인 기록(`Promise.all`). 로비 첫 화면과 공원 입장의 기다림이 줄어든다.
+- 경기 방은 방마다 Durable Object 하나라서 방끼리 서로 느려지게 하지 않는다.
+- 부하 시험: 서버를 켠 뒤 `node tools/load-test.mjs --park 100 --rooms 25 --seconds 30`. 공원에 손님 N명을 넣어 입장 시간을 재고, 복식 친구 방 R개(방마다 4명)가 입력을 초당 30번 보내는 동안 각자 받는 스냅샷 간격을 잰다. 계정은 만들지 않는다.
+- 결과 (12-06, 로컬 `wrangler dev` 한 프로세스): 공원 100명 모두 입장(입장 p95 0.5초). 방 25개·100명 모두 시작, 스냅샷 초당 41.6회, 간격 p50 29ms · p99 49ms · 최대 78ms, 100ms 넘는 끊김 0회. 두 배(공원 200명·방 50개·200명)에서도 모두 시작했지만, 방 50개가 한 프로세스를 나눠 써서 초당 31회로 줄었다. 운영 환경에서는 방마다 따로 실행된다.
+
+### 시뮬레이션(가짜 유저)
+
+- `?bots=N`(최대 60)을 붙이면 **그 화면에만** 가짜 유저 N명이 나온다. 로컬 개발 주소(localhost, 127.x, 192.168.x, 10.x)에서는 기본 14명이고, `?bots=0`으로 끈다. 배포 주소에서는 붙인 경우에만 나온다.
+- 가짜 유저는 프로필을 보여 주고, 대화하면 정해진 문장으로 답하고, 가끔 말풍선을 띄운다. 대결 신청은 할 수 없다.
+
+### 대결 신청 흐름
+
+```mermaid
+sequenceDiagram
+  participant A as 신청자
+  participant P as Park DO
+  participant B as 받는 사람
+  A->>P: {t:'challenge', to:B}
+  P->>B: {t:'challenge', from:A}
+  B->>B: 수락 → friendMatch(null): 친구 방 생성
+  B->>P: {t:'reply', to:A, ok:true, code}
+  P->>A: {t:'reply', from:B, ok:true, code}
+  A->>A: friendMatch(code): 같은 방 입장
+  Note over A,B: 둘 다 신청서 제출 → VS → 경기 (포인트 없음)
+```
+
+- 화면 배치 (12-06): 1:1 대화창(`.live-chat`, `park-live.js`)은 **오른쪽 아래**, 변경 노트 버튼(`.lab-fab`)과 노트 창(`.lab-notes`, `park.css`)은 **왼쪽 아래**에 있다. 컴퓨터와 휴대폰 모두 같다.
+
+---
+
+## 10. 계정·저장 데이터
+
+| 데이터 | 게스트 | 계정 |
+|---|---|---|
+| 등급 기록 | `localStorage` `minton-ranked-log` | D1 `ranked_log`(+ 예전 `ranked_wins`) |
+| 설정·키·버튼 위치 | `astra-third-settings`(PC), `astra-mobile-settings`(모바일) | D1 `player_data` JSON(`lobby/sync.js`가 동기화) |
+| 장비 | `astra-equipment` | `player_data` |
+| 플레이 횟수(신청서 번호) | 브라우저 기록 | D1 `play_entries` |
+| 온라인 전적 | 없음 | D1 `online_results` |
+
+- 로그인 세션: 쿠키 `astra_session`(7일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
+- **아이디와 닉네임** (12-06): 아이디(`accounts.name`)는 로그인과 저장 데이터 키에만 쓰고, 다른 사람에게 보이는 이름은 닉네임(`accounts.nickname`)이다.
+  - 규칙(`game/rules/nickname.js`): 한글·영문·숫자·밑줄 2~12자, 대소문자 구분 없이 **중복 불가**(DB 유일 인덱스). `게스트…`, `코치님`, `파트너`, `아우라` 같은 게임이 쓰는 말은 금지.
+  - 가입: 아이디·닉네임·비밀번호 입력 → **중복 확인**(`GET /api/account/nickname?name=`) 통과한 닉네임 그대로여야 가입 버튼이 켜진다. 서버가 가입 때 한 번 더 확인한다(409).
+  - 화면 이름: `/api/account/me`의 `nickname`. 방·대기열·공원 티켓 이름도 서버가 닉네임으로 넣는다(`sessionAccount`). 게스트가 보낸 이름도 닉네임 규칙을 따라야 한다.
+  - 닉네임 변경권(상점 기타): `POST /api/account/nickname {nickname}`. 상점 결제가 아직 없어 지금은 마스터만 쓸 수 있다(나머지 403).
+- 개발자 마스터 계정 `game/rules/masters.js`(kimjaemin, kimjaemin1):
+  - 닉네임 **아우라**(DB `nickname`이 NULL이면 아우라, 변경권으로 바꿀 수 있고 `아우라`를 넣으면 되돌림), 등급 **국가대표 100P 고정**(`career`), 코인 **9,999**, 모든 상점 품목 보유.
+  - 자동 로그인: 한 기기에서 한 번 로그인하면 세션이 1년 유지되어 다음부터 자동으로 들어간다. 비밀번호 없이 마스터로 들어가는 길은 만들지 않았다(누구나 마스터가 될 수 있기 때문).
+
+### 상점 기타 탭 (12-06)
+
+| 칸 | 품목(`game/rules/gear.js`) | 적용 |
+|---|---|---|
+| 배너 꾸미기 | `BANNER_LOOKS` 기본·황금·네온·벚꽃·불꽃·오로라 | 경기 시작 때 **내 배너** 원화에 색·빛 필터(`.bdeco-*`, `park.js` `prepareBadges`). 다른 선수에게는 아직 전송하지 않는다 |
+| 닉네임 변경권 | `RENAME_TICKET` | 중복 확인 → 변경(`renameForm`) |
+| 프로필 꾸미기 | `PROFILE_LOOKS` 기본·홀로그램·골드·벚꽃·별빛·불꽃 | 선수 카드에 코팅과 빛(`.pdeco-*`, `openProfile`) |
+
+장착값은 장비와 같이 `astra-equipment`의 `banner`, `card`에 저장되고 계정이면 `player_data`로 동기화된다. 상점 단축키 1~4.
+
+---
+
+## 11. 서버 API·소켓·DB 레퍼런스
+
+### HTTP (`server/src/index.js`)
+
+| 메서드 · 경로 | 요청 | 응답 · 동작 |
+|---|---|---|
+| `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트 |
+| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록 |
+| `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
+| `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
+| `POST /api/account/nickname` | `{nickname}` | 닉네임 변경(현재 마스터만), `{user}` |
+| `POST /api/account/result` | `{match, rank, won, margin}` | 싱글 정규전 결과 → `ranked_log`, `standing` |
+| `GET/POST /api/account/data` | JSON(최대 32KB) | 설정·장비 저장 |
+| `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
+| `POST /api/room/create` | `{target, doubles, name}` | `{code, ticket, ws}` |
+| `POST /api/room/join` | `{code, name}` | `{code, ticket, ws}` (없음 404, 시작됨/가득 409) |
+| `POST /api/match/quick` | `{mode, target, name}` | `{ticket, ws}` 대회 출전 대기열 |
+| `POST /api/park/enter` | `{name}`(게스트만 의미 있음) | `{name, ticket, ws}` 라이브 공원 |
+
+### WebSocket
+
+| 경로 | 받는 곳 | 클라이언트 → 서버 | 서버 → 클라이언트 |
+|---|---|---|---|
+| `/ws/room/:code?t=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping` | `hello`, `lobby`, `start`, `state`, `over`, `left`, `error`, `pong` |
+| `/ws/queue?mode=&target=&t=` | Queue DO(`global`/`park-15`) | `"ping"` | `matched {code, ticket, ws}`, 대기 상태 |
+| `/ws/park?t=&device=&rank=&points=` | Park DO(`main`) | `chat`, `challenge`, `reply`, `"ping"` | `welcome`, `join`, `leave`, `chat`, `challenge`, `reply`, `slow`, `full`, `"pong"` |
+
+- 모든 소켓은 `ALLOWED_ORIGINS` 검사와 서명 티켓 검사를 거친다. 이름·계정·등급은 **티켓/서버 기록**에서 오고 클라이언트 값을 믿지 않는다. 게스트의 공원 등급만 브라우저 값을 표시용으로 쓴다.
+
+### Durable Object (`server/wrangler.toml`)
+
+| 바인딩 | 클래스 | 인스턴스 | 마이그레이션 태그 |
+|---|---|---|---|
+| `ROOMS` | `Room` | 방 코드마다 1개 | v1 |
+| `QUEUE` | `Queue` | `global`, `park-15` | v2 |
+| `PARK` | `Park` | `main` | v3 |
+
+### D1 테이블 (`server/migrations/`)
+
+| 테이블 | 열 | 용도 | 마이그레이션 |
+|---|---|---|---|
+| `accounts` | id, name, salt, verifier, created, nickname(NOCASE 유일) | 계정 | 0001, 0005 |
+| `sessions` | token(해시), account, expires | 로그인 세션 | 0001 |
+| `logins` | account, at | 최근 로그인 | 0001 |
+| `ranked_wins` | account, match, rank, at | 12-04 이전 승리 기록 | 0001 |
+| `player_data` | account, data(JSON), updated | 설정·장비 | 0001 |
+| `online_results` | room, account, won, score, at | 온라인 전적 | 0001 |
+| `ranked_log` | account, match, rank, won, at, margin | 등급 기록(싱글 정규전 `match`=경기 id, 대회 출전 `tour:<room id>`) | 0002, 0003 |
+| `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
+
+새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
+
+---
+
+## 12. 변경 이력
+
+| 날짜 | 작성 | 내용 |
+|---|---|---|
+| 2026-12-06 | Claude | 공원 길 전체를 걷는 길 그래프(웹·모바일), 건물 출입(문 노드), 서버 최적화(스냅샷 소수 4자리, 공원 목록 캐시, D1 읽기 병렬), 부하 시험 도구 `tools/load-test.mjs`, 운영 배포 |
+| 2026-12-06 | Claude | 급수 색 재교체(실업 선수 루비 `tier-ruby`, 국가대표 무지개), 로딩 배경 3종(레드 vs 블루 삭제)·VS 글자 잘림 수정, 단식·레슨 배너 상대 왼쪽/나 오른쪽(웹·모바일 공통), 모바일 안내 문구 아래로 |
+| 2026-12-06 | Claude | 매치 로딩 배경을 사용자 참고 그림 4장(버튼만 지움, `vs-*.webp`)으로 교체, 헌볼 레슨 배너(코치 왼쪽·나 오른쪽)와 키/버튼 안내 설명, 온라인 점수판 닉네임·크기 확대(모바일 포함), 공원 채팅 오른쪽 아래·LAB 왼쪽 아래, 온라인 빈 자리 AI 배너 급수=방 평균, Codex 공원 미니어처 선수(`park-miniatures.js`) 인계·문서화 |
+| 2026-12-06 | Codex | 후면 참고 이미지 기반 클럽 선수 GLB, 경기·상점 공용 모델, 클럽 블루 기본 복장과 손·발 연결 |
+| 2026-12-06 | Claude | 매치 로딩 화면(메달 VS·실제 준비 게이지·배경 4종, 입장 영상 전), 선수 카드 이름·등급과 신청서 메달 글자 자동 축소 |
+| 2026-12-06 | Claude | 계정 창·경기 메뉴 창 디자인을 남색 유리+금빛으로 통일, 실업 선수(무지개)↔국가대표(검정+빨강) 색 교체, 복식 이탈 시 평균 급수 AI 대체, 온라인 AI 실력 = 방 평균 급수 |
+| 2026-12-06 | Claude | 닉네임(아이디와 분리, 중복 확인, `nickname` 열·API), 상점 기타 탭(배너·프로필 꾸미기, 닉네임 변경권), 마스터 아우라·국가대표·9,999코인·1년 자동 로그인 |
+| 2026-12-06 | Claude | 급수 색 8종(`.tier-fx`), 단식·레슨 배너 왼쪽 배치, AI 연습 상대도 "코치님", 공원 메뉴 이름–급수 간격 |
+| 2026-12-06 | Claude | 배너를 원본 그림 3분할(화살표가 선수를 가리킴, 머리 높이 1.35m), 코치님 배너, 헌볼 레슨 방식(랠리 3종·나머지 새 콕)·안내·1.5초 간격, 라켓 크기 통일, 아바타 팔 제거 |
+| 2026-12-06 | Claude | 문서 처음 작성. 라이브 공원(가짜 유저 시뮬레이션·새 아바타·인스턴싱), 대회 출전 승급 포인트, 새 선수 배너, 키보드 전용 조작 반영 |

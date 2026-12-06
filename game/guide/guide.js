@@ -74,9 +74,10 @@ function keyboardGuide(labels = {}, touch = false) {
     ? `<p class="g3-beta"><b>터치 조작</b> 왼쪽 아래 조이스틱으로 움직이고, 오른쪽 아래 버튼으로 칩니다.</p>
 <h3 class="guide-h">이동</h3><div class="keys">
  <div class="keyset g3-pad"><span class="g3-stick"><i></i></span><em>왼쪽 아래 고정 조이스틱 · 이동</em></div>
- <div class="keyset"><kbd class="cap wide">대시</kbd><em>대시 버튼 (조이스틱 방향으로)</em></div>
+ <div class="keyset"><kbd class="cap wide">↗ ↗</kbd><em>조이스틱을 같은 방향으로 두 번 빠르게 · 대시</em></div>
+ <div class="keyset"><kbd class="cap wide">점프</kbd><em>점프 버튼 (놓기 오른쪽 위)</em></div>
  <div class="keyset"><kbd class="cap">Ⅱ</kbd><em>일시정지</em></div></div>`
-    : `<p class="g3-beta"><b>키보드 조작</b> 설정 → 조작 방식에서 마우스와 바꾸고, 설정 → 키 설정에서 모든 키를 바꿀 수 있습니다.</p>
+    : `<p class="g3-beta"><b>키보드 조작</b> 설정 → 키 설정에서 모든 키를 바꿀 수 있습니다.</p>
 <h3 class="guide-h">이동</h3><div class="keys">
  <div class="keyset"><span class="cap blank"></span><kbd class="cap">${K.up}</kbd><span class="cap blank"></span><kbd class="cap">${K.left}</kbd><kbd class="cap">${K.down}</kbd><kbd class="cap">${K.right}</kbd><em>이동 (${K.up} = 네트 쪽)</em></div>
  <div class="keyset"><kbd class="cap wide">${K.dash}</kbd><em>대시 (방향키와 함께)</em></div>
@@ -110,11 +111,12 @@ ${laneArt()}
 <li><b>${K.right} 오른쪽</b><span>오른쪽 상대의 바깥쪽 (오른쪽 상대와 오른쪽 사이드라인 사이)</span></li>
 <li class="g3-rownote">상대가 앞뒤로 한 줄로 서 있거나 단식이면 코트의 왼쪽 · 가운데 · 오른쪽으로 보냅니다. 모든 샷에 똑같이 적용됩니다.</li></ul>
 <h3 class="guide-h">파워 게이지</h3>
-<div class="g3-power"><span class="g3-cells"><i></i><i></i><i></i><i></i><i></i><i></i></span><div><b>스매시·드라이브 타이밍으로 충전</b><span>가득 차면 다음 <em>${touch ? '' : K.attack + ' '}공격</em>이 파워 샷으로 나갑니다.</span></div></div>`;
+<div class="g3-power"><span class="g3-cells"><i></i><i></i><i></i><i></i><i></i><i></i></span><div><b>스매시·드라이브 타이밍으로 충전</b><span>가득 차면 다음 <em>${touch ? '' : K.attack + ' '}스매시</em>가 파워 샷으로 나갑니다.</span></div></div>`;
 }
 
 export function thirdGuide({mobile = false, keyboard = false, keys = {}} = {}) {
-  if (keyboard && !mobile) return keyboardGuide(keys);
+  // 12-06 (user): the mouse controls were removed - the desktop always shows the keyboard guide.
+  if (!mobile) return keyboardGuide(keys);
   if (mobile) return keyboardGuide({}, true);
   const K = {...MOUSE_LABELS, ...keys};
   const move = mobile
@@ -137,7 +139,7 @@ export function thirdGuide({mobile = false, keyboard = false, keys = {}} = {}) {
 <li><svg class="move-art" viewBox="0 0 120 84" aria-hidden="true"><rect class="scr" x="1" y="1" width="118" height="82" rx="5"/><circle class="target" cx="60" cy="40" r="20"/><circle class="grow" cx="60" cy="40" r="20"/><text class="go" x="60" y="77" text-anchor="middle">지금!</text></svg><div><b>② 타점에서 ${act}</b><span>콕이 몸 가까이 왔을 때 스윙합니다. 그러면 캐릭터가 그 샷의 정해진 동작(백스윙 → 타격 → 마무리)으로 콕이 있는 쪽에서 휘두릅니다.</span></div></li>
 <li><svg class="move-art" viewBox="0 0 120 84" aria-hidden="true"><rect class="scr" x="1" y="1" width="118" height="82" rx="5"/><text class="g3-q perfect" x="60" y="30" text-anchor="middle">PERFECT</text><text class="g3-q good" x="60" y="46" text-anchor="middle">GOOD</text><text class="g3-q early" x="36" y="64" text-anchor="middle">EARLY</text><text class="g3-q late" x="84" y="64" text-anchor="middle">LATE</text></svg><div><b>③ 타이밍 판정</b><span>이른 쪽부터 EARLY · GOOD · <em>PERFECT</em> · BAD · LATE 5단계입니다. PERFECT는 세고 삑샷이 없고, GOOD·BAD는 준수, EARLY·LATE는 약하고 삑샷(코스가 빗나가고 짧게 가는 공)이 잘 납니다.</span></div></li></ol>
 <h3 class="guide-h">파워 게이지 <small>${mobile ? '화면 위' : '화면 오른쪽 가운데'}</small></h3>
-<div class="g3-power"><span class="g3-cells"><i></i><i></i><i></i><i></i><i></i><i></i></span><div><b>스매시·드라이브를 타이밍 맞춰 치면 충전</b><span>LATE·EARLY는 조금, GOOD은 어느 정도, PERFECT는 가장 많이 찹니다. 빨간색까지 다 차면 <em>준비 완료</em>: 다음 스매시나 드라이브가 <em>파워 샷</em>(더 세고 빠름)으로 나가고 게이지가 비워집니다. 상대도 타이밍이 맞으면 받아낼 수 있습니다.</span></div></div>
+<div class="g3-power"><span class="g3-cells"><i></i><i></i><i></i><i></i><i></i><i></i></span><div><b>스매시·드라이브를 타이밍 맞춰 치면 충전</b><span>LATE·EARLY는 조금, GOOD은 어느 정도, PERFECT는 가장 많이 찹니다. 빨간색까지 다 차면 <em>준비 완료</em>: 다음 스매시가 <em>파워 샷</em>(더 세고 빠름)으로 나가고 게이지가 비워집니다. 상대도 타이밍이 맞으면 받아낼 수 있습니다.</span></div></div>
 <h3 class="guide-h">구역 <small>콕이 있는 쪽으로 라켓이 갑니다 · 콕 높이로 위·중간·아래</small></h3>
 <div class="g3-zone-wrap">${zoneArt()}<ol class="g3-rows">${ZONES.map(([list, h], i) => `<li><b>${['위', '중간', '아래'][i]} <small>${h}</small></b><span>${list}</span></li>`).join('')}
 <li class="g3-rownote">콕이 가까워지면 라켓이 그 높이에 맞춰 위로 세우거나, 옆으로 눕히거나, 아래로 내립니다. 떨어지는 콕은 처음엔 위 칸 샷, 타이밍이 늦으면 중간 칸, 더 늦으면 아래 칸 샷이 나갑니다.</li></ol></div>

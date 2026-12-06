@@ -4,6 +4,9 @@
 // `bed` on +Y so it lines up with the game's contact point. The strings face local Z.
 import * as T from 'three';
 
+export const MATCH_RACKET_SCALE = 1.9;
+export const STRING_BED_HEIGHT = .455;
+
 const mat = (color, rough = .45, extra = {}) => new T.MeshStandardMaterial({color, roughness: rough, metalness: .15, ...extra});
 
 // Head outline: a little wider at the top than at the throat (egg shape). t in 0..2π, 0 = right side.
@@ -12,7 +15,7 @@ function headPoint(t, a, b) {
   return new T.Vector3(Math.cos(t) * b * widen, y * a, 0);
 }
 
-export function createRacketModel({bed = .455, frame = '#1f2a38', accent = '#c8f03c', grip = '#1f2a38'} = {}) {
+export function createRacketModel({bed = STRING_BED_HEIGHT, frame = '#1f2a38', accent = '#c8f03c', grip = '#1f2a38'} = {}) {
   const root = new T.Group(), L = bed;
   const a = .26 * L, b = .205 * L, tube = .012 * L * 1.6;
   const frameMat = mat(frame, .35), accentMat = mat(accent, .4, {emissive: new T.Color(accent), emissiveIntensity: .25});
@@ -63,11 +66,15 @@ export function createRacketModel({bed = .455, frame = '#1f2a38', accent = '#c8f
   const collar = new T.Mesh(new T.CylinderGeometry(tube * 1.6, tube * 1.9, .05 * L, 14), frameMat); collar.position.y = shaftBottom; root.add(collar);
   const gripLen = .42 * L, gripTop = shaftBottom - .02 * L;
   const handle = new T.Mesh(new T.CylinderGeometry(tube * 2.1, tube * 2.3, gripLen, 16), gripMat); handle.position.y = gripTop - gripLen / 2; root.add(handle);
-  // Wrap ridges.
-  for (let i = 0; i < 7; i++) {
-    const r = new T.Mesh(new T.TorusGeometry(tube * 2.25, tube * .22, 6, 18), gripMat);
-    r.rotation.x = Math.PI / 2; r.rotation.y = .25; r.position.y = gripTop - gripLen * (.12 + i * .12); root.add(r);
+  const ridges = new T.InstancedMesh(new T.TorusGeometry(tube * 2.25, tube * .22, 6, 18), gripMat, 7);
+  const ridge = new T.Object3D();
+  ridge.rotation.set(Math.PI / 2, .25, 0);
+  for (let i = 0; i < ridges.count; i++) {
+    ridge.position.y = gripTop - gripLen * (.12 + i * .12);
+    ridge.updateMatrix();
+    ridges.setMatrixAt(i, ridge.matrix);
   }
+  root.add(ridges);
   const ringMesh = new T.Mesh(new T.TorusGeometry(tube * 2.2, tube * .45, 8, 20), accentMat); ringMesh.rotation.x = Math.PI / 2; ringMesh.position.y = gripTop - .01 * L; root.add(ringMesh);
   const cap = new T.Mesh(new T.CylinderGeometry(tube * 2.5, tube * 2.4, .03 * L, 16), frameMat); cap.position.y = gripTop - gripLen - .012 * L; root.add(cap);
   root.traverse(o => { if (o.isMesh) o.castShadow = false; });

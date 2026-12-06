@@ -1957,3 +1957,178 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - docs/SYSTEMS.md: 새 파일·함수(gear.js, masters.js, racket-model.js, pressure·killChance·gradeFive·laneX·aimShot·레슨·강등)와 '자주 하는 작업' 줄 추가.
 - GitHub 저장소 설명을 '1인칭 …'에서 '배드민턴 간단 웹 온라인 게임 · Three.js · 키보드 3키 조작 · 레슨 · 온라인 대전 · 8단계 등급'으로, 토픽 first-person 제거·multiplayer·cloudflare-workers 추가.
 - 검증: npm test 109/109, build. 서버 코드 변경 없음(웹만 배포). writer: Claude.
+
+## 2026-12-04 · GPT · 로비와 경기 HUD 추가 시안 4~8
+사용자 요청에 따라 기존 1~3에 추가로 독립 이미지 5장을 제작했다. Codex generated_images/01a1efdd-2c6f-7731-ae1d-ee5555178704 기준 표시 순서와 파일 앞부분은 4 미니어처 체육공원 29629ac3, 5 스트리트 라커 f9e1b013, 6 코칭 스튜디오 ba197d48, 7 픽셀 야간 체육관 d908cfa3, 8 경기 기록석 204ae630이다. 출처는 GT7 World Map 설명서, Activision THPS 1+2 Advancement and Customization, NBA 2K25 Game Mode Breakdown, Sidebar Games Golf Story, FarSight PBA Pro Bowling 제품 페이지다. 각 안은 프로젝트 코트·선수 자료를 사용한 선택용 로비/HUD 그림이며, 도장·맵·득점 기록 등의 배드민턴 응용은 제안이다. 생성 결과 5장 확인. 다음 단계는 사용자 선택 후 조합. writer GPT.
+
+## 2026-12 · GPT · UI 선택 시안 09–18
+최근 로비·장비·레슨 기준선과 이전 1~8번을 확인하고, 요청대로 새 로비 및 경기 HUD 방향 10종을 탐색했다. 09 복식 페이스오프, 10 승급 능선, 11 레슨 믹스테이프, 12 라켓 아틀리에, 13 랠리 펄스, 14 복식 페스티벌, 15 코스 게이트, 16 대회 상황실, 17 착지 타깃, 18 선수 패스. docs/ui-concepts-09-18.html에 확대 가능한 독립형 이미지 모음과 공식 참고 자료를 담았다. HTML에서 내장 WebP 10개를 다시 읽어 유효성을 검증했다. 선택용 정적 시안이며 실제 게임 동작과 모바일 UI 구현은 범위 밖이다. 다음 단계는 사용자가 선택한 요소의 조합이며 적용 결정 전이다. writer GPT.
+
+## 2026-12-04 · GPT · 대회장 로비 19–28
+기존 로비의 게임 시작·AI 연습·튜토리얼을 기준으로 터널, 정문, 호출실, 관람석, 중계석, 웜업홀, 스트링 작업대, 주심석, 인터뷰존, 시상대 시안 10장을 제작했다. docs/ui-concepts-19-28.html에 확대 및 두 장 비교 기능과 그림을 내장했다. Python HTMLParser와 Pillow로 완성 HTML의 WebP 10개를 디코딩하고 크기와 파일 무결성을 확인했다. 이번 산출물은 로비 선택용 정적 이미지이며 다음 단계는 사용자가 고른 배경과 메뉴 구성의 조합이다. 적용 결정 전. writer GPT.
+
+## 2026-12-04 · GPT · 배드민턴 공원 목적지 이미지
+사용자가 고른 해질녘 미니어처 공원과 기존 로비 시안을 기준으로 체육관 입장, AI 셔틀 연습, 튜토리얼 첫 레슨, 향후 상점용 라켓 숍을 제작했다. docs/park-destinations/ 아래 gym-entry.png, ai-practice.png, tutorial.png, shop.png에 저장했다. 각 PNG를 Pillow로 열어 규격과 파일 무결성을 확인했다. 메뉴 연결은 별도 선택 사항이며 이번 요청은 이미지 시안까지 완료했다. writer GPT.
+
+## GPT · 공원 목적지 3종 구성
+사용자가 선택한 게임 시작 원화와 gym-entry.png의 RGB 픽셀 일치를 확인했다. docs/park-destinations/lesson-academy.png는 튜토리얼·AI 연습을 함께 표현한 사설 아카데미 입구, shop-front.png는 라켓 전문점 쇼윈도다. 두 PNG의 무결성을 Pillow로 확인했다. 요청 범위는 목적지 이미지 제작이며 실제 메뉴 통합은 별도 구현 사항이다. writer GPT.
+
+## GPT · 세 목적지 입장 전환 미리보기
+기준선은 docs/park-destinations의 gym-entry, lesson-academy, shop-front 원화다. docs/park-destinations/entry-preview/에 독립형 index.html, arena·lesson·shop 각 MP4와 대기용 JPG를 만들었다. 사람 없는 외관·내부 원화에 문짝의 3D 원근 투영과 전진하는 카메라를 합성했다. ffprobe 기준 각 1280×720, 30 fps, 155프레임. Ego 브라우저에서 B조 경기 시작, AI 연습 실행, 상점 즉시 입장과 대회장 복귀를 확인했다. 이 결과는 입장 연출 선택용이며 실제 게임 메뉴 연결은 별도다. writer GPT.
+
+## 2026-12-04 · Claude · 코어 시스템 개선 지시서 0~8 (사용자가 Claude 직접 진행 지시)
+
+- 사용자 지시서(0 공통 점검 ~ 8 타구음) 진행. 5번은 판정 기준이 아니라 "세 키가 어떤 샷이 되는지" 표시 오류라고 사용자가 정정 → 판정은 그대로, 표시만 수정. GPT는 같은 시간 docs/ 아래 UI 시안 작업 중(게임 코드 파일 겹침 없음), 이 기록은 끝에 덧붙임.
+- 0) server/src/room.js SHOT_KEYS에 grade·mishit·kill·pressure·beaten·seq 추가. 점검: practiceSkill은 AI 연습 전용(의도), 압박은 레슨 제외 전 모드, 장비·코스(aim)·대시 곡선은 오프라인·온라인 공통.
+- 8 버그) 타구음이 객체 비교라 온라인 스냅샷마다 반복 재생 → simulation.js lastShot.seq(타구 번호) 추가, match.js 타구음·도전과제 기록을 seq 기준 1회로, onlineStep은 같은 seq면 기존 lastShot 객체를 유지(샷 이름표·꼬리선·카메라 회전도 한 번만 반응).
+- 5) match.js keyContext: 높은 콕은 내 손이 닿는(2.6 m 이하) 하강 구간의 가장 높은 지점으로, 앞/뒤는 지금 위치가 아닌 칠 자리(plan.standY)로 계산 → 높게 뜬 공은 Q 클리어 · W 스매시 · E 드롭(코트 중간~앞이면 커트) 표시. keyShot 판정 기준은 변경 없음.
+- 1) ranks.js 포인트제: PROMOTE_POINTS 100, 승 +(10+1.5×점수차) 12~40, 패 −(5+1.2×점수차) 6~30, 100 이상 승급(남는 점수 최대 30 이월), 0 미만 강등(60P에서 시작), 초심은 0 하한, 다른 등급 경기는 미반영, 승급전 = 최소 승리(12P)로 승급 가능(88P 이상). 예전 기록: 승 +10(10승=승급 유지), 마진 없는 패 −3. 연패 규칙 삭제. ranked_log.margin(server/migrations/0003_ranked_margin.sql, 로컬 DB는 자동 ALTER). match.js 결과에 점수차 전송·'+23P (63/100P)' 표시, 로비 등급 카드 P 표시. 로컬 D1 마이그레이션 적용, 운영은 배포 때 --remote 필요.
+- 2) 대시: match.js dashInput - 0.3초 동안 사인 곡선으로 최대 2.1배까지 올랐다 내려오고 방향도 섞임(키보드·마우스·모바일, 오프라인·온라인 예측 공통). room.js는 연속 boost(1~2.2) 수용. court.js poseOwn: 대시 속도에 따라 몸 앞 기울기·보폭·발 높이 보간.
+- 3) 카메라: court.js chase에 임계 감쇠 스프링(위치·속도 유지)으로 anchorX/Z·lift·zoom 이동, 'needed' 강제 스냅 제거(필요하면 빠른 스프링). 단식은 데드존 0.5 m·추종 0.78로 더 따라감. GPT의 복식 후방 카메라 기준(수비 줌 유지·파트너 포함)은 유지.
+- 4) 파트너 AI: 수비 자리 목표를 0.3초마다 다시 읽고 0.35 m 넘게 바뀔 때만 따라감(레슨 제외).
+- 6) 발 위치: 사람 타구는 발(선수 위치)과 타점 바닥 거리 0.55 m 이내면 그대로, 1.45 m면 파워·속도 −22%(입력 방식·온라인 공통). 키보드의 예전 거리 보정은 이것으로 대체.
+- 7) 투명벽: launch 목표 x의 코트 안쪽 고정 제거(±반폭+1.2 m까지 계산), 고른 코스는 라인 0.08 m 안쪽까지. EARLY/LATE로 끝까지(|aim|>0.85) 겨누면 0.4 m 밖까지, 삑샷은 거기서 더 흔들려 실제 아웃 가능. PERFECT·GOOD·BAD 정상 타구는 안쪽 유지(기존 테스트 통과).
+- 8) game/audio/impact-audio.js: 샷별 프로필(샘플·피치·음량·밝기) + 합성 레이어(낮은 thump, crack, PERFECT ping, 커트 swish, 삑샷 clack). 판정별 음색: PERFECT 밝고 큼, GOOD/BAD 보통, EARLY/LATE 둔하고 작음, 삑샷은 둔탁한 프레임 소리. 파워 샷은 더 크고 낮은 울림. 새 녹음 파일 없음(라이선스 변화 없음). soundProfile() 순수 함수.
+- 테스트: tests/core.test.mjs 신규(타구 번호, 발 위치 파워, 아웃 가능/PERFECT 안쪽, 파트너 지연, 타구음 프로필), tests/ranks.test.mjs 포인트제로 교체. npm test 113/113, build, wrangler --dry-run.
+- 브라우저: 온라인 2인(키보드 A·마우스 B) 이동·롱 서브 동기화·콘솔 오류 0, 레슨 목록 창 동작, 연습 키보드 이동·대시·쇼트 서브. 미확인: 실제 소리 청취(자동 브라우저는 오디오 출력 확인 불가), 높은 공에서의 키 안내 실화면, 카메라·대시 체감.
+- 커밋·배포하지 않음(운영 반영 시 D1 0003 --remote 먼저). writer: Claude.
+
+## GPT · 프로필용 홀로그램 선수증
+사용자의 두 번째 참고 이미지에서 원본 선수증을 투명하게 분리했다. docs/profile-pass/의 original-cutout.png와 reference-cutout.svg가 원본 외곽판, player-pass.png와 player-pass-base.png가 리본을 정리한 재제작 예시 및 개인화 바탕이다. blueprint.html에 기준 좌표, 텍스트 맞춤, 8단계 등급 선택과 320px 표시 예시를 구현했다. PNG 알파 채널 및 원본 외곽을 확인했고, 브라우저에서 긴 이름과 실업 선수 등급이 지정 폭 안으로 들어가는 것을 검증했다. 프로필 적용을 위한 설계 단계로 실제 계정 연결은 이후 적용 범위다. writer GPT.
+
+## GPT · 홀로그램 선수증 정면
+사용자 요청에 따라 선수 자세와 홀로그램 소재를 기준으로 정면 바탕을 생성했다. docs/profile-pass/player-pass-front-base.png와 같은 바탕에 이름·등급을 합성한 player-pass-front.png는 1586×992 투명 PNG다. blueprint.html을 정면 기준 좌표로 변경했다. 브라우저에서 설계도 표시와 이름·등급을 확인하고 완성 PNG를 시각 확인했다. 실제 프로필 연결은 별도다. writer GPT.
+
+## 2026-12-05 GPT · 실제 게임 공원 로비와 입장 영상
+
+- 기준선은 albacore의 lab/ui 최신 공원 강변 v2, 원화 간판 호버, 축소 프로필, 대회장·레슨장·상점 영상이다. 사용자 요청에 따라 실제 게임의 루트 페이지에 이식했다. 실험실의 가상 이용자·장비와 시뮬레이션 경기 대신 기존 계정·승급·실제 경기와 장비 저장을 사용한다.
+- 변경 파일은 index.html, lobby/home.js, lobby/park.js, lobby/park.css, lobby/park-avatar.js, lobby/park/의 런타임 이미지·영상 15개, game/screen/match.js의 공원 입장 경로, dev-server.mjs, tools/build-playtest.mjs, .gitignore 및 이 기록이다. 실서버에서 집계하지 않는 세 가지 현황은 대시로 표시한다. 싱글 정규전은 게임의 21점 기준을 유지한다.
+- 검증: localhost:5173/ Chromium에서 프로필 접힘/펼침, 단식 정규전 실제 서브 진입, 복식 AI 연습 B조 상대·C조 파트너 15점, 헤어핀 레슨 시작, 상점 영상 종료·WebGL 모델과 라켓 12종·신발 탭, 입장 취소 뒤 레슨 접수, 멀티 친구·빠른 대전 메뉴를 확인했다. 390×844 터치 에뮬레이션에서 루트→신청→영상→/m/ 실제 서브 진입 확인. 영상 바이트 범위 206 확인. 화면 기록 .cache/park-game-lobby.png, .cache/park-game-academy.png.
+- node --check, npm test 113/113, node tools/build-playtest.mjs 성공. 배포 산출물에 공원 자산 15개 포함. 실제 휴대폰·다중 사용자 온라인 랠리는 이번 확인 범위 밖이다. 로컬 게임 적용 완료, 운영 배포 전. writer GPT.
+
+## 2026-12-05 GPT · 승인된 공원 UI/UX 전체를 실제 게임에 연결
+
+- 기준선과 결정. 사용자가 albacore 작업공간의 `lab/ui` 최종 공원 화면·입장·경기 표시를 선택했다. 그 화면 안에서 기존 PC·모바일 실제 코트를 실행한다. 위의 부분 이식 기록을 대체한다.
+- 화면과 진입. `index.html`, `lobby/park.js`, `park.css`, `park-avatar.js`, `park/` 자산, `home.js`·`home.css`, `play/index.html`, `m/index.html`, `game/screen/entry.js`·`match.js`·`court.css`. 종목 신청서·도장, 건물 영상, 대결 선수증, 경기 설정·점수·타구 판정·결과, 공원 복귀를 연결했다. 상점에서 미보유 장비도 미리 착용할 수 있고 보유 장비만 저장한다. 코트는 신청 단계에서 미리 준비하고 같은 인스턴스로 경기한다.
+- 실제 데이터. `lobby/accounts.mjs`, `game/rules/ranks.js`, `game/online/online.js`, `server/src/{accounts,index,room,queue}.js`와 계정 테스트. 실제 전적·등급 및 대기/코트 수를 사용하며, 친구 접속은 준비 중으로 안내한다. 공원 대회는 15점 기준이며 이전 등급 점수 계산을 사용한다. 레슨은 연속 랠리에서도 샷마다 세 번째 리턴을 치면 선택한 다음 샷으로 넘어간다. 완료 카드에 리턴 횟수와 PERFECT 횟수를 각각 표시한다.
+- 검증. 싱글 서브부터 실제 0 대 15 결과·프로필 반영, 두 브라우저의 친구 방 입장·서브 동기화, 빠른 매칭 대기·경기·종료 집계, 복식 AI 연습, 선택한 드롭→클리어 순서로 키 입력 6리턴 후 완료, 상점 피팅, 390×844 모바일 에뮬레이션에서 터치 코트 입장과 설정 복귀를 확인했다. `npm test` 113/113, `node tools/build-playtest.mjs` 및 Worker `wrangler deploy --dry-run` 성공. 검증 화면은 `.cache/park-final-*.png`.
+- 실행 환경. 공원·멀티·계정 통합 서버 http://localhost:5174/ (로컬 Worker 8787). 로컬 SQLite 개발 서버는 5173. 운영 배포는 사용자 결정으로 보류했다. 실물 모바일과 운영 환경은 미검증. 정적 제공 파일은 `dev-server.mjs`, `tools/build-playtest.mjs`, `.gitignore` 기준. 다음 단계는 로컬 체감 확인. 담당 writer GPT/Codex.
+
+## 2026-12-06 GPT · 공원 신청 횟수, 경기 HUD와 이동, 네트 놓기와 파워 스매시
+
+- 사용자 기준. 로비와 경기 표시의 디자인은 공원 최종본, 경기 표시의 위치·내용은 공원 이식 전 실제 코트 기준. 신청서 번호는 모든 모드에서 실제 경기가 시작된 횟수다. 입장 영상·취소·재접속 준비만으로는 증가하지 않는다. 계정은 경기 ID로 중복을 제거하며 기존 등급·온라인 기록을 가져왔다. 게스트는 이 브라우저의 기록을 사용한다. 과거에 저장하지 않던 연습·레슨·중도 종료 이력은 소급할 수 없다.
+- 이미지와 화면. 세 간판 원화 안쪽 치수와 기울기에 맞게 글자와 셔틀을 한 면으로 조정했다. 보내 준 8번 배너에서 선수와 테두리를 그대로 쓰고 이름·등급을 실시간 표시한다. 코트 좌우 바깥에 배치하고 옆 공간이 모자라면 머리 위로 올린다. 원래 점수·코스 키·미니맵·게이지·라켓 옆 타구명·레슨 안내를 공원 스타일로 복원하고 중복 로그·중앙 대형 타구 글자·대시 이펙트를 제거했다.
+- 렌더·입력. 물리 상태 앞뒤를 보간하여 오프라인 선수·콕을 그린다. 발밑 원을 같은 3D 시점의 코트 바닥에 그린다. 온라인 서브 위치·사이드라인 경계를 서버와 맞추고 샷 뒤 방향키는 160 ms 조준 후 이동을 재개한다. 키 안내의 궤적 계산 반복과 관중 애니메이션 비용을 줄이고 렌더링이 지속적으로 밀릴 때만 3D 해상도를 조절한다. 화면 글자는 원래 해상도로 렌더링한다.
+- 샷. 네트 앞 E는 높이에 관계없이 헤어핀 또는 좌우 크로스 헤어핀. 드라이브와 스매시는 계속 충전하며 100%를 소비하는 타구는 스매시뿐이다. 콕이 맞는 위치에서 비행 방향으로 민트·금색 빛과 짧은 원을 표시한다. 웹 브라우저에서 검사 도구로 100%로 설정한 뒤 실제 스매시 입력으로 boost와 임팩트 애니메이션을 확인했다.
+- 변경 파일. index.html, lobby/{park.js,park.css,park/player-banner.png,accounts.mjs}, game/{screen/match.js,screen/court.css,render/court.js,render/crowd.js,rules/simulation.js,rules/ranks.js,guide/guide.js}, server/{src/accounts.js,src/room.js,migrations/0004_play_entries.sql}, tests/{lobby,third,three-keys}.test.mjs, docs/keyboard-controls.md, 이 기록.
+- 검증. 정규·AI 연습 단식/복식, 헌볼 레슨, 두 창으로 친구·빠른 대전 단식/복식 이동과 코트 상태, 모바일 390×844 실제 터치 이벤트 이동, 신청서 번호 증가 및 계정 API 중복 방지 테스트. npm test 113/113, 정적 빌드와 Worker dry-run 성공. 로컬 D1 0004 적용. 화면 기록 .cache/detail-{signs,game,power,touch}.png. 통합 서버 http://localhost:5174/. 실물 모바일·원격 네트워크·4대 실기기 복식은 미검증. 운영 배포는 유보. 담당 writer GPT/Codex.
+- 마지막 온라인 복식 확인은 같은 PC 브라우저 2개에서 각각 2초간 진행했다. 친구 방은 2.37 m 이동·프레임 간격 95백분위 25.0 ms, 빠른 방은 1.96 m 이동·16.7 ms였고 양쪽에서 서브 뒤 랠리를 확인했다. 실제 네트워크 지연을 분리해서 측정한 값은 아니다. 점수 전환 중 누른 방향키도 다음 서브까지 기억한다.
+
+## 2026-12-06 · Claude · 코덱스 인계(사용량 한도) — 12-05 두 메시지 마무리
+
+- 인계: 코덱스가 2026-12-06 09:59 사용량 한도로 중단(세션 로그 task_complete error). 이후 파일 쓰기 없음 확인 후 writer Claude. 남은 범위는 사용자의 12-05 메시지 두 개(① 버벅거림·간판 정렬·3-2-1 삭제·배너 화살표·점수판 왼쪽 위·설명글 제거·기술명 한글/색/박스 제거, ② 인게임 컨셉·선수/파트너/상대 배너·단식/복식 시작 대형과 서브 전 자유 이동·모바일 대시 위치와 버튼 위치 설정·기술명 타점 고정·파트너 방향 수비·모바일 공원 배경).
+- 코덱스가 이미 반영한 것(코드·화면으로 확인): 간판 가운데 정렬, 왼쪽 위 점수판(우리/상대), 경기 중 큰 안내 문구 제거(키 안내 줄만 유지), 기술명 한글(커트·언더·드라이브·드롭·스매쉬·클리어·푸쉬·크로스 헤어핀)·판정 색(EARLY/LATE 빨강, GOOD/BAD 주황, PERFECT 초록)·박스 제거·타점 위치에 고정 후 사라짐, 선수 배너, 시작 대형(복식: 서브/리시버 앞쪽·나머지 뒤 가운데, 단식: 각자 서비스 코트)·서브 전 서버·리시버 제외 자유 이동(서버와 동일 규칙), 파트너가 자기 쪽 공을 맡고 그쪽으로 수비, 모바일 대시 버튼을 다른 버튼 가까이·버튼 위치 편집(game/screen/touch-layout.js, park 설정), 모바일 세로 공원 배경(lobby/park/park-mobile.webp, 레슨장 오른쪽 위·대회장 왼쪽 가운데·상점 오른쪽 아래).
+- Claude 마무리: lobby/park.js 멀티 대결 카드의 3·2·1·시작! 카운트다운 삭제(카드만 0.5초 뒤 시작). server/wrangler.toml ALLOWED_ORIGINS에 localhost/127.0.0.1:5174 추가 - 공원 통합 서버(5174)에서 친구 방 만들기가 403('이 주소에서 요청할 수 없습니다')으로 막히던 문제. 운영 주소 목록은 그대로.
+- 검증: npm test 115/115, build, wrangler --dry-run. ego-browser 5174: 친구 방 생성(코드 발급) → 두 번째 창 입장, 양쪽에서 상대 표시 확인. 코덱스 화면 기록 .cache/dec6-*.png(간판·점수판·모바일 로비·모바일 코트). 미확인: 두 창 실제 랠리(코덱스가 같은 날 앞서 확인), 실기기 모바일, 원격 네트워크.
+- 마이그레이션: 운영 반영 시 D1 0003(margin)·0004(play_entries) --remote 필요. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 키보드 전용, 배너, 모바일 배치, 크로스플레이, 라이브 공원
+
+- 사용자 지시(12-06): 키보드가 기본이며 마우스 조작 삭제. 배너는 닉네임 길이에 맞추고 입장할 때만 표시하며 가슴 높이 옆(모든 게임). 모바일 세로 공원 간판 위치, 모바일 배너를 더 옆으로. 대시 버튼은 점프 버튼으로 바꿔 놓기 오른쪽·올리기 왼쪽 아래에 두고, 대시는 조이스틱 같은 방향 두 번. 버튼 아래 상황별 기술 이름. 웹·모바일 서버 호환. 라이브 공원(메타버스): 접속자 자동 배회, 호버 프로필, 클릭으로 대화·대결 신청·프로필, 참고 이미지(구 머리+돔 몸통) 3D 아바타.
+- 마우스 삭제: lobby/park.js(조작 방식 설정·마우스 키 설정 제거, 항상 keyboard), game/screen/match.js(keyboardMode = !mobile, 마우스 키 상수 제거), play/index.html(조작 방식 select 제거), game/guide/guide.js(PC는 항상 키보드 안내), README·docs/keyboard-controls.md 문구. 시뮬레이션의 마우스 경로 코드(rules)는 남아 있으나 화면에서 쓰지 않는다.
+- 배너: park.js prepareBadges가 글자 폭을 재어 배너 폭 결정(이름 110~300 px, 터치 230 px 상한), 경기 시작 후 4초 표시·0.6초 페이드. match.js 앵커를 가슴 높이(.95 m + 점프)로.
+- 모바일: park.css 세로 간판 위치, touch-layout.js 점프 버튼 프리셋, court.css 선택자, match.js 점프 버튼(온라인은 {t:'jump'}), 버튼 아래 기술 이름(대기 중에는 기본 이름). 조이스틱 두 번 대시는 이미 있었고, 손을 뗐다가 다시 밀 때도 인식되게 touchUp에서 armed 초기화.
+- 크로스플레이: 서버 대기열·방은 기기 구분이 없다(queue.js 모드만 구분). 확인: 웹 1440×860과 모바일 에뮬레이션 844×390(터치, iPhone UA)이 공원 대결 신청→수락→같은 친구 방→경기 시작(모바일은 터치 조작 화면).
+- 라이브 공원(새 파일): server/src/park.js(Durable Object Park, 하이버네이션 소켓, 접속자 목록·입장/퇴장 방송, 대화·대결 신청·응답 중계, 초당 메시지 제한, 'ping'/'pong' 자동 응답), server/src/index.js(POST /api/park/enter → 티켓, GET /ws/park; 계정이면 등급·전적을 서버 기록으로), server/wrangler.toml(PARK 바인딩, migration v3). lobby/park-live.js(three.js 오버레이: 유광 파란 구 머리+돔 몸통, 내 아바타 민트 링, 공원 길 그래프 위 시드 기반 결정적 배회 - 위치를 주고받지 않고 모든 화면이 같은 경로를 재생; 호버 프로필 툴팁, 클릭 메뉴 대화하기/대결 신청/프로필 보기, 말풍선, 대화창, 대결 수락 시 수락자가 친구 방을 만들고 코드를 신청자에게 보냄). park.js 연결(friendMatch, room 이벤트의 코드 전달), index.html 배지 '공원 N명 접속'. dev-server.mjs·tools/build-playtest.mjs 허용 목록에 park-live.js 추가.
+- 검증: npm test 115/115, node tools/build-playtest.mjs(park-live.js 포함), wrangler deploy --dry-run(PARK 바인딩). Node 소켓 테스트로 입장·퇴장·대화(태그 제거)·대결·응답·ping 확인. ego-browser: 두 창이 같은 위치에서 걷는 것, 호버 툴팁, 메뉴, 대화(상대 말풍선·알림), 프로필 카드, 대결 수락→같은 방(TT75A 등)→양쪽 경기 시작, 온라인 경기 배너 4초 후 숨김. 화면 .cache/live-*.png.
+- 한계·미확인: 실기기 휴대폰, 원격 네트워크, 다수 동시 접속. 웹과 모바일 세로 공원은 그림이 달라 같은 사람이 각 그림의 다른 길을 걷는다(경로는 같은 시드). 게스트는 공원 이름이 '게스트1234' 형식으로 서버가 정한다. 대결 신청은 단식 15점만.
+- 운영 반영 시: D1 0003·0004 --remote, Worker 배포로 Durable Object migration v3(Park) 적용. 커밋·배포하지 않음. 로컬 서버 5173·5174를 재시작(허용 목록 반영). writer: Claude.
+
+## 2026-12-06 · Claude · 아바타 교체·가짜 유저 시뮬레이션, 배너 재설계, 대회 출전 승급, 개발자 가이드
+
+- 사용자 지시(12-06 2차): 아바타 색 무작위, 가짜 유저로 공원 시뮬레이션, 기준 이미지(둥근 머리+어깨·팔 있는 상반신) 디자인, 아주 미세한 둥실 모션, 라이브 렉·버벅임 재검토. 툴팁 등급을 이름 옆에. 배너는 화살표 삭제·검은 칸(선수 옆 머리 높이, 좌우) 배치·이름과 등급 길이에 맞는 여백 있는 길이(모든 게임). 멀티 대회 출전에 싱글과 같은 포인트 승급·강등(친구 대전 제외, 신규는 초심). 기능·서버 경로·로직·기획·설계도 .md 문서(이후 계속 갱신).
+- lobby/park-live.js 재작성: 합친 지오메트리 1개를 InstancedMesh로(몸 1 draw call, 그림자 1), 사람별 seed 색(colourOf), 떠 있기 4%·±1.5% 2.6초 주기, 걸을 때 살짝 기울기, 쉬는 지점 흩뿌리기, 프레임 건너뛰기 제거(매 프레임 렌더), 라벨은 transform만·크기 측정은 리사이즈 때만, 휴대폰 세로는 내 이름표만. 가짜 유저: ?bots=N(로컬 주소 기본 14, ?bots=0 끔) - 이 화면에만, 프로필·대화 자동 답·말풍선, 대결 불가.
+- 배너: index.html의 SVG 배너를 HTML(얼굴·이름·등급 알약)로 교체, park.css 새 스타일(글자 길이+여백, 화살표 없음), park.js 배치(머리 높이 1.6 m 앵커, 몸 반폭×3 바깥, 바깥쪽 우선·공간 없으면 반대쪽), 온라인 상대는 이름 표시. match.js 앵커 높이 1.6 m.
+- 대회 출전 승급: server/src/room.js finish - quick 방이면 계정마다 현재 등급으로 ranked_log('tour:<room id>', margin; 기권은 나간 사람만 목표점수 차 패배, 남은 같은 팀은 미기록). match.js onlineOver - 같은 applyResult로 결과 카드 before/after, 게스트는 localStorage 기록. park.js 신청서 문구. tests/tour-rank.test.mjs 3개.
+- 문서: docs/DEVELOPER_GUIDE.md 신규(기획·mermaid 설계도·화면 흐름·엔진·조작·등급·온라인·라이브 공원·저장 데이터·API/소켓/DO/D1 레퍼런스·변경 이력), README·SYSTEMS 링크와 오래된 문구(3연패 강등·마우스) 수정, AGENTS.md에 가이드 갱신 규칙 추가, .gitignore 허용 목록.
+- 검증: npm test 118/118, build, wrangler --dry-run. ego-browser: 데스크톱 공원 16명(가짜 14+실제 2) 색·모양·툴팁, 휴대폰 세로 공원, 단식·복식·모바일 경기 배너 위치, 대회 출전 2창 매칭 → 상대 이탈 기권승 → 결과 카드 +32.5P(32.5/100P)·게스트 기록. 화면 .cache/live2-*.png, banner-*.png, tour-result.png.
+- 미확인: 실기기, 계정으로 끝까지 친 대회 출전(서버 기록은 단위 테스트로 확인), 다수 실접속. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 배너 원본 디자인·위치, 라켓 크기, 레슨 방식, 아바타 팔 제거
+
+- 사용자 지시(12-06 3차): 배너는 빨간 칸 위치(선수 옆 머리 높이, 좌우)로, 디자인은 원본 그림(이미지 3) 그대로, 화살표는 선수 방향만 가리키고 크기 고정, 닉네임·등급 길이에 따라 길이만 변화. 라켓 크기를 모두 같게(큰 쪽). 레슨장 게임 배너 확인과 헌볼 레슨 코치 '코치님'. 아바타 팔 제거. 헌볼 레슨: 다음 레슨 안내 후 시작, 코치 공 사이 텀, 스매시·클리어·드롭만 코치가 받아치고 나머지(수비·헤어핀·언더·커트·드라이브)는 새 콕만 줌, 헤어핀은 네트 앞 무작위.
+- 배너: lobby/park/player-banner-frame.png 생성(원본 player-banner.png에서 패널+꼬리 모양으로 투명 처리, 박힌 글자는 기존 SVG와 같은 잉크 패널로 덮음, 260×61). park.css border-image 3분할(82|가운데|40), 오른쪽 배치 시 프레임만 좌우 반전(.flip). index.html 배너 마크업(이름 / 등급). park.js 배치: 꼬리 끝이 선수 쪽, 몸 반폭×1.1+4px, 같은 팀 상대 위치로 좌우 결정, 레슨은 나·코치만, 코치는 '코치님'(등급 숨김). match.js 앵커 1.35 m. 사용자 그림 빨간 칸과 PC 복식 화면 비교해 위치 맞춤. 휴대폰 배너 높이 25px.
+- 라켓: game/render/court.js RS 1.9 공통(PC 1.75→1.9), 다른 선수 GLB 라켓은 손잡이~줄 중심 길이를 내 라켓(0.455×RS)과 같게 배율 조정(이전 0.49×RS).
+- 레슨: match.js LESSONS rally 플래그(스매시·클리어·드롭만 true), 레슨 시작/전환 안내(.lesson-call, 2.8초, 'n / 전체'), 콕마다 1.5초 준비(FEED_GAP), 설명 문구. court.css 안내 스타일.
+- 아바타: lobby/park-live.js 팔 캡슐 제거.
+- 문서: docs/DEVELOPER_GUIDE.md 배너·헌볼 레슨·라켓 크기·아바타 절과 변경 이력 갱신.
+- 검증: npm test 118/118, build(프레임 이미지 포함), wrangler --dry-run. ego-browser: 단식·복식 PC, 모바일 가로 배너, 레슨(스매시→수비 순서 안내, 코치님 배너, 4초 뒤 숨김), 수비·헤어핀 레슨 안내 2.8초 후 첫 스매시·이후 약 3.5초 간격. 화면 .cache/banner3-*.png, lesson-*.png, live3-zoom.png.
+- 미확인: 사람이 직접 친 레슨 전환(3회 타격) 전 과정, 실기기. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 급수 색, 레슨 배너 왼쪽·코치님, 공원 메뉴 간격
+
+- 사용자 지시(12-06 4차): 공원 아바타 메뉴에서 닉네임과 급수 간격 벌리기. 레슨에서 코치 배너가 '초심'으로 뜸 → '코치님', 배너는 왼쪽. 급수별 색(초심 브론즈, D 실버, C 골드, B 하늘 플래티넘, A 파랑 다이아, 자강 보라 자수정, 실업 검정+빨강 일렁임, 국가대표 무지개 반짝임).
+- 원인: 헌볼 레슨은 이미 '코치님'이 나왔고, 사진 속 경기는 AI 연습(상대 이름 없이 등급만)으로 판단. AI 연습 상대도 '코치님 / 조'로 표시.
+- 변경: lobby/park.js(prepareBadges 이름·tier-fx, 같은 팀 없으면 왼쪽, bind data-tier, 카드 뒷면 등급), lobby/park-live.js(who() tier-fx, 메뉴·신청 창 .who 간격 11px), lobby/park.css(급수 색 블록, 배너 등급 칩), lobby/home.js·home.css(계정 패널 등급 칩, data-rank 색 제거), index.html(로비 배지·카드 등급 클래스), docs/DEVELOPER_GUIDE.md(배너 위치·코치님·급수 색 절, 변경 이력).
+- 검증: npm test 118/118, build ok. ego-browser: 8색 칩 캡처(.../scratchpad/tiers-a/b-crop.png), 공원 메뉴 간격, 헌볼 레슨(코치님·왼쪽), AI 연습 단식(코치님/실업 선수·왼쪽), AI 연습 복식(팀별 좌우).
+- 미확인: 실기기. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 닉네임 중복 확인, 상점 기타 탭, 마스터 아우라
+
+- 사용자 지시(12-06 5차): 가입 때 닉네임을 정하고 중복 확인 → 겹치지 않을 때만 계정 생성. 상점에 '기타' 추가(배너 꾸미기·닉네임 변경권·프로필 꾸미기). 내가 들어갈 때만 마스터로 자동 로그인, 마스터는 국가대표·모든 아이템·돈 9999·닉네임 아우라.
+- 결정: 닉네임을 아이디와 분리(아이디=로그인·저장 키, 닉네임=보이는 이름). 마스터 자동 로그인은 한 번 로그인한 기기에서 세션 1년 유지로 구현(비밀번호 없는 마스터 진입은 보안상 만들지 않음). 닉네임 변경권은 결제가 없어 지금은 마스터만 사용. 배너 꾸미기는 내 화면의 내 배너에만 적용(다른 선수에게 전송 안 함).
+- 변경: game/rules/nickname.js(신규), server/migrations/0005_nickname.sql(신규), server/src/accounts.js·index.js, lobby/accounts.mjs, lobby/home.js·home.css(가입 닉네임·중복 확인, 프로필 아이디 표시), lobby/park.js·park.css(닉네임 표시, 기타 탭, 꾸미기, 변경권 폼, 코인), game/rules/gear.js(BANNER_LOOKS·PROFILE_LOOKS·RENAME_TICKET), tests/lobby.test.mjs(닉네임·마스터 테스트), docs/DEVELOPER_GUIDE.md.
+- 로컬 D1: `wrangler d1 migrations apply mwg --local`로 0005 적용. 브라우저 확인용 계정(claude_test1)과 임시 세션은 지움.
+- 검증: npm test 119/119, build ok, wrangler --dry-run ok. ego-browser: 가입(아우라 거절→다른 닉네임 확인→가입), 기타 탭 3칸, 일반 계정 변경권 안내, 마스터(아우라·국가대표 무지개·코인 9999·변경권 폼·되돌리기 확인).
+- 미확인: 실기기, 배포 서버. 배포 시 0005 `--remote` 필요. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 창 디자인 통일, 급수 색 교체, 복식 이탈 AI 대체
+
+- 사용자 지시(12-06 6차): 로그인·일시정지 등 설정 창 디자인을 지금 UI 콘셉트에 맞게(내용 변경 없음). 멀티 복식에서 파트너가 나가면 AI를 각 급수 평균 실력으로 배치. 실업 선수와 국가대표 색 서로 바꾸기. 마스터 아이디·비번 안내(이전 대화 기록에서 확인해 답함, 문서에는 적지 않음).
+- 디자인: game/screen/court.css(경기 메뉴 dialog 남색 유리·금빛 테두리·금빛 주 버튼·둥근 메뉴 줄, 창 안에서만 --lime을 금빛으로), lobby/home.css(#account-panel 같은 스타일, 둥근 입력칸·금빛 버튼), lobby/park.css(설정 패널 금빛 테두리, 신청서 등급 메달에 급수 색). 내용·동작 변경 없음.
+- 급수 색: park.css data-tier 6=무지개(tier-rainbow), 7=검정+빨강(tier-blaze).
+- 복식 이탈: simulation.js release(id, rank)(HUMANS에서 빼고 자리별 AI 급수, AI 루프가 0번 자리도 처리), room.js averageRank·recordLeaver·leave(파트너가 남으면 AI 대체, 나간 사람만 기권패 기록), 시작 AI도 평균 급수(예전 B조 고정). match.js callout으로 "AI ○○조가 대신합니다" 안내.
+- 검증: npm test 121/121(tour-rank 2개 추가), build ok, wrangler --dry-run ok. node 시뮬레이션: 네 자리 모두 release 후 AI 랠리 정상(7:15 종료, 자리별 30~43타). ego-browser: 계정 창, 일시정지 메뉴, 설정 패널 캡처.
+- 미확인: 실제 4인 온라인 경기에서 이탈 상황, 실기기. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Codex · 경기 선수 디자인
+
+- 기준선은 사용자가 선택한 후면 사진과 기존 스윙·풋워크다. Blender 4.2에서 둥근 짙은 머리, 흰 두 줄 파란 반팔, 검은 반바지, 둥근 코트화를 만들었다. 앞머리와 눈은 사진에 보이지 않아 디자인한 부분이다.
+- 파일은 game/assets/club-player.glb, game/assets/source/build_club_player.py 및 같은 폴더의 club-player-rear.png·club-player-front.png, game/render/figure.js·court.js, game/rules/gear.js, lobby/park-avatar.js, tests/club-player.test.mjs, docs/DEVELOPER_GUIDE.md와 이 기록이다.
+- 검증은 npm test 123/123, playtest 빌드, 실제 Chromium에서 복식 AI 연습(본인 롱 서브 후 랠리, AI 3명)과 상점 피팅 렌더다. 경기 캡처는 .cache/club-player-match.png에 있다. 데스크톱·모바일 모델 스케일에서 양팔과 양다리의 접합점 일치를 수치로 검사했다.
+- 완성 범위는 경기 선수와 상점 피팅이다. 모바일 실기기와 외부 배포는 검증하지 않았다. writer는 Codex다.
+
+## 2026-12-06 · Claude · 매치 로딩 화면, 이름·메달 글자 맞춤
+
+- 사용자 지시(12-06 7차): 로그인 후 선수 카드 이름이 잘림 → 긴 이름은 글자 크기를 줄여 맞추기. 신청서 등급 메달 글자(국가대표) 맞추기. 멀티·친구 대전 매칭 후 체육관 입장 전에 스케치대로 화면 추가(왼쪽 상대 팀 메달 2, 오른쪽 우리 팀 메달 2, 가운데 VS 꾸미기, 아래 로딩 게이지) → 서버·로딩·안정화되면 입장 애니메이션. 배경은 참고 그림 4장(터널·콜룸·체육관 입구·레드 vs 블루) 콘셉트로 무작위.
+- 변경: lobby/park-vs.js(신규: showMatchLoading, 배경 4종 - 터널·콜룸은 인라인 SVG, 입구는 arena-0.jpg, 대결은 arena-in.jpg+빨강/파랑 빛), lobby/park.js(matchLoading, submitArena 순서 변경 - 로딩 → 입장 영상 → 경기, 기존 showVS 제거, fitScale/--fit), index.html(#vs 구조), lobby/park.css(로딩 화면, 이름·등급·메달 --fit), dev-server.mjs·tools/build-playtest.mjs(park-vs.js 허용), docs/DEVELOPER_GUIDE.md.
+- 한계: 참고 그림처럼 손으로 그린 일러스트를 새로 만드는 이미지 생성 도구가 없어, 배경은 SVG 그림과 기존 원화로 구성. 그림 파일이 생기면 backdrop()에서 교체.
+- 검증: npm test 123/123, build ok. ego-browser: 배경 4종 캡처(.../scratchpad/vs-all.png), 친구 대전 두 창 실제 흐름(제출 후 1.4초 로딩 화면 → 약 3초 게이지 100% → 입장 영상 → 경기 화면), 카드 이름 아우라/긴 이름 축소, 신청서 메달 국가대표 한 줄. 테스트로 생긴 로컬 online_results 2행 삭제.
+- 개발 서버 2개(5173·5174, MWG_WORKER) 재시작(새 파일 허용 목록 반영). 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 로딩 배경 원본 그림, 레슨 배너·키 안내, 점수판 닉네임, 채팅·LAB 위치, Codex 작업 인계
+
+- 사용자 지시(12-06 8차): 헌볼 레슨은 코치 배너 왼쪽·내 배너 오른쪽. 레슨 설명을 "키보드 무엇을 눌러 보세요" 식으로. 공원 채팅은 오른쪽 아래, 변경 노트는 왼쪽 아래. 로딩 배경은 참고 그림 4장을 버튼만 빼고 그대로. 점수판 크게, 온라인이면 닉네임(복식 "나/파트너"·"상대1/상대2", 단식 "나"·"상대"). 모바일에도 모두 반영. 코덱스가 하던 작업 이어받기.
+- Codex 인계: 기록되지 않은 Codex 작업(game/render/park-miniatures.js 신규, lobby/park-live.js 미니어처 사용, 16:04~16:06 수정)을 확인. 공원에 클럽 선수 미니어처가 콘솔 오류 없이 그려지고 npm test 통과. 내용은 DEVELOPER_GUIDE 9절 "아바타와 성능"에 문서화. 이 파일들의 writer는 이번 작업부터 Claude(park-live.js는 채팅 위치 CSS만 수정).
+- 변경: lobby/park-vs.js(배경을 그림 파일로, SVG 배경 삭제), lobby/park/vs-tunnel·vs-callroom·vs-entrance·vs-versus.webp(신규, 참고 그림 55~58.png에서 버튼·사용자 표시 제거, 1600px), lobby/park.css(배경 CSS 정리, versus 배경에서 화면 VS 숨김, LAB 왼쪽 아래), lobby/park-live.js(.live-chat 오른쪽 아래), lobby/park.js(레슨 배너 방향, 온라인 빈 자리 AI 배너 급수=방 평균), game/screen/match.js(LESSONS how() 키/버튼 안내, roster·scoreNames 점수판 닉네임), game/screen/court.css(점수판 확대·닉네임 말줄임, 모바일 파워 게이지·HUD를 점수판 아래로), docs/DEVELOPER_GUIDE.md.
+- 이미지 처리: 스크래치패드 vsbg/clean.py(OpenCV). 터널은 벽 패널을 세로로 이어 채움, 콜룸 안내판은 빈 LED 화면으로, 대결 그림은 인페인팅. 입구 그림은 버튼이 없어 그대로. 그림 속 로고·"D조"·"우리 12/상대 10"은 버튼이 아니라 남김.
+- 검증: npm test 123/123, node --check 통과. ego-browser: 배경 4종(PC)·2종(모바일 844×390) 캡처, 친구 대전 두 창 실제 경기(복식 "아우라 / AI"·"아우라 / AI", 모바일 단식 "아우라"·"아우라"), 헌볼 레슨 PC(W(공격) 키 안내)·모바일(공격/놓기 버튼·이동 스틱 안내) 코치 왼쪽·나 오른쪽, 채팅 오른쪽 아래·LAB 왼쪽 아래(PC·모바일). 모바일 점수판과 파워 게이지 겹침을 찾아 수정 후 재확인.
+- 미확인: 실기기, 4인 실제 온라인, 세로 모바일 점수판. 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 급수 색 재교체(루비), 로딩 배경 3종, 배너·안내 문구 모바일 정리
+
+- 사용자 지시(12-06 9차): 국가대표·실업 선수 색을 다시 바꾸고 실업 선수는 빛나는 빨강(루비). 레드 vs 블루 배경 삭제(3종), VS의 S 잘림 확인. "21점" 표시 수정. 모바일 배너 위치를 웹 기준으로(멀티·싱글·레슨), 안내 문구를 아래로. 모바일 가로·세로 모두 확인.
+- 확인: "복식 · 21점"은 지난 확인 때 테스트 스크립트에 넣은 임시 문구였다. 실제 화면은 park.js에서 "복식 · 15점 · 친구 대전"이며 실제 친구 대전 두 창으로 다시 확인(경기 안 점수 설정도 15점).
+- 배너: 측정해 보니 웹과 모바일은 이미 같은 규칙이었고, 사진(AI 연습 단식)은 "같은 팀이 없으면 둘 다 왼쪽" 규칙 때문이었다. 레슨과 같게 같은 팀이 없으면 상대 왼쪽·나 오른쪽으로 바꿈(park.js park-player-anchors). 복식은 그대로(짝의 왼쪽 선수 왼쪽, 오른쪽 선수 오른쪽).
+- 변경: lobby/park.css(급수 6 루비 tier-ruby, 7 무지개, VS 여백, versus 규칙 삭제), lobby/park-vs.js(BACKDROPS 3종), lobby/park/vs-versus.webp 삭제, lobby/park.js(배너 방향), game/screen/court.css(모바일 #match-hud 아래 가운데, 세로는 조작 버튼 위), docs/DEVELOPER_GUIDE.md.
+- 검증: npm test 123/123, build ok. ego-browser: 레슨·단식·복식 × 844×390·667×375·390×844 배너 방향 측정(모두 상대 왼쪽·나 오른쪽, 복식 짝 좌우), 웹 1440×810 동일, 모바일 가로·세로 로딩 화면, 안내 문구 위치, 급수 8색 견본, 실제 친구 대전 로딩(VS 전체 보임, 15점).
+- 미확인: 실기기(사용자가 조작 버튼 위치를 옮긴 경우 세로 안내 문구 위치). 커밋·배포하지 않음. writer: Claude.
+
+## 2026-12-06 · Claude · 공원 길 전체·건물 출입, 서버 최적화·부하 시험, 배포
+
+- 사용자 지시(12-06 10차): NPC가 건물에 들어갔다 나오는 모션. 체육관 왼쪽 길·강변 길 등 그림의 길은 모두 걸어 다니게. 100명이 접속해도 렉·버퍼링 없게 서버 안정화·최적화(경기 포함). 그다음 배포.
+- 공원: lobby/park-live.js 길 그래프를 그림 위 격자로 다시 찍음(웹 31개·모바일 20개 노드, 기존 노드 중 잔디 위에 있던 것 수정). 문 노드(웹 AD·D·SD, 모바일 AD·LD·SD)에서 작아지며 들어가 5~15초 뒤 나옴(walker shown, 안에 있는 동안 그림·이름표·클릭 숨김). 씨앗 기반이라 모든 화면이 같음.
+- 서버: room.js 스냅샷 숫자 소수 4자리(1.5KB→1.1KB), park.js 접속자 목록 캐시, accounts.js·index.js D1 읽기 병렬. tools/load-test.mjs(신규) 부하 시험.
+- 검증: npm test 123/123, build ok, wrangler --dry-run ok. 부하 시험(로컬): 공원 100명 전원 입장 p95 0.5초, 복식 방 25개·100명 전원 시작·스냅샷 41.6/s·간격 p99 49ms·최대 78ms·100ms 초과 0회. 2배 부하도 전원 시작(로컬 단일 프로세스라 31/s). ego-browser: 웹 공원 bots=60 - 새 길(왼쪽 산책로·강변 길·레슨 코트)에서 걷고 문으로 드나듦(30초 동안 안에 있는 사람 1~9명), 모바일 세로 공원 확인.
+- 배포: 운영 D1에 0003·0004·0005 적용(--remote). mwg-server 배포(버전 1249099b-0d03-415e-ad35-4a7d94ae621d). main 커밋·푸시 → Vercel 자동 배포. .gitignore에 tools/load-test.mjs, tests/club-player.test.mjs 허용 추가. 이번 커밋에는 아직 커밋되지 않았던 12-05~06 공원 로비·닉네임·Codex 경기 선수 작업이 모두 포함됨.
+- 미확인: 실기기, 운영 환경에서 실제 100명 동시 접속(로컬 부하 시험만). 경기 중 연결이 끊긴 사람의 재접속 기능은 없음(끊기면 기존 규칙대로 기권/AI 대체). writer: Claude.

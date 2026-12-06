@@ -26,6 +26,8 @@ motion-lab/review/
 !/lobby/photos/
 !/lobby/photos/*.webp
 !/lobby/photos/credits.json
+!/lobby/park/
+!/lobby/park/*
 !/lobby/icons/
 !/lobby/icons/*.png
 !/manifest.webmanifest
@@ -37,12 +39,16 @@ motion-lab/review/
 !/tests/third.test.mjs
 !/tests/focus.test.mjs
 !/tests/racket-face.test.mjs
+!/tests/core.test.mjs
+!/tests/tour-rank.test.mjs
+!/tests/club-player.test.mjs
 !/tests/three-keys.test.mjs
 !/tests/gear.test.mjs
 !/tests/pressure.test.mjs
 !/tests/player-motion.test.mjs
 !/tools/
 !/tools/glb-node.mjs
+!/tools/load-test.mjs
 !/tools/build-guide.py
 
 # README and its screenshots
@@ -60,6 +66,7 @@ __pycache__/
 !/lobby/sync.js
 !/tests/multiplayer.test.mjs
 !/docs/keyboard-controls.md
+!/docs/DEVELOPER_GUIDE.md
 !/docs/multiplayer-plan.md
 !/server/
 !/server/package.json

@@ -60,3 +60,18 @@ for (const humans of [[0, 2], [0, 2, 1, 3], [0, 2, 1]]) test(`doubles with human
   assert.ok(hitters.some(id => humans.includes(id) && id !== 0), `another human hit: ${hitters}`);
   for (const id of hitters) assert.ok([0, 1, 2, 3].includes(id));
 });
+
+test('service formation fixes the diagonal pair and allows both doubles partners to move', () => {
+ for(const singles of [false,true]){
+  const g=createMatch({...defaults,singles,humans:singles?[0,2]:[0,1,2,3]});
+  g.start(0);const s=g.s,before=s.players.map(({x,y})=>({x,y}));
+  assert.equal(before[0].x,-before[2].x);assert.equal(before[0].y,-before[2].y);
+  assert.ok(Math.abs(before[0].x)<defaults.width*.15);
+  if(!singles){assert.equal(before[1].x,0);assert.ok(before[1].y<before[0].y);}
+  for(let i=0;i<24;i++)g.tick(1/120,{x:1},{1:{x:-1},2:{x:1},3:{x:1}});
+  for(const id of [s.server,s.receiver])assert.deepEqual({x:s.players[id].x,y:s.players[id].y},before[id]);
+  if(!singles){assert.ok(s.players[1].x<-.5);assert.ok(s.players[3].x>.5);}
+  g.swing('fore',[],.1,{force:{type:'long',power:.8}});
+  g.tick(1/120,{x:1},{2:{x:1}});assert.ok(s.players[0].x>before[0].x);assert.ok(s.players[2].x>before[2].x);
+ }
+});

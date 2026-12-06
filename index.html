@@ -1,32 +1,153 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b1820"><link rel="icon" type="image/png" sizes="32x32" href="/lobby/icons/mwg-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/lobby/icons/mwg-192.png"><link rel="apple-touch-icon" href="/lobby/icons/mwg-180.png"><link rel="manifest" href="/manifest.webmanifest"><title>Minton Web Game · 게임 로비</title>
-<link rel="stylesheet" href="/lobby/home.css"><link rel="preload" href="/lobby/photos/arena.webp" as="image">
-</head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1830">
+<title>Minton Web Game · 배드민턴 공원</title>
+<link rel="icon" type="image/png" href="/lobby/icons/mwg-32.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
+<link rel="stylesheet" href="/lobby/park.css">
+<link rel="preload" href="/lobby/park/park-riverside-v2.webp" as="image">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/lobby/home.css"></head>
 <body>
-<div class="backdrop" aria-hidden="true"></div>
-<header><a class="brand" href="/" aria-label="Minton Web Game 홈"><i aria-hidden="true"></i>Minton<span> Web Game</span></a>
-<nav aria-label="플레이어 메뉴">
-<button data-panel="friends" aria-label="친구 추가" title="친구 추가"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#user-round-plus"></use></svg></button>
-<button data-panel="alerts" aria-label="알림" title="알림"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#bell"></use></svg></button>
-<button data-panel="settings" aria-label="설정" title="설정"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#settings-2"></use></svg></button>
-<button class="account" id="account"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#user-round"></use></svg><span>로그인</span></button>
-</nav></header>
-<main><section aria-labelledby="lobby-title">
-<div class="kicker"><i></i> MATCH LOBBY</div><h1 id="lobby-title">코트 로비<span>.</span></h1>
-<div class="modes" aria-label="게임 모드">
-<a href="/play/" class="mode"><i><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#play"></use></svg></i><span><strong>게임 시작</strong><small>싱글·멀티 선택 · 21점 승급전</small></span><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#chevron-right"></use></svg></a>
-<a href="/play/?mode=practice" class="mode" data-direct><i><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#crosshair"></use></svg></i><span><strong>AI 연습</strong><small>훈련 모드 · 점수·파트너·상대 난이도 설정</small></span><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#chevron-right"></use></svg></a>
-<a href="/play/?mode=tutorial" class="mode" data-direct><i><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#sparkles"></use></svg></i><span><strong>튜토리얼</strong><small>샷을 골라 코치와 레슨 · 내 타이밍 익히기</small></span><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#chevron-right"></use></svg></a>
-</div>
-<div class="locker"><button data-panel="shop"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#shopping-bag"></use></svg>상점</button><button data-panel="profile"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#user-round"></use></svg>프로필</button><button data-panel="achievements"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#trophy"></use></svg>도전과제</button></div>
+
+<!-- ───────────── 1. 공원 로비 ───────────── -->
+<section id="lobby" class="scene is-on" aria-label="배드민턴 공원 로비">
+  <div class="park-view" id="park-view">
+    <div class="park" id="park">
+      <div class="park-cam" id="park-cam">
+        <img class="park-img" src="/lobby/park/park-riverside-v2.webp" alt="" draggable="false">
+        <div class="lamps" aria-hidden="true"></div>
+        <div class="petals" aria-hidden="true"></div>
+        <!-- 건물 간판: 원화 테두리 안에 셔틀과 이름을 함께 배치 -->
+        <img class="sign-halo" data-for="arena" src="/lobby/park/glow-arena.png" alt="" style="left:26.339%;top:25.137%;width:20.663%;height:28.051%">
+        <img class="sign-halo" data-for="lesson" src="/lobby/park/glow-lesson.png" alt="" style="left:63.967%;top:23.315%;width:13.010%;height:18.033%">
+        <img class="sign-halo" data-for="shop" src="/lobby/park/glow-shop.png" alt="" style="left:76.913%;top:47.905%;width:12.819%;height:18.944%">
+        <span class="sign-text" aria-hidden="true" data-for="arena" style="--cx:571;--cy:222;--width:262;--height:60;--rot:-6.0deg;--type:33"><svg class="ico"><use href="#i-shuttle"/></svg>대회 신청</span>
+        <span class="sign-text" aria-hidden="true" data-for="lesson" style="--cx:1091;--cy:180;--width:158;--height:40;--rot:5.1deg;--type:23"><svg class="ico"><use href="#i-shuttle"/></svg>레슨장</span>
+        <span class="sign-text" aria-hidden="true" data-for="shop" style="--cx:1294;--cy:322;--width:156;--height:41;--rot:7.5deg;--type:24"><svg class="ico"><use href="#i-shuttle"/></svg>상점</span>
+        <button class="sign" data-go="arena" style="--x:27.6%;--y:31.6%;--w:17.6%;--h:15.4%;--rot:-5deg" aria-label="대회 신청 · 15점 단판 대회 접수"><em class="sign-tip">15점 단판 · 싱글/멀티 대회 접수</em></button>
+        <button class="sign" data-go="lesson" style="--x:64.3%;--y:27.3%;--w:11.1%;--h:10.6%;--rot:3deg" aria-label="레슨장 · AI 연습과 헌볼 레슨"><em class="sign-tip">AI 연습 · 헌볼 레슨</em></button>
+        <button class="sign" data-go="shop" style="--x:77.4%;--y:52.3%;--w:10.9%;--h:10.9%;--rot:3.5deg" aria-label="상점 · 라켓 옷 신발"><em class="sign-tip">라켓 · 옷 · 신발</em></button>
+        <!-- 건물 자체도 눌림 -->
+        <button class="hit" data-go="arena" style="left:7%;top:8%;width:45%;height:58%" tabindex="-1" aria-hidden="true"></button>
+        <button class="hit" data-go="lesson" style="left:57%;top:18%;width:25%;height:30%" tabindex="-1" aria-hidden="true"></button>
+        <button class="hit" data-go="shop" style="left:73%;top:45%;width:18.5%;height:27%" tabindex="-1" aria-hidden="true"></button>
+      </div>
+    </div>
+  </div>
+  <nav class="portrait-park" aria-label="공원 시설">
+    <button data-go="arena"><svg class="ico"><use href="#i-shuttle"/></svg>대회 신청</button>
+    <button data-go="lesson"><svg class="ico"><use href="#i-shuttle"/></svg>레슨장</button>
+    <button data-go="shop"><svg class="ico"><use href="#i-shuttle"/></svg>상점</button>
+  </nav>
+  <img class="logo" src="/lobby/park/logo.png" alt="Minton Web Game" draggable="false">
+  <div class="topbar">
+    <button class="badge" id="badge" aria-label="내 프로필 열기" aria-describedby="badge-status">
+      <svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="badge-name" data-bind="name">게스트</span><i></i><span class="badge-tier tier-fx" data-bind="tier">초심</span>
+      <span class="badge-reveal"><span class="badge-live" id="badge-status"><span class="live-dot"></span><span><b id="live-q">—</b>명 대회 대기</span><span><b id="live-courts">—</b>코트 경기 중</span><span id="live-park"><b>—</b>명 공원 접속</span></span></span>
+    </button>
+    <button class="gear-btn" id="gear-btn" aria-label="설정"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg></button>
+  </div>
 </section>
-<figure id="spotlight" aria-hidden="true">
-<div class="picture"><img alt="" decoding="async"><img alt="" decoding="async"></div>
-</figure></main>
-<footer><div class="credit"><span>© Minton Web Game</span><a href="https://github.com/kimjm11034-boop" target="_blank" rel="noopener noreferrer">GitHub</a><a href="mailto:kimjm11034@gmail.com">kimjm11034@gmail.com</a></div>
-<div class="policies"><button data-panel="privacy">개인정보 처리방침</button><button data-panel="terms">이용약관</button><button data-panel="contact">문의하기</button></div></footer>
-<dialog id="panel" aria-labelledby="panel-title"><div class="panel-head"><button id="back" class="back"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#arrow-left"></use></svg>뒤로</button><h2 id="panel-title"></h2><button id="close" aria-label="닫기"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/lobby.svg#x"></use></svg></button></div><div id="panel-body"></div></dialog>
-<script type="module" src="/lobby/home.js"></script></body></html>
+
+<!-- ───────────── 2. 목적지(체육관·아카데미·상점) ───────────── -->
+<section id="dest" class="scene" aria-label="목적지">
+  <div class="cam" id="cam">
+    <video id="film" playsinline muted preload="auto"></video>
+    <img id="inside" alt="" draggable="false">
+    <div class="hotspots" id="hotspots"></div>
+  </div>
+  <div class="dest-shade"></div>
+  <button class="back" id="back"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg><span>공원으로</span><kbd>Esc</kbd></button>
+  <div class="dest-title" id="dest-title"></div>
+  <div class="board-wrap" id="board-wrap"></div>
+  <div class="shop-ui" id="shop-ui" hidden>
+    <div class="stage3d"><canvas id="avatar"></canvas><div class="stage-cap"><b data-bind="name">게스트</b><span>드래그해서 돌려 보기</span></div></div>
+    <div class="shop-panel" id="shop-panel"></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</section>
+
+<!-- ───────────── 3. 경기 화면 ───────────── -->
+<section id="match" class="scene" aria-label="경기 화면">
+  <div class="view" id="view">
+    <div id="court-host"></div>
+    <!-- HUD (화면 좌표) -->
+    <div id="power-impact" aria-hidden="true"><b></b><i></i><i></i><i></i></div>
+    <div class="nametag" id="nametag" hidden><b data-bind="name">게스트</b><i class="nt-sep" aria-hidden="true">/</i><span>초심</span></div>
+    <div class="chip-me" id="chip-me">나</div>
+    <div class="chip-mate" id="chip-mate">파트너</div>
+    <div class="countdown" id="countdown"></div>
+  </div>
+</section>
+
+<!-- ───────────── 4. 오버레이: 프로필 카드 · VS · 결과 · 설정 ───────────── -->
+<div class="overlay" id="profile" hidden>
+  <div class="lanyard-stage" id="card-stage">
+    <div class="id-card" id="id-card" tabindex="-1">
+      <div class="lanyard" aria-hidden="true"></div>
+      <div class="face front">
+        <img src="/lobby/park/pass.png" alt="" draggable="false">
+        <div class="holo"></div><div class="glare"></div>
+        <b class="card-name" data-bind="name">게스트</b>
+        <span class="card-tier tier-text" data-bind="tier">초심</span>
+      </div>
+      <div class="face back" id="card-back"></div>
+    </div>
+  </div>
+  <div class="profile-actions"><button id="account-open">로그인</button><button id="flip" title="카드를 눌러도 뒤집힙니다"><svg class="ico" aria-hidden="true"><use href="#i-flip"/></svg>기록 보기</button><button data-close>닫기 <kbd>Esc</kbd></button></div>
+</div>
+
+<div class="overlay vs" id="vs" hidden>
+  <div class="vs-bg"></div>
+  <div class="vs-stage">
+    <div class="vs-team them" aria-label="상대 팀"></div>
+    <div class="vs-mid"><div class="vs-mark">VS</div><small class="vs-kind"></small></div>
+    <div class="vs-team us" aria-label="우리 팀"></div>
+  </div>
+  <div class="vs-load" role="status"><div class="vs-load-head"><span class="vs-step">서버 연결…</span><b class="vs-pct">0%</b></div><div class="vs-bar"><i class="vs-fill"></i></div></div>
+</div>
+
+<div class="overlay result" id="result" hidden>
+  <div class="result-card">
+    <small id="res-kind">단식 · 15점 · 싱글 플레이</small>
+    <h2 id="res-title">승리</h2>
+    <div class="res-score"><small hidden>성공 리턴</small><b id="res-a">15</b><span>:</span><small hidden>PERFECT</small><b id="res-b">9</b></div>
+    <div class="res-points">
+      <div class="rp-head"><span>승급 포인트</span><b id="res-gain">0P</b></div>
+      <div class="rp-gauge"><i id="res-bar"></i><em id="res-ghost"></em></div>
+      <div class="rp-foot"><span id="res-now">0 / 100P</span><span id="res-next"></span></div>
+      <p class="rp-rule">점수 차에 따라 승리 +12~40P · 패배 −6~30P · 100P 달성 시 승급</p>
+    </div>
+    <div class="res-actions"><button data-act="again">다시 하기</button><button data-act="exit" class="primary">공원으로</button></div>
+  </div>
+</div>
+
+<div class="overlay settings" id="settings" hidden>
+  <div class="set-panel" role="dialog" aria-labelledby="set-title">
+    <header><h2 id="set-title">설정</h2><button data-close aria-label="닫기"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></header>
+    <div class="set-body" id="set-body"></div>
+  </div>
+</div>
+
+<button class="lab-fab" id="lab-fab" aria-controls="lab-notes" aria-expanded="false"><span>LAB</span> 변경 노트</button>
+<aside class="lab-notes" id="lab-notes" aria-label="변경 노트" hidden><header><b>변경 노트</b></header><div id="notes-body"></div></aside>
+<div id="account-tools"><dialog id="account-panel" aria-labelledby="panel-title"><div class="panel-head"><button id="account-back">뒤로</button><h2 id="panel-title"></h2><button id="close">닫기</button></div><div id="panel-body"></div></dialog></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2" fill="currentColor"/><path d="M3.8 21c.6-4.6 4-7 8.2-7s7.6 2.4 8.2 7z" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M13.9 2.3l.5 2.6a7.6 7.6 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a7.8 7.8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a7.6 7.6 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a7.6 7.6 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a7.8 7.8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a7.6 7.6 0 0 1 1.9-1.1l.5-2.6zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6M18 3v4h-4M6 21v-4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shuttle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.6h12.8l-3.6 11.2H9.2z"/><path d="M9.8 2.6l.9 11.2M14.2 2.6l-.9 11.2M7.2 7.6h9.6"/></g><path d="M8.6 14.6h6.8v1.6a3.4 3.4 0 0 1-6.8 0z" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="18.5" r="2.6" fill="currentColor"/><path d="M8.3 10.8l7.4-4M8.3 13.2l7.4 4" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l4.8 4.8L19.5 6.8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+<script type="module" src="/lobby/park.js"></script>
+</body>
+</html>

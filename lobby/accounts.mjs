@@ -3,12 +3,13 @@ import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { tiers, replay, legacyEvents } from '../game/rules/ranks.js';
+import { tiers, replay, rankedRecord, legacyEvents } from '../game/rules/ranks.js';
 import { isMaster, minPassword } from '../game/rules/masters.js';
+import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '../game/rules/nickname.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
-const week = 7 * 24 * 3600;
+const week = 7 * 24 * 3600, year = 365 * 24 * 3600, MASTER_COINS = 9999;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const deny = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
@@ -29,15 +30,25 @@ export function createAccounts(file) {
       id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS login_owner ON logins(account,id);
+    CREATE TABLE IF NOT EXISTS play_entries (account INTEGER NOT NULL REFERENCES accounts(id), match TEXT NOT NULL, PRIMARY KEY(account,match));
     CREATE TABLE IF NOT EXISTS ranked_log (
       account INTEGER NOT NULL REFERENCES accounts(id), match TEXT NOT NULL, rank INTEGER NOT NULL, won INTEGER NOT NULL, at INTEGER NOT NULL,
-      PRIMARY KEY(account,match)
+      margin INTEGER, PRIMARY KEY(account,match)
     );
     CREATE TABLE IF NOT EXISTS ranked_wins (
       account INTEGER NOT NULL REFERENCES accounts(id), match TEXT NOT NULL, rank INTEGER NOT NULL, at INTEGER NOT NULL,
       PRIMARY KEY(account,match)
     );
   `);
+  // Local databases made before 12-04 lack the margin column.
+  try { db.exec('ALTER TABLE ranked_log ADD COLUMN margin INTEGER'); } catch {}
+  // Nicknames (12-06, same as server/migrations/0005_nickname.sql).
+  try {
+    db.exec('ALTER TABLE accounts ADD COLUMN nickname TEXT COLLATE NOCASE');
+    db.exec("UPDATE accounts SET nickname=name WHERE nickname IS NULL AND lower(name) NOT IN ('kimjaemin','kimjaemin1')");
+  } catch {}
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_nickname ON accounts(nickname)');
+  db.exec("INSERT OR IGNORE INTO play_entries SELECT account,match FROM ranked_wins UNION SELECT account,match FROM ranked_log;");
   const attempts = new Map();
   function throttle(ip) {
     const now = Date.now();
@@ -50,14 +61,20 @@ export function createAccounts(file) {
     const wins = tiers.map(() => 0);
     for (const row of db.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account=? GROUP BY rank').all(account))
       if (tiers[row.rank]) wins[row.rank] = row.n;
-    const log = db.prepare('SELECT rank, won FROM ranked_log WHERE account=? ORDER BY at, rowid').all(account);
-    return replay([...legacyEvents(wins), ...log.map(e => ({ rank: e.rank, won: !!e.won }))]);
+    const log = db.prepare('SELECT rank, won, margin FROM ranked_log WHERE account=? ORDER BY at, rowid').all(account);
+    const events=[...legacyEvents(wins), ...log.map(e => ({ rank: e.rank, won: !!e.won, margin: e.margin ?? undefined }))];
+    const standing = replay(events);
+    if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(standing, { rank: tiers.length - 1, points: 100 });
+    return {standing,record:rankedRecord(events)};
   }
   function profile(account) {
-    const user = db.prepare('SELECT name FROM accounts WHERE id=?').get(account);
+    const row = db.prepare('SELECT name, nickname FROM accounts WHERE id=?').get(account);
+    const user = { name: row.name, nickname: displayName(row) };
     user.logins = db.prepare('SELECT at FROM logins WHERE account=? ORDER BY id DESC LIMIT 5').all(account).map(row => row.at);
-    user.standing = career(account);
+    Object.assign(user,career(account));
+    user.plays = db.prepare('SELECT count(*) AS n FROM play_entries WHERE account=?').get(account).n;
     user.master = isMaster(user.name);
+    user.coins = user.master ? MASTER_COINS : 0;
     return user;
   }
   async function readJson(req) {
@@ -82,7 +99,13 @@ export function createAccounts(file) {
       const now = Date.now();
       const session = db.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').get(tokenHash, now);
       if (req.method === 'GET' && action === 'me') return reply(200, { user: session ? profile(session.account) : null });
-      if (!['register', 'login', 'logout', 'result'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+      if (req.method === 'GET' && action === 'nickname') {
+        const nickname = cleanNickname(url.searchParams.get('name')), problem = nicknameProblem(nickname);
+        if (problem) return reply(200, { available: false, message: problem });
+        const taken = db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname);
+        return reply(200, taken ? { available: false, message: '이미 사용 중인 닉네임입니다.' } : { available: true, message: '사용할 수 있는 닉네임입니다.' });
+      }
+      if (!['register', 'login', 'logout', 'result', 'play', 'nickname'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
       if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
       if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -92,6 +115,13 @@ export function createAccounts(file) {
         cookie('', 0);
         return reply(200, { user: null });
       }
+      if (action === 'play') {
+        if (!session) deny(401, '로그인이 필요합니다.');
+        const {match} = (await readJson(req)) ?? {};
+        if (typeof match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(match)) deny(400, '경기 번호를 확인해 주세요.');
+        db.prepare('INSERT OR IGNORE INTO play_entries VALUES(?,?)').run(session.account,match);
+        return reply(200, db.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').get(session.account));
+      }
       if (action === 'result') {
         // A ranked single-player win counts once per match, only at the account's current tier.
         if (!session) deny(401, '로그인 후 계정에 등급이 저장됩니다.');
@@ -100,7 +130,17 @@ export function createAccounts(file) {
           deny(400, '경기 결과를 확인해 주세요.');
         // Every result is logged once per match (wins and losses - losses can demote, 12-04).
         const old = db.prepare('SELECT 1 FROM ranked_wins WHERE account=? AND match=?').get(session.account, result.match);
-        if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log VALUES(?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now);
+        const margin = Number.isInteger(result.margin) && result.margin >= 0 && result.margin <= 30 ? result.margin : null;
+        if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now, margin);
+        return reply(200, { user: profile(session.account) });
+      }
+      if (action === 'nickname') {
+        if (!session) deny(401, '로그인이 필요합니다.');
+        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) deny(403, '닉네임 변경권이 필요합니다.');
+        const nickname = cleanNickname((await readJson(req))?.nickname), back = nickname === MASTER_NICKNAME;
+        if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
+        if (!back && db.prepare('SELECT 1 FROM accounts WHERE nickname=? AND id<>?').get(nickname, session.account)) deny(409, '이미 사용 중인 닉네임입니다.');
+        db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account);
         return reply(200, { user: profile(session.account) });
       }
       throttle(req.socket.remoteAddress);
@@ -111,24 +151,29 @@ export function createAccounts(file) {
         deny(400, '아이디는 한글·영문·숫자·밑줄 2~20자, 비밀번호는 8~128자로 입력하세요.');
       let account = db.prepare('SELECT * FROM accounts WHERE name=?').get(name);
       const registering = action === 'register';
+      const nickname = registering && !isMaster(name) ? cleanNickname(data?.nickname) || name : null;
+      if (nickname) {
+        const problem = nicknameProblem(nickname); if (problem) deny(400, problem);
+        if (db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname)) deny(409, '이미 사용 중인 닉네임입니다.');
+      }
       const salt = registering ? randomBytes(16).toString('hex') : account?.salt ?? '00000000000000000000000000000000';
       const verifier = await derive(password, salt, 64);
       if (!registering && (!account || !timingSafeEqual(verifier,account.verifier))) deny(401, '아이디 또는 비밀번호를 확인하세요.');
-      const fresh = randomBytes(32).toString('hex');
+      const fresh = randomBytes(32).toString('hex'), age = isMaster(name) ? year : week;
       db.exec('BEGIN IMMEDIATE');
       try {
         if (registering) {
-          const insert = db.prepare('INSERT INTO accounts(name,salt,verifier) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING').run(name,salt,verifier);
+          const insert = db.prepare('INSERT INTO accounts(name,salt,verifier,nickname) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').run(name,salt,verifier,nickname);
           if (!insert.changes) deny(409, '이미 사용 중인 아이디입니다.');
           account = { id: insert.lastInsertRowid };
         }
         db.prepare('DELETE FROM sessions WHERE expires<=? OR token=?').run(now, tokenHash);
-        db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(fresh), account.id, now+week*1000);
+        db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(fresh), account.id, now+age*1000);
         db.prepare('INSERT INTO logins(account,at) VALUES(?,?)').run(account.id, now);
         db.prepare('DELETE FROM logins WHERE account=? AND id NOT IN (SELECT id FROM logins WHERE account=? ORDER BY id DESC LIMIT 20)').run(account.id, account.id);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
-      cookie(fresh, week);
+      cookie(fresh, age);
       reply(registering ? 201 : 200, { user: profile(account.id) });
     } catch (error) {
       if (!error.status) console.error('Account service:', error.message);

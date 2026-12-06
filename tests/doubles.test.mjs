@@ -245,7 +245,7 @@ test('rackethand, physical reach, distinct timing speeds and jumping on a fixed 
  }
  const perfect=play(0),late=play(.3);assert.equal(perfect.last,0);assert.equal(perfect.lastShot.hand,'fore');assert.equal(perfect.lastShot.type,'drive');assert.ok(perfect.lastShot.speed>late.lastShot.speed);assert.equal(play(0,true).last,2);
  assert.ok(contactQuality(.12)>contactQuality(.13));
- const g=createMatch({...defaults});g.start();g.jump();for(let i=0;i<40;i++)g.tick(1/120);assert.ok(g.s.players[0].jump>.6);
+ const g=createMatch({...defaults});g.start();g.swing('fore',[],.1,{force:{type:'long',power:.8}});g.jump();for(let i=0;i<40;i++)g.tick(1/120);assert.ok(g.s.players[0].jump>.6);
  for(let i=0;i<80;i++)g.tick(1/120);assert.equal(g.s.players[0].jump,0);
 });
 test('doubles AI serves, receives, swaps service courts and honors the doubles sidelines',()=>{

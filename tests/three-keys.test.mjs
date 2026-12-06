@@ -19,6 +19,8 @@ test('three shot keys pick the stroke from where the shuttle is met (user 12-03)
   assert.equal(keyShot('place', 2.1, false, 2.1, 1, true), 'drop');
   assert.equal(keyShot('place', 2.1, false, 2.1, 0, false), 'slice');
   assert.equal(keyShot('place', .7, true), 'net');
+  assert.equal(keyShot('place', 2.25, true), 'net');
+  assert.equal(keyShot('place', 1.45, true, 1.45, -1), 'crossNet');
   assert.equal(keyShot('place', .7, true, .7, -1), 'crossNet');
   assert.equal(keyShot('place', 1.4, false), 'slice');
   assert.equal(keyShot('place', .7, false), 'block');

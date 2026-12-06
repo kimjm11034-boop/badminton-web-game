@@ -1,10 +1,13 @@
 // Accounts on Cloudflare D1 - the same API as lobby/accounts.mjs (me, register, login, logout, result) plus
 // `data`, the player's saved settings / tutorial calibration / achievements (12-02).
 // Passwords: PBKDF2-SHA256 (Workers' WebCrypto; 100k iterations is the platform maximum), per-account salt.
-import {tiers, replay, legacyEvents} from '../../game/rules/ranks.js';
+import {tiers, replay, rankedRecord, legacyEvents} from '../../game/rules/ranks.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
+import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
 
-const cookieName = 'astra_session', week = 7 * 24 * 3600, DATA_LIMIT = 32 * 1024;
+// Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
+const cookieName = 'astra_session', week = 7 * 24 * 3600, year = 365 * 24 * 3600, DATA_LIMIT = 32 * 1024;
+const MASTER_COINS = 9999;
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const random = n => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -29,22 +32,36 @@ export function sessionToken(request) {
 }
 export async function sessionAccount(env, request) {
   const token = sessionToken(request); if (!token) return null;
-  const row = await env.DB.prepare('SELECT a.id, a.name FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?').bind(await sha256(token), Date.now()).first();
-  return row ?? null;
+  const row = await env.DB.prepare('SELECT a.id, a.name, a.nickname FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?').bind(await sha256(token), Date.now()).first();
+  // `name` here is what other players see: the nickname.
+  return row ? {id: row.id, name: displayName(row)} : null;
 }
-async function career(env, account) {
+export async function career(env, account) {
   // Wins recorded before 12-04 (ranked_wins), then every ranked result in order (ranked_log) - see ranks.js replay.
   const wins = tiers.map(() => 0);
-  const {results} = await env.DB.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account = ? GROUP BY rank').bind(account).all();
+  // 12-06 (optimisation): the three reads go out together (one wait instead of three in a row).
+  const [{results}, {results: log}, owner] = await Promise.all([
+    env.DB.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account = ? GROUP BY rank').bind(account).all(),
+    env.DB.prepare('SELECT rank, won, margin FROM ranked_log WHERE account = ? ORDER BY at, rowid').bind(account).all(),
+    env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
   for (const r of results) if (tiers[r.rank]) wins[r.rank] = r.n;
-  const {results: log} = await env.DB.prepare('SELECT rank, won FROM ranked_log WHERE account = ? ORDER BY at, rowid').bind(account).all();
-  return replay([...legacyEvents(wins), ...log.map(e => ({rank: e.rank, won: !!e.won}))]);
+  const events=[...legacyEvents(wins), ...log.map(e => ({rank: e.rank, won: !!e.won, margin: e.margin ?? undefined}))];
+  const standing = replay(events);
+  // Master accounts are 국가대표 (user 12-06).
+  if (isMaster(owner?.name)) Object.assign(standing, {rank: tiers.length - 1, points: 100});
+  return {standing, record: rankedRecord(events)};
 }
 async function profile(env, account) {
-  const user = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first();
-  const {results} = await env.DB.prepare('SELECT at FROM logins WHERE account = ? ORDER BY id DESC LIMIT 5').bind(account).all();
-  const online = await env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(account).first();
-  return {name: user.name, master: isMaster(user.name), logins: results.map(r => r.at), standing: await career(env, account), online: {games: online.games, wins: online.wins}};
+  // 12-06 (optimisation): all profile reads at once, together with the career.
+  const [user, {results}, online, {plays}, standing] = await Promise.all([
+    env.DB.prepare('SELECT name, nickname FROM accounts WHERE id = ?').bind(account).first(),
+    env.DB.prepare('SELECT at FROM logins WHERE account = ? ORDER BY id DESC LIMIT 5').bind(account).all(),
+    env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(account).first(),
+    env.DB.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').bind(account).first(),
+    career(env, account)]);
+  const master = isMaster(user.name);
+  // name = login ID (keys the saved data), nickname = what everyone sees.
+  return {name: user.name, nickname: displayName(user), plays, master, coins: master ? MASTER_COINS : 0, logins: results.map(r => r.at), ...standing, online: {games: online.games, wins: online.wins}};
 }
 async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
@@ -67,7 +84,15 @@ export async function handleAccount(request, env, action) {
       const row = await env.DB.prepare('SELECT data, updated FROM player_data WHERE account = ?').bind(session.account).first();
       return json(200, {data: row ? JSON.parse(row.data) : null, updated: row?.updated ?? null});
     }
-    if (!['register', 'login', 'logout', 'result', 'data'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+    if (request.method === 'GET' && action === 'nickname') {
+      // 중복 확인 (12-06): is this nickname free? Sign-up only goes ahead with a free one; register checks again.
+      const nickname = cleanNickname(new URL(request.url).searchParams.get('name'));
+      const problem = nicknameProblem(nickname);
+      if (problem) return json(200, {available: false, message: problem});
+      const taken = await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first();
+      return json(200, taken ? {available: false, message: '이미 사용 중인 닉네임입니다.'} : {available: true, message: '사용할 수 있는 닉네임입니다.'});
+    }
+    if (!['register', 'login', 'logout', 'result', 'data', 'play', 'nickname'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
     if (!['POST', 'PUT'].includes(request.method)) deny(405, '지원하지 않는 요청 방식입니다.');
     if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
     if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -84,13 +109,35 @@ export async function handleAccount(request, env, action) {
       await env.DB.prepare('INSERT INTO player_data VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET data = excluded.data, updated = excluded.updated').bind(session.account, JSON.stringify(data), now).run();
       return json(200, {updated: now});
     }
+    if (action === 'play') {
+      if (!session) deny(401, '로그인이 필요합니다.');
+      const {match} = (await readJson(request)) ?? {};
+      if (typeof match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(match)) deny(400, '경기 번호를 확인해 주세요.');
+      await env.DB.prepare('INSERT OR IGNORE INTO play_entries VALUES(?,?)').bind(session.account,match).run();
+      return json(200, await env.DB.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').bind(session.account).first());
+    }
     if (action === 'result') {
       if (!session) deny(401, '로그인 후 계정에 등급이 저장됩니다.');
       const r = await readJson(request);
       if (typeof r?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(r.match) || !Number.isInteger(r.rank) || !tiers[r.rank] || typeof r.won !== 'boolean') deny(400, '경기 결과를 확인해 주세요.');
       // Every result is logged once per match (wins and losses - losses can demote, 12-04).
       const old = await env.DB.prepare('SELECT 1 FROM ranked_wins WHERE account = ? AND match = ?').bind(session.account, r.match).first();
-      if (!old) await env.DB.prepare('INSERT OR IGNORE INTO ranked_log VALUES(?,?,?,?,?)').bind(session.account, r.match, r.rank, r.won ? 1 : 0, now).run();
+      // 12-04 points: the score margin decides how far the result moves the standing.
+      const margin = Number.isInteger(r.margin) && r.margin >= 0 && r.margin <= 30 ? r.margin : null;
+      if (!old) await env.DB.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').bind(session.account, r.match, r.rank, r.won ? 1 : 0, now, margin).run();
+      return json(200, {user: await profile(env, session.account)});
+    }
+    if (action === 'nickname') {
+      // 닉네임 변경권 (shop, 12-06). Buying items is not open yet, so only master accounts (who own every item) can use it.
+      if (!session) deny(401, '로그인이 필요합니다.');
+      const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
+      if (!isMaster(owner?.name)) deny(403, '닉네임 변경권이 필요합니다.');
+      const nickname = cleanNickname((await readJson(request))?.nickname);
+      const back = nickname === MASTER_NICKNAME;   // a master may go back to 아우라
+      if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
+      const taken = back ? null : await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ? AND id <> ?').bind(nickname, session.account).first();
+      if (taken) deny(409, '이미 사용 중인 닉네임입니다.');
+      await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run();
       return json(200, {user: await profile(env, session.account)});
     }
     throttle(request.headers.get('CF-Connecting-IP') || 'local');
@@ -99,23 +146,29 @@ export async function handleAccount(request, env, action) {
     if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < minPassword(name) || password.length > 128)
       deny(400, '아이디는 한글·영문·숫자·밑줄 2~20자, 비밀번호는 8~128자로 입력하세요.');
     const registering = action === 'register';
+    // Sign-up nickname (masters are 아우라). Older clients that send none use the ID as the nickname.
+    const nickname = registering && !isMaster(name) ? cleanNickname(data?.nickname) || name : null;
+    if (nickname) {
+      const problem = nicknameProblem(nickname); if (problem) deny(400, problem);
+      if (await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first()) deny(409, '이미 사용 중인 닉네임입니다.');
+    }
     let account = await env.DB.prepare('SELECT * FROM accounts WHERE name = ?').bind(name).first();
     const salt = registering ? random(16) : account?.salt ?? '0'.repeat(32);
     const verifier = await derive(password, salt);
     if (!registering && (!account || !same(verifier, account.verifier))) deny(401, '아이디 또는 비밀번호를 확인하세요.');
     if (registering) {
-      const ins = await env.DB.prepare('INSERT INTO accounts(name, salt, verifier, created) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING').bind(name, salt, verifier, now).run();
+      const ins = await env.DB.prepare('INSERT INTO accounts(name, salt, verifier, created, nickname) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING').bind(name, salt, verifier, now, nickname).run();
       if (!ins.meta.changes) deny(409, '이미 사용 중인 아이디입니다.');
       account = {id: ins.meta.last_row_id};
     }
-    const fresh = random(32);
+    const fresh = random(32), age = isMaster(name) ? year : week;
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').bind(now, tokenHash),
-      env.DB.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await sha256(fresh), account.id, now + week * 1000),
+      env.DB.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await sha256(fresh), account.id, now + age * 1000),
       env.DB.prepare('INSERT INTO logins(account, at) VALUES(?,?)').bind(account.id, now),
       env.DB.prepare('DELETE FROM logins WHERE account = ? AND id NOT IN (SELECT id FROM logins WHERE account = ? ORDER BY id DESC LIMIT 20)').bind(account.id, account.id),
     ]);
-    return json(registering ? 201 : 200, {user: await profile(env, account.id)}, cookie(fresh, week));
+    return json(registering ? 201 : 200, {user: await profile(env, account.id)}, cookie(fresh, age));
   } catch (error) {
     if (!error.status) console.error('accounts:', error.message);
     return json(error.status || 500, {error: error.status ? error.message : '계정 요청을 처리하지 못했습니다.'});

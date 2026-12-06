@@ -3,9 +3,19 @@ import {CONFIG} from './config.js';
 
 // Metres from the toy's upper chest to the centre of its floating racket hand.
 export const GRIP_REACH = .48;
-// Ease into the final 4 cm of reach, with a continuous slope at the boundary.
-export function gripReachScale(radius){
+export const GRIP_CLEARANCE = .36;
+// Ease into both ends of the floating hand's envelope measured from the upper chest.
+export function floatGrip(v){
+  const radius=Math.hypot(v.x,v.y,v.z);
+  if(radius<1e-8){v.x=0;v.y=0;v.z=-GRIP_CLEARANCE;return;}
+  const scale=gripReachScale(radius);
+  v.x*=scale;v.y*=scale;v.z*=scale;
+}
+function gripReachScale(radius){
   const edge=GRIP_REACH-.04;
+  if(radius<GRIP_CLEARANCE+.025){
+    return (GRIP_CLEARANCE+.025*Math.exp((radius-GRIP_CLEARANCE-.025)/.025))/radius;
+  }
   return radius>edge ? (GRIP_REACH-.04*Math.exp(-(radius-edge)/.04))/radius : 1;
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -107,16 +117,18 @@ export function createRacketMotion(length) {
       const ax=c.x/radius,ay=c.y/radius,az=c.z/radius;
       const dot=clamp(ax*nx+ay*ny+az*nz,-1,1);
       const minDot=clamp((radius*radius+length*length-GRIP_REACH**2)/(2*radius*length),-1,1);
-      if(dot<minDot){
+      const maxDot=clamp((radius*radius+length*length-GRIP_CLEARANCE**2)/(2*radius*length),-1,1);
+      if(dot<minDot || dot>maxDot){
+        const coneDot=clamp(dot,minDot,maxDot);
         // Out of reach: the shaft must lie on the cone around the chest->shuttle axis. Of those shafts, take the
         // one that keeps the strings most square to the shot, staying near the preferred shaft (12-03).
         const ux0=Math.abs(ay)<.9?0:1,uy0=Math.abs(ay)<.9?1:0;
         let ux=uy0*az-0*ay,uy=0*ax-ux0*az,uz=ux0*ay-uy0*ax;const ul=Math.hypot(ux,uy,uz);ux/=ul;uy/=ul;uz/=ul;
-        const vx=ay*uz-az*uy,vy=az*ux-ax*uz,vz=ax*uy-ay*ux,sinT=Math.sqrt(1-minDot*minDot);
+        const vx=ay*uz-az*uy,vy=az*ux-ax*uz,vz=ax*uy-ay*ux,sinT=Math.sqrt(1-coneDot*coneDot);
         let best=null,bestCost=Infinity;
         for(let i=0;i<72;i++){
           const f=i/72*Math.PI*2,cf=Math.cos(f),sf=Math.sin(f);
-          const cx=ax*minDot+sinT*(cf*ux+sf*vx),cy=ay*minDot+sinT*(cf*uy+sf*vy),cz=az*minDot+sinT*(cf*uz+sf*vz);
+          const cx=ax*coneDot+sinT*(cf*ux+sf*vx),cy=ay*coneDot+sinT*(cf*uy+sf*vy),cz=az*coneDot+sinT*(cf*uz+sf*vz);
           const cost=Math.abs(cx*out.x+cy*out.y+cz*out.z)+.15*(1-(cx*nx+cy*ny+cz*nz));
           if(cost<bestCost){bestCost=cost;best=[cx,cy,cz];}
         }
@@ -257,8 +269,7 @@ export function createRacketMotion(length) {
       const r=squareRoll(pose,look);
       if(r!==null)visible.roll=pose.roll+w*(nearestAngle(r,pose.roll)-pose.roll);
     }
-    const scale=gripReachScale(Math.hypot(pose.x,pose.y,pose.z));
-    visible.x*=scale;visible.y*=scale;visible.z*=scale;
+    floatGrip(visible);
     return visible;
   }
   return {update,get wind(){return wind;},get impactAt(){return impactAt;},

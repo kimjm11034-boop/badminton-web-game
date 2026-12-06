@@ -43,6 +43,11 @@ test('account sessions survive reopening, record successful logins and invalidat
   assert.equal(created.status,201);
   assert.match(created.headers.get('set-cookie'),/HttpOnly/);
   const firstCookie=created.headers.get('set-cookie').split(';')[0];
+  for(const [match,expected] of [['12-34-56-78',1],['12-34-56-78',1],['12-34-56-79',2]]){
+    const response=await send('play',{match},firstCookie);
+    assert.equal((await response.json()).plays,expected);
+  }
+  assert.equal((await (await send('me',null,firstCookie)).json()).user.plays,2);
   assert.equal((await created.json()).user.logins.length,1);
   assert.equal((await send('register',credentials)).status,409);
   assert.equal((await send('login',{...credentials,password:'wrong-password'})).status,401);
@@ -81,4 +86,37 @@ test('master accounts: short password allowed only for the master names, profile
   assert.equal((await made.json()).user.master, true);
   const other = await send('register', { name: 'ordinary', password: 'abcdefgh' });
   assert.equal((await other.json()).user.master, false);
+});
+
+test('nicknames: checked before sign-up, never shared, masters show 아우라 at 국가대표 with 9999 coins', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'astra-nick-'));
+  const accounts = createAccounts(path.join(dir, 'accounts.sqlite'));
+  const server = http.createServer((req, res) => accounts.handle(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); await rm(dir, { recursive: true, force: true }); });
+  const root = 'http://127.0.0.1:' + server.address().port + '/api/account/';
+  const send = (action, data, cookie = '') => fetch(root + action, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(data) });
+  const check = async name => (await (await fetch(root + 'nickname?name=' + encodeURIComponent(name))).json());
+  assert.equal((await check('스매시왕')).available, true);
+  for (const bad of ['코치님', '아우라', '게스트1234', 'a', '공백 있음']) assert.equal((await check(bad)).available, false, bad);
+  const made = await send('register', { name: 'player_one', password: 'abcdefgh', nickname: '스매시왕' });
+  assert.equal(made.status, 201);
+  assert.equal((await made.json()).user.nickname, '스매시왕');
+  assert.deepEqual(await check('스매시왕'), { available: false, message: '이미 사용 중인 닉네임입니다.' });
+  assert.equal((await check('SMASH')).available, true);
+  // Same nickname (any letter case) under another ID is refused.
+  assert.equal((await send('register', { name: 'player_two', password: 'abcdefgh', nickname: '스매시왕' })).status, 409);
+  await send('register', { name: 'player_three', password: 'abcdefgh', nickname: 'Smash' });
+  assert.equal((await send('register', { name: 'player_four', password: 'abcdefgh', nickname: 'SMASH' })).status, 409);
+  // Only the master can use the rename ticket for now; masters are 아우라, 국가대표, 9999 coins, a year-long session.
+  const plain = made.headers.get('set-cookie').split(';')[0];
+  assert.equal((await send('nickname', { nickname: '새이름' }, plain)).status, 403);
+  const master = await send('register', { name: 'kimjaemin', password: 'abcd', nickname: '무시됨' });
+  assert.match(master.headers.get('set-cookie'), /Max-Age=31536000/);
+  const mu = (await master.json()).user;
+  assert.deepEqual([mu.nickname, mu.standing.rank, mu.coins, mu.master], ['아우라', 7, 9999, true]);
+  const mc = master.headers.get('set-cookie').split(';')[0];
+  assert.equal((await send('nickname', { nickname: '스매시왕' }, mc)).status, 409);
+  assert.equal((await (await send('nickname', { nickname: '오로라' }, mc)).json()).user.nickname, '오로라');
+  assert.equal((await (await send('nickname', { nickname: '아우라' }, mc)).json()).user.nickname, '아우라');
 });

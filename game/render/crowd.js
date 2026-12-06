@@ -27,15 +27,15 @@ export function createCrowd(scene, {density = .55, seed = 7} = {}) {
       }
     }
   }
-  const mat = () => new T.MeshStandardMaterial({roughness: .75, metalness: 0});
+  const mat = () => new T.MeshLambertMaterial();
   const inst = (geometry, n) => { const m = new T.InstancedMesh(geometry, mat(), Math.max(1, n)); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m; };
-  const torsos = inst(new T.CapsuleGeometry(.15, .2, 3, 8), people.length);
-  const heads = inst(new T.SphereGeometry(.12, 10, 8), people.length);
+  const torsos = inst(new T.CapsuleGeometry(.15, .2, 2, 8), people.length);
+  const heads = inst(new T.SphereGeometry(.12, 8, 6), people.length);
   const flagged = people.filter(p => p.prop === 'flag'), sticked = people.filter(p => p.prop === 'sticks');
   const poles = inst(new T.CylinderGeometry(.012, .012, .62, 5), flagged.length);
   const flags = inst(new T.PlaneGeometry(.3, .2), flagged.length);
   flags.material.side = T.DoubleSide;
-  const sticks = inst(new T.CapsuleGeometry(.045, .42, 3, 6), sticked.length * 2);
+  const sticks = inst(new T.CapsuleGeometry(.045, .42, 2, 5), sticked.length * 2);
   const col = new T.Color();
   people.forEach((p, i) => { torsos.setColorAt(i, col.set(p.shirt)); heads.setColorAt(i, col.set(p.skin)); });
   flagged.forEach((p, i) => { poles.setColorAt(i, col.set('#d8d8d0')); flags.setColorAt(i, col.set(p.propColor)); });

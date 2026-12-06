@@ -6,13 +6,27 @@ import {ticket, newCode, wsBase} from './tickets.js';
 const NEED = {singles: 2, doubles: 4}, DOUBLES_WAIT_MS = 20000;
 
 export class Queue {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.waiting = {singles: [], doubles: []}; this.timer = null; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.waiting = {singles: [], doubles: []}; this.timer = null; this.courts = new Map(); }
   async fetch(request) {
+    const url = new URL(request.url);
+    // Internal calls use this host. Public sockets are forwarded with the browser's URL.
+    if(url.hostname==='lobby'){
+      if(url.pathname==='/courts' && request.method==='POST'){
+        const {room,active}=await request.json();
+        if(active)this.courts.set(room,Date.now());else this.courts.delete(room);
+        return new Response(null,{status:204});
+      }
+      if(url.pathname==='/status'){
+        const cutoff=Date.now()-60000;
+        for(const [room,last] of this.courts)if(last<cutoff)this.courts.delete(room);
+        return Response.json({waiting:this.waiting.singles.length+this.waiting.doubles.length,courts:this.courts.size});
+      }
+    }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 426});
-    const url = new URL(request.url), mode = url.searchParams.get('mode') === 'doubles' ? 'doubles' : 'singles';
+    const mode=url.searchParams.get('mode')==='doubles'?'doubles':'singles';
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
-    const player = {ws, mode, name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'),
+    const player = {ws, mode, target:url.searchParams.get('target')==='15'?15:21, name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'),
       account: request.headers.get('X-Account') || null, since: Date.now(), base: request.headers.get('X-WS-Base')};
     this.waiting[mode].push(player);
     const drop = () => { this.waiting[mode] = this.waiting[mode].filter(p => p !== player); this.status(mode); };
@@ -35,7 +49,7 @@ export class Queue {
     if (!take) return;
     const group = list.splice(0, take), code = newCode();
     await this.env.ROOMS.get(this.env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST',
-      body: JSON.stringify({target: 21, doubles: mode === 'doubles', quick: true, need: group.length})});
+      body: JSON.stringify({target: group[0].target, doubles: mode === 'doubles', quick: true, need: group.length})});
     for (const p of group) {
       const t = await ticket(this.env, code, p.name, p.account);
       try { p.ws.send(JSON.stringify({t: 'matched', code, name: p.name, ticket: t, ws: p.base + '/ws/room/' + code, players: group.length})); p.ws.close(1000, 'matched'); } catch {}

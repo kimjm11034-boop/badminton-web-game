@@ -3,10 +3,10 @@ import {buildStands,arenaScoreboard} from './arena.js';
 import {GLTFLoader} from '/vendor/jsm/loaders/GLTFLoader.js';
 import {clone} from '/vendor/jsm/utils/SkeletonUtils.js';
 import {analyzeLibrary,createPlayerMotion} from './player-motion.js';
-import {createFigure,PELVIS,dressHead,paintFigure} from './figure.js';
-import {createRacketModel} from './racket-model.js';
+import {createFigure,poseLimbs,PELVIS,dressHead,paintFigure} from './figure.js';
+import {createRacketModel,MATCH_RACKET_SCALE} from './racket-model.js';
 import {racketById,shoeById,uniformById} from '../rules/gear.js';
-import {createRacketMotion,gripReachScale,LEAVE} from '../racket/swing.js';
+import {createRacketMotion,floatGrip,LEAVE} from '../racket/swing.js';
 import {createCrowd} from './crowd.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -27,14 +27,15 @@ function banner(parent,words,w,h,x,y,z,bg,fg){
  const plane=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex}));plane.position.set(x,y,z);parent.add(plane);
 }
 export async function createCourt(canvas,settings){
- const gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;
+ const gl=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});gl.setPixelRatio(Math.min(devicePixelRatio,1.5));gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;
  // Third-person view (user 2026-11-30): the same match, court, colours and rules as first person, seen
  // from a fixed camera behind and above the player (court-facing, like a sports-game singles view).
- // The player's head ("eye") faces the net and carries the racket; floating-parts figures stand in for
+ // The player's view anchor faces the net and carries the racket; articulated figures stand in for
  // the athletes, the shuttle is 3x and the rackets bigger.
  // Mobile (user 2026-11-30): bigger racket and shuttle, slightly bigger figures. Third person is the only view
  // (12-03: the first-person game was removed; its code is kept in archive/first-person/).
- const mobile=Boolean(settings.mobile),RS=mobile?1.9:1.75;   // racket scale (user 2026-11-30, 5th round: bigger again)
+ // Racket scale (user 12-06): one size for everyone - mine and every other player's - on PC and phone, the bigger one.
+ const mobile=Boolean(settings.mobile),RS=MATCH_RACKET_SCALE;
  gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=1.22;const scene=new T.Scene();scene.background=new T.Color('#111b26');scene.fog=new T.FogExp2('#101c2b',.012);
  const cam=new T.PerspectiveCamera(settings.fov,1,.035,90);cam.rotation.order='YXZ';scene.add(cam);
  const eye=new T.Object3D();eye.rotation.order='YXZ';scene.add(eye);
@@ -62,11 +63,17 @@ export async function createCourt(canvas,settings){
   banner(scene,i===0?'Minton Web Game':i%2?'DOUBLES    /    01':'MINTON',3.26,.42,i*3.48,.35,-9.73,'#1c2d3d','#d2dddb');
  }
  const shadow=new T.Mesh(new T.CircleGeometry(.075,20),new T.MeshBasicMaterial({color:'#18382e',transparent:true,opacity:.55,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+ const ringGeometry=new T.RingGeometry(.338,.357,64);
+ const playerRings=['#81efd2','#ffb36e'].map(color=>{
+  const ring=new T.Mesh(ringGeometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.86,depthWrite:false,toneMapped:false}));
+  ring.rotation.x=-Math.PI/2;scene.add(ring);return ring;
+ });
  const loader=new GLTFLoader();
- const [glb,racketAsset,shuttleAsset]=await Promise.all([
+ const [glb,racketAsset,shuttleAsset,clubAsset]=await Promise.all([
   loader.loadAsync('/game/assets/player.glb'),
   loader.loadAsync('/game/assets/racket.glb'),
   loader.loadAsync('/game/assets/shuttle.glb'),
+  loader.loadAsync('/game/assets/club-player.glb'),
  ]);
  const shuttle=shuttleAsset.scene;scene.add(shuttle);
  const own=racketAsset.scene.getObjectByName('FirstPersonRacket');
@@ -83,12 +90,23 @@ export async function createCourt(canvas,settings){
  const JERSEY=['#2f7de1','#27b3a6','#e0663a','#e0663a'];
  // Cheering crowd in the stands (12-01; settings.crowd turns it off). Fewer people on phones.
  const crowd=createCrowd(scene,{density:mobile?.38:.55});
- // 12-01: figures a little narrower (width .86) and without shadows.
+ let nextCrowdUpdate=0;
+ // Team colours on the same club player mesh.
  // 12-03 (user): the figures are smaller overall (88%; phones 97%) so they hide less of the court and the shuttle.
  const FIGURE=mobile?.97:.88;
- const figures=[0,1,2,3].map(i=>{const f=createFigure({jersey:JERSEY[i],racket:false,width:.86,shadow:false});scene.add(f.root);
+ const figures=[0,1,2,3].map(i=>{const f=createFigure(clubAsset.scene,{jersey:JERSEY[i],shadow:false});scene.add(f.root);
   f.body.scale.setScalar(FIGURE);for(const foot of f.feet)foot.scale.setScalar(mobile?1.05:.92);f.hand.scale.setScalar(mobile?1.1:.95);
-  f.root.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.userData.alpha=o.material.opacity;}});f.fade=1;return f;});
+  f.root.traverse(o=>{if(o.isMesh){o.userData.alpha=o.material.opacity;}});f.fade=1;return f;});
+ // Static arena shadows are baked once. A soft footprint follows each moving athlete.
+ const stamp=document.createElement('canvas');stamp.width=stamp.height=64;
+ const ink=stamp.getContext('2d'),soft=ink.createRadialGradient(32,32,0,32,32,32);
+ soft.addColorStop(0,'rgba(8,25,18,.48)');soft.addColorStop(.55,'rgba(8,25,18,.25)');soft.addColorStop(1,'rgba(8,25,18,0)');
+ ink.fillStyle=soft;ink.fillRect(0,0,64,64);
+ const shadeTex=new T.CanvasTexture(stamp),shadePlane=new T.PlaneGeometry(1.03,.68);
+ for(const f of figures){
+  f.groundShade=new T.Mesh(shadePlane,new T.MeshBasicMaterial({map:shadeTex,transparent:true,depthWrite:false}));
+  f.groundShade.rotation.x=-Math.PI/2;scene.add(f.groundShade);
+ }
  // My uniform, shoes and costume (12-04, shop).
  {const u=uniformById(kit.uniform),sh=shoeById(kit.shoes);paintFigure(figures[0].root,{jersey:u.jersey,trim:u.trim,shorts:u.shorts,shoe:sh.color,shoeAccent:sh.accent});
   dressHead(figures[0].head,[kit.head,kit.face].filter(Boolean));}
@@ -114,7 +132,7 @@ export async function createCourt(canvas,settings){
    f.root.traverse(o=>{if(o.isMesh){const base=o.userData.alpha??1;o.material.transparent=f.fade<1||base<1;o.material.opacity=base*f.fade;o.material.depthWrite=f.fade>=1;}});
   }
  }
- const gait=[0,0];
+ const gait=[0,0,0];
  // Layered motion controller (game/render/player-motion.js): stroke timing on the planned contact,
  // directional footwork with walk/run pace, reaching for the contact point, planted feet,
  // head on the shuttle. Contact fractions come from the clip catalog.
@@ -186,12 +204,34 @@ export async function createCourt(canvas,settings){
  const serviceOffset=V();
  const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
  let lastSurface;
+ // Under sustained GPU load, reduce only the drawing buffer. Camera, HUD and input stay in CSS pixels.
+ const maxRatio=gl.getPixelRatio(),minRatio=Math.min(maxRatio,.75);
+ let sampleStart=0,frames=0,lastFrameAt=0;
+ function adaptResolution(now){
+  if(document.hidden||now-lastFrameAt>220){sampleStart=now;frames=0;}
+  lastFrameAt=now;frames++;
+  const elapsed=now-sampleStart;
+  if(elapsed<1600)return;
+  const mean=elapsed/frames,ratio=gl.getPixelRatio();
+  const next=mean>23?Math.max(minRatio,ratio-.2):mean<16?Math.min(maxRatio,ratio+.1):ratio;
+  if(Math.abs(next-ratio)>.01)gl.setPixelRatio(next);
+  sampleStart=now;frames=0;
+ }
  function render(s,held,_handOffset,winding=false){
   if(settings.surface!==lastSurface){
    for(const f of finishes)f.mesh.material=settings.surface==='study'?f.study:f.uniform;
    lastSurface=settings.surface;
   }
   const p=s.players[0],b=s.ball,dt=Math.min(.08,Math.max(0,s.time-previousTime));previousTime=s.time;
+  const contactPlan=s.plan?.human;
+  for(const [i,ring] of playerRings.entries()){
+   const player=s.players[i];
+   ring.visible=s.phase!=='ready'&&s.phase!=='over'&&(!i||!s.settings.singles);
+   ring.position.set(player.x,.016,-player.y);
+  }
+  const inReach=contactPlan&&s.last>=2&&Math.hypot(p.x-contactPlan.x,p.y-contactPlan.y)<=.55;
+  playerRings[0].material.color.set(inReach?'#d7f65a':'#81efd2');
+  adaptResolution(performance.now());
   scoreboard(s.score);court.scale.set(settings.width/6.10,1,settings.length/13.40);
   const walking=Math.min(1,Math.hypot(p.vx,p.vy)/4.65)*(p.jump>0?0:1);
   const eyeY=settings.eye+p.jump+.014*walking*Math.sin(s.time*15);
@@ -231,7 +271,7 @@ export async function createCourt(canvas,settings){
    shuttle.scale.setScalar(settings.bird*(mobile?4:3)*T.MathUtils.clamp(visibilityScale/2,1,1.6));const v=V(-b.vx,-b.vz,b.vy);if(v.lengthSq()>.01)shuttle.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());
    shadow.position.set(b.x,.012,-b.y);shadow.scale.setScalar(2.2);}
   showLanding(s);groundShuttles(s,b);
-  if(crowd){const on=settings.crowd!=='off';crowd.visible=on;if(on)crowd.update(s.time,s.phase==='point'?1:0,mobile?2:1);}
+  if(crowd){const on=settings.crowd!=='off';crowd.visible=on;const now=performance.now();if(on&&now>=nextCrowdUpdate){crowd.update(s.time,s.phase==='point'?1:0);nextCrowdUpdate=now+1000/(mobile?20:30);}}
    // Use the same body-relative transform for tracking, wind-up, contact and recovery.
    // Camera zoom, a partner's hit and the previous stroke cannot move the grip off the toy.
    poseOwn(p,dt,s.phase!=='over');
@@ -257,6 +297,15 @@ export async function createCourt(canvas,settings){
    own.quaternion.setFromEuler(toyFace).multiply(q2.setFromAxisAngle(toyUp,pose.roll)).premultiply(toyYaw);
    eye.getWorldQuaternion(eyeInv);own.quaternion.premultiply(eyeInv.invert());
   own.updateMatrix();
+  for(const f of figures){
+    f.groundShade.visible=f.root.visible;
+    if(!f.root.visible)continue;
+    poseLimbs(f);
+    const [left,right]=f.feet, height=Math.max(0,Math.min(left.position.y,right.position.y));
+    f.groundShade.position.copy(left.position).lerp(right.position,.5);
+    f.groundShade.position.y=.007;f.groundShade.position.x+=.072;
+    f.groundShade.scale.setScalar(1+height*.4);f.groundShade.material.opacity=.74/(1+height*3);
+   }
   seeShuttle(b);
   gl.render(scene,cam);
  }
@@ -267,18 +316,25 @@ export async function createCourt(canvas,settings){
  const desktopCamera={height:4.11,back:5.4,fov:54,pitch:20};
  let anchorX=0,anchorZ=0,camReady=false,holdUntil=-Infinity,lift=0;
 
+ // Camera smoothing (12-04): every camera quantity moves on a critically damped spring (position and speed carried
+ // over), so serve -> rally -> point changes glide instead of snapping. w is the spring rate (higher = quicker).
+ const camVel={x:0,z:0,lift:0,zoom:0};
+ function spring(key,cur,target,w,dt){
+  const h=Math.min(dt,.05),v=camVel[key],a=w*w*(target-cur)-2*w*v;
+  camVel[key]=v+a*h;return cur+camVel[key]*h;
+ }
  function chase(p,b,dt,s){
   const m=mobile?(cam.aspect<.95?portraitCamera:landscapeCamera):desktopCamera;
   const mate=s.settings.singles?null:s.players[1];
   // Leave room in the centre to move independently of the camera. In front/back
   // formation the rear player's baseline remains visible when the lead player advances.
   const midX=mate?(p.x+mate.x)*.5:p.x;
-  const x=Math.sign(midX)*Math.max(0,Math.abs(midX)-.8)*.7;
+  // Singles: one player covers the whole width, so the frame follows them sooner (dead zone 0.5 m, not 0.8 m).
+  const x=Math.sign(midX)*Math.max(0,Math.abs(midX)-(mate?.8:.5))*(mate?.7:.78);
   const rearY=mate?Math.min(p.y,mate.y):p.y;
   const z=-rearY;
-  const follow=camReady?1-Math.exp(-3.5*dt):1;
-  anchorX+=(x-anchorX)*follow;
-  anchorZ+=(z-anchorZ)*follow;
+  if(camReady){anchorX=spring('x',anchorX,x,3.6,dt);anchorZ=spring('z',anchorZ,z,3.6,dt);}
+  else{anchorX=x;anchorZ=z;camVel.x=camVel.z=0;}
 
   const pitch=T.MathUtils.degToRad(m.pitch),sin=Math.sin(pitch),cos=Math.cos(pitch);
   const vertical=Math.tan(T.MathUtils.degToRad(m.fov)*.5),horizontal=vertical*cam.aspect;
@@ -300,7 +356,7 @@ export async function createCourt(canvas,settings){
    rise=T.MathUtils.clamp((dy*cos-dz*sin+top*(dy*sin+dz*cos))/(cos+top*sin),0,2.4);
   }
   if(holding)rise=Math.max(lift,rise);
-  lift+=(rise-lift)*(camReady?1-Math.exp(-(rise>lift?5:1.6)*dt):1);
+  if(camReady)lift=Math.max(0,spring('lift',lift,rise,rise>lift?5:2.2,dt));else{lift=rise;camVel.lift=0;}
   const rigHeight=m.height+lift;
   // For a fixed orientation, retreating by d adds exactly d to a point's
   // camera depth without changing its camera-space x or y.
@@ -327,8 +383,9 @@ export async function createCourt(canvas,settings){
   // While defending, keep the distance already gained on the lift. A wider
   // frame is still allowed when a player or the shuttle approaches the edge.
   if(holding)wanted=Math.max(zoom,wanted);
-  const ease=camReady?1-Math.exp(-(wanted>zoom?6:1.6)*dt):1;
-  zoom=Math.max(needed,zoom+(wanted-zoom)*ease);
+  // Pull back quickly when something is about to leave the frame (needed), smoothly otherwise - no hard jump.
+  if(camReady){const target=Math.max(wanted,needed),w=zoom<needed?9:target>zoom?5.5:2;zoom=Math.max(0,spring('zoom',zoom,target,w,dt));}
+  else{zoom=Math.max(wanted,needed);camVel.zoom=0;}
   camReady=true;
   cam.position.set(anchorX,rigHeight+sin*zoom,baseZ+cos*zoom);
   cam.rotation.set(-pitch,0,0,'YXZ');
@@ -366,7 +423,7 @@ export async function createCourt(canvas,settings){
   landing.position.set(L.x,.014,-L.y);landRing.material.opacity=.62+.3*Math.sin(s.time*(b.z<.9?16:6))**2;
  }
  // Figure parts from the athlete skeleton: hips give the heading, the head gives the lean, foot bones
- // place the shoes, and the floating hand holds the scaled racket's grip.
+ // place the shoes, and the hand holds the scaled racket's grip.
  const hipL=V(),hipR=V(),pel=V(),headP=V(),across=V(),fwd=V(),lean=V(),UP=V(0,1,0),SIDE=V(1,0,0),q1=new T.Quaternion(),q2=new T.Quaternion();
  const bedP=V(),baseP=V(),axis=V(),wq=new T.Quaternion(),ws=V(),actorChest=V(),gripOffset=V();
  function poseFigure(f,a){
@@ -380,15 +437,15 @@ export async function createCourt(canvas,settings){
   if(a.bigRacket){
    a.racketNode.updateWorldMatrix(true,false);a.racketNode.matrixWorld.decompose(baseP,wq,ws);
    a.racketNode.localToWorld(bedP.set(0,.49,0));axis.subVectors(bedP,baseP);
-   a.bigRacket.position.copy(bedP).addScaledVector(axis,-RS);a.bigRacket.quaternion.copy(wq);a.bigRacket.scale.copy(ws).multiplyScalar(RS);
+   // Same length as my racket: grip-to-string-bed = stringBedHeight × RS (the model's own bed sits at .49).
+   const k=RS*stringBedHeight/(axis.length()||.49);
+   a.bigRacket.position.copy(bedP).addScaledVector(axis,-k);a.bigRacket.quaternion.copy(wq);a.bigRacket.scale.copy(ws).multiplyScalar(k);
    f.hand.position.copy(a.bigRacket.position).addScaledVector(axis,.06);
    f.body.localToWorld(actorChest.set(0,.48,0));
    gripOffset.subVectors(f.hand.position,actorChest);
-   const reachScale=gripReachScale(gripOffset.length());
-   if(reachScale<1){
-    gripOffset.multiplyScalar(reachScale-1);
-    f.hand.position.add(gripOffset);a.bigRacket.position.add(gripOffset);
-   }
+   floatGrip(gripOffset);
+   gripOffset.add(actorChest).sub(f.hand.position);
+   f.hand.position.add(gripOffset);a.bigRacket.position.add(gripOffset);
   }
  }
  // The player's own figure: body under the eye along the view heading, procedural steps while moving,
@@ -397,12 +454,15 @@ export async function createCourt(canvas,settings){
   const f=figures[0],speed=Math.hypot(p.vx,p.vy),walk=Math.min(1,speed/3)*(p.jump>0?0:1);
   f.root.visible=visible;
   gait[0]+=dt*(5+speed*2.2)*(walk>.05?1:0);gait[1]+=(walk-gait[1])*(1-Math.exp(-8*dt));
-  const w=gait[1],ph=gait[0];
-  f.body.position.set(p.x,PELVIS+p.jump+.025*w*Math.abs(Math.sin(ph)),-p.y);
-  q1.setFromAxisAngle(SIDE,-.07*w);q2.setFromAxisAngle(UP,yaw+twist);f.body.quaternion.multiplyQuaternions(q2,q1);
+  // Dash (12-04): faster than a run, the body leans further forward and the strides lengthen, both eased.
+  gait[2]=(gait[2]??0)+(T.MathUtils.clamp((speed-4.7)/4.5,0,1)-(gait[2]??0))*(1-Math.exp(-10*dt));
+  const w=gait[1],ph=gait[0],rush=gait[2];
+  f.body.position.set(p.x,PELVIS+p.jump+.025*w*Math.abs(Math.sin(ph))-.04*rush,-p.y);
+  q1.setFromAxisAngle(SIDE,-.07*w-.16*rush);q2.setFromAxisAngle(UP,yaw+twist);f.body.quaternion.multiplyQuaternions(q2,q1);
   const mx=p.vx/(speed||1),my=p.vy/(speed||1);
   f.feet.forEach((foot,i)=>{const sgn=i?1:-1,swing=Math.sin(ph+(i?Math.PI:0));
-   foot.position.set(p.x+Math.cos(yaw)*sgn*.17+mx*.2*swing*w,p.jump+Math.max(0,swing)*.09*w,-p.y-Math.sin(yaw)*sgn*.17-my*.2*swing*w);foot.rotation.y=yaw;});
+   const stride=.2+.14*rush;
+   foot.position.set(p.x+Math.cos(yaw)*sgn*.221+mx*stride*swing*w,p.jump+Math.max(0,swing)*(.09+.04*rush)*w,-p.y-Math.sin(yaw)*sgn*.221-my*stride*swing*w);foot.rotation.y=yaw;});
 
  }
  new ResizeObserver(()=>{const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}}).observe(canvas);
@@ -454,7 +514,12 @@ export async function createCourt(canvas,settings){
   third:true,
   // project(): the rendered camera (HUD placement). aim(): the player's own line of sight, which sets
   // the centre-distance impact rule in both views (the same game rule as first person).
-  project(p){point.copy(world(p));const local=cam.worldToLocal(point.clone());point.project(cam);return {x:point.x,y:point.y,visible:local.z<0&&point.z<=1,ax:local.x,ay:local.y,behind:local.z>=0};},
+  project(p){
+   point.set(p.x,p.z,-p.y).applyMatrix4(cam.matrixWorldInverse);
+   const ax=point.x,ay=point.y,behind=point.z>=0;
+   point.applyMatrix4(cam.projectionMatrix);
+   return {x:point.x,y:point.y,visible:!behind&&point.z<=1,ax,ay,behind};
+  },
   aim(p){const local=eye.worldToLocal(world(p));return {ax:local.x,ay:local.y,behind:local.z>=0};}
  };
 }

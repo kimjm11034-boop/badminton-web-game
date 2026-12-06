@@ -1,27 +1,39 @@
 // Minton Web Game server (Cloudflare Worker, 12-02).
-//   /api/account/*        accounts and saved player data (D1)
+//   /api/account/*        accounts and saved player data (D1); GET /api/account/nickname?name= checks a nickname
 //   POST /api/room/create  {target}  -> {code, ticket, ws}
 //   POST /api/room/join    {code}    -> {code, ticket, ws}
 //   GET  /ws/room/:code?t=ticket     -> WebSocket into the room's Durable Object
 //   POST /api/match/quick {mode}    -> {ticket, ws}: quick match queue (singles | doubles, 21 points)
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
-import {handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+//   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
+//   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
+import {career, handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
 import {ticket, readTicket, newCode, wsBase} from './tickets.js';
 export {Queue} from './queue.js';
+export {Park} from './park.js';
 
 async function playerName(env, request, body) {
   const account = await sessionAccount(env, request);
   if (account) return {name: account.name, account: account.id};
   const n = typeof body?.name === 'string' ? body.name.trim().normalize('NFC') : '';
-  return {name: /^[가-힣a-zA-Z0-9_]{2,12}$/u.test(n) ? n : '게스트' + Math.floor(1000 + Math.random() * 9000), account: null};
+  // A guest's chosen name follows the nickname rules, so nobody poses as 코치님 or the master's 아우라 (12-06).
+  return {name: !nicknameProblem(n) ? n : '게스트' + Math.floor(1000 + Math.random() * 9000), account: null};
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
     try {
+      if(path==='/api/lobby/status' && request.method==='GET'){
+        const counts=await Promise.all(['global','park-15'].map(async name=>{
+          const queue=env.QUEUE.get(env.QUEUE.idFromName(name));
+          return (await queue.fetch('https://lobby/status')).json();
+        }));
+        return json(200,{waiting:counts[0].waiting+counts[1].waiting,courts:counts[0].courts});
+      }
       if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length));
       if (path === '/api/room/create' || path === '/api/room/join') {
         if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
@@ -47,14 +59,34 @@ export default {
         if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
         const body = await request.json().catch(() => ({}));
         const who = await playerName(env, request, body), mode = body.mode === 'doubles' ? 'doubles' : 'singles';
-        return json(200, {name: who.name, mode, ticket: await ticket(env, 'QUEUE', who.name, who.account), ws: wsBase(request.url) + '/ws/queue?mode=' + mode});
+        return json(200, {name: who.name, mode, ticket: await ticket(env, 'QUEUE', who.name, who.account), ws: wsBase(request.url) + '/ws/queue?mode=' + mode + (body.target===15?'&target=15':'')});
+      }
+      if (path === '/api/park/enter') {
+        if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
+        if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
+        const body = await request.json().catch(() => ({}));
+        const who = await playerName(env, request, body);
+        return json(200, {name: who.name, ticket: await ticket(env, 'PARK', who.name, who.account), ws: wsBase(request.url) + '/ws/park'});
+      }
+      if (path === '/ws/park') {
+        if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        const t = await readTicket(env, url.searchParams.get('t'));
+        if (!t || t.code !== 'PARK') return new Response('bad ticket', {status: 401});
+        const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
+        // An account's standing comes from its saved results; a guest's tier is only what its own browser shows.
+        if (t.account) {
+          const [c, o] = await Promise.all([career(env, t.account), env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(t.account).first()]);
+          headers.set('X-Rank', String(c.standing.rank)); headers.set('X-Points', String(c.standing.points));
+          headers.set('X-Games', String(c.record.wins + c.record.losses + (o?.games || 0))); headers.set('X-Wins', String(c.record.wins + (o?.wins || 0)));
+        } else for (const k of ['rank', 'points', 'games', 'wins']) headers.set('X-' + k[0].toUpperCase() + k.slice(1), url.searchParams.get(k) || '0');
+        return env.PARK.get(env.PARK.idFromName('main')).fetch(new Request(request, {headers}));
       }
       if (path === '/ws/queue') {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== 'QUEUE') return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-WS-Base', wsBase(request.url));
-        return env.QUEUE.get(env.QUEUE.idFromName('global')).fetch(new Request(request, {headers}));
+        return env.QUEUE.get(env.QUEUE.idFromName(url.searchParams.get('target')==='15'?'park-15':'global')).fetch(new Request(request, {headers}));
       }
       const m = path.match(/^\/ws\/room\/([A-Z0-9]{5})$/);
       if (m) {
@@ -62,6 +94,7 @@ export default {
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== m[1]) return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
+        headers.set('X-Player-Rank',String(t.account?(await career(env,t.account)).standing.rank:0));
         return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(request, {headers}));
       }
       if (path === '/' || path === '/health') return json(200, {ok: true, service: 'mwg-server'});

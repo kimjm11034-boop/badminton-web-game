@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const clients = new Set();
 const review=createReviewService();
 const accounts=createAccounts(process.env.ASTRA_ACCOUNT_DB || path.join(root,'.local','accounts.sqlite'));
-const mime = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
+const mime = { '.mp4':'video/mp4', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg':'image/jpeg', '.glb':'model/gltf-binary', '.svg':'image/svg+xml', '.wav':'audio/wav' };
 // Game files are served by folder (12-03 reorganisation): anything under game/ except the heavy authoring sources.
 const gameFile=name=>/^game\/(?!assets\/(?:player-source|source)\/)[\w\-./]+\.(?:js|css|glb|wav|json|webp|png)$/.test(name);
 const doublesFiles=new Set(['vendor/lucide/court.svg','m/index.html','lobby/sync.js','court-studio/athlete.glb',
@@ -51,13 +51,25 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, name);
     // 개발 서버에서는 게임에 필요한 정적 파일만 제공합니다.
     const catalogFile = /^motion-lab\/catalog\/(?:manifest|patterns|(?:pose|motion)-\d+-index|[A-Z]{3}-[A-Z]{3}-R[1-8]-(?:index|patterns|similar|\d+))\.json$/.test(name)
-      || doublesFiles.has(name) || gameFile(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
+      || doublesFiles.has(name) || gameFile(name) || /^lobby\/park\/[a-z0-9-]+\.(mp4|jpg|webp|png)$/.test(name) || ['lobby/park.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js'].includes(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
     if (name === 'motion-lab/catalog/motion-library.jsonl.gz') {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="motion-library.jsonl.gz"', 'Content-Length': data.length }); res.end(data); return;
     }
     if ((!catalogFile && !['index.html', 'vendor/three.module.js', 'vendor/three.core.js', 'motion-lab/index.html', 'motion-lab/lab.css', 'motion-lab/lab.js', 'motion-lab/catalog-ui.js', 'motion-lab/clips.js', 'motion-lab/rig.js', 'motion-lab/athlete.js', 'motion-lab/stage.js', 'motion-lab/learned-model.js', 'motion-lab/learned-samples.js', 'motion-lab/learned-rig.js'].includes(name)) || !file.startsWith(root)) throw new Error('not allowed');
     const data = await readFile(file);
+    if (path.extname(file)==='.mp4') {
+      const headers={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'no-cache'};
+      const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (range && (range[1] || range[2])) {
+        const start=range[1]?Number(range[1]):Math.max(0,data.length-Number(range[2]));
+        const end=range[1]&&range[2]?Math.min(Number(range[2]),data.length-1):data.length-1;
+        if (start>end || start>=data.length) {res.writeHead(416,{...headers,'Content-Range':'bytes */'+data.length});res.end();return;}
+        res.writeHead(206,{...headers,'Content-Range':'bytes '+start+'-'+end+'/'+data.length,'Content-Length':end-start+1});
+        res.end(data.subarray(start,end+1));return;
+      }
+      res.writeHead(200,{...headers,'Content-Length':data.length});res.end(data);return;
+    }
     res.writeHead(200, { 'Content-Type': path.extname(file)==='.webp'?'image/webp':mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data);
   } catch { res.writeHead(404); res.end('Not found'); }
 });

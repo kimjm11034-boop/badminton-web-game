@@ -5,14 +5,20 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createAccounts } from '../lobby/accounts.mjs';
-import { standing, tiers, winsToPromote, promotionMatch, selectable } from '../game/rules/ranks.js';
+import { tiers, PROMOTE_POINTS, promotionMatch, selectable, replay, applyResult, pointsFor, DEMOTE_TO } from '../game/rules/ranks.js';
 import { createMatch, defaults } from '../game/rules/simulation.js';
 
-test('standing promotes after ten wins per tier and stops at 국가대표', () => {
-  assert.deepEqual(standing([]), { rank: 0, wins: 0 });
-  assert.deepEqual(standing([10, 3]), { rank: 1, wins: 3 });
-  assert.equal(tiers[standing([10, 10, 10, 10]).rank].name, 'A조');
-  assert.deepEqual(standing(tiers.map(() => 12)), { rank: tiers.length - 1, wins: winsToPromote });
+test('points by score margin: bigger wins move further, 100 points promote, records before still count (user 12-04)', () => {
+  assert.equal(pointsFor(true, 2), 13); assert.equal(pointsFor(true, 20), 40); assert.equal(pointsFor(true, 0), 12);
+  assert.ok(Math.abs(pointsFor(false, 2) + 7.4) < 1e-9); assert.equal(pointsFor(false, 21), -30);
+  assert.ok(pointsFor(true, 15) > pointsFor(true, 3) && pointsFor(false, 15) < pointsFor(false, 3));
+  // ten old-style wins (no margin) still promote, as before
+  const ten = replay(Array.from({ length: 10 }, () => ({ rank: 0, won: true })));
+  assert.equal(ten.rank, 1); assert.equal(ten.points, 0);
+  // three big wins promote; the extra carries over (max 30)
+  const fast = replay([0, 0, 0].map(() => ({ rank: 0, won: true, margin: 20 })));
+  assert.equal(fast.rank, 1); assert.equal(fast.points, 20);
+  assert.equal(replay(tiers.flatMap((_, r) => Array.from({ length: 6 }, () => ({ rank: r, won: true, margin: 21 })))).rank, tiers.length - 1);
 });
 
 test('signed-in wins are stored on the account and shown as the tier after the name', async t => {
@@ -27,49 +33,41 @@ test('signed-in wins are stored on the account and shown as the tier after the n
   assert.equal((await post('result', { match: '9-9-9-9', rank: 0, won: true })).status, 401);
   const created = await post('register', { name: '승급러', password: 'test-password-123' });
   const cookie = created.headers.get('set-cookie').split(';')[0];
-  assert.deepEqual((await created.json()).user.standing, { rank: 0, wins: 0, streak: 0 });
+  const st = u => ({ rank: u.standing.rank, points: u.standing.points });
+  assert.deepEqual(st((await created.json()).user), { rank: 0, points: 0 });
 
   let user;
-  for (let i = 0; i < winsToPromote; i++) user = (await (await post('result', { match: '1-2-3-' + i, rank: 0, won: true }, cookie)).json()).user;
-  assert.deepEqual(user.standing, { rank: 1, wins: 0, streak: 0 });
+  for (let i = 0; i < 10; i++) user = (await (await post('result', { match: '1-2-3-' + i, rank: 0, won: true }, cookie)).json()).user;
+  assert.deepEqual(st(user), { rank: 1, points: 0 });
   assert.equal(tiers[user.standing.rank].name, 'D조');
 
-  // Replays of a match, losses, and wins at another tier do not count.
-  user = (await (await post('result', { match: '1-2-3-0', rank: 1, won: true }, cookie)).json()).user;
-  assert.deepEqual(user.standing, { rank: 1, wins: 0, streak: 0 });
-  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true }, cookie)).json()).user;
-  assert.deepEqual(user.standing, { rank: 1, wins: 1, streak: 0 });
-  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true }, cookie)).json()).user;
-  assert.equal(user.standing.wins, 1);
-  user = (await (await post('result', { match: '2-2-2-1', rank: 1, won: false }, cookie)).json()).user;
-  assert.equal(user.standing.wins, 1);
-  user = (await (await post('result', { match: '2-2-2-2', rank: 5, won: true }, cookie)).json()).user;
-  assert.deepEqual(user.standing, { rank: 1, wins: 1, streak: 0 });
+  // Replays of a match and results at another tier do not count; the margin sets the points.
+  user = (await (await post('result', { match: '1-2-3-0', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  assert.deepEqual(st(user), { rank: 1, points: 0 });
+  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  assert.deepEqual(st(user), { rank: 1, points: 25 });
+  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  assert.equal(user.standing.points, 25);
+  user = (await (await post('result', { match: '2-2-2-1', rank: 1, won: false, margin: 5 }, cookie)).json()).user;
+  assert.equal(user.standing.points, 14);
+  assert.deepEqual(user.record,{wins:11,losses:1,best:11,recent:['l','w','w','w','w']});
+  user = (await (await post('result', { match: '2-2-2-2', rank: 5, won: true, margin: 20 }, cookie)).json()).user;
+  assert.deepEqual(st(user), { rank: 1, points: 14 });
   assert.equal((await post('result', { match: 'bad id', rank: 1, won: true }, cookie)).status, 400);
 
   const me = await (await fetch(root + 'me', { headers: { cookie } })).json();
-  assert.deepEqual(me.user.standing, { rank: 1, wins: 1, streak: 0 });
+  assert.deepEqual(st(me.user), { rank: 1, points: 14 });
 });
 
-test('three losses in a row take a win away, and at 1/10 drop a tier (user 12-04)', async () => {
-  const { applyResult, replay, LOSS_STREAK, DEMOTE_TO } = await import('../game/rules/ranks.js');
-  const lose = (s, n, rank = s.rank) => { for (let i = 0; i < n; i++) s = applyResult(s, rank, false); return s; };
-  let s = { rank: 2, wins: 3, streak: 0 };                      // C조 3/10
-  s = lose(s, LOSS_STREAK - 1); assert.deepEqual(s, { rank: 2, wins: 3, streak: 2 });
-  s = lose(s, 1); assert.deepEqual(s, { rank: 2, wins: 2, streak: 0 });   // 3연패 -> 2/10
-  s = lose(s, 3); assert.deepEqual(s, { rank: 2, wins: 1, streak: 0 });
-  s = lose(s, 3); assert.deepEqual(s, { rank: 1, wins: DEMOTE_TO, streak: 0 });   // 1/10 에서 3연패 -> D조
-  // a win ends the streak; losses at another tier do not count; 초심 cannot drop
-  s = lose(s, 2); s = applyResult(s, 1, true); assert.deepEqual(s, { rank: 1, wins: DEMOTE_TO + 1, streak: 0 });
-  assert.deepEqual(lose({ rank: 1, wins: 4, streak: 0 }, 3, 0), { rank: 1, wins: 4, streak: 0 });
-  assert.deepEqual(lose({ rank: 0, wins: 1, streak: 0 }, 3), { rank: 0, wins: 0, streak: 0 });
-  // replaying ten wins still promotes
-  assert.deepEqual(replay(Array.from({ length: 10 }, () => ({ rank: 0, won: true }))), { rank: 1, wins: 0, streak: 0 });
-});
-
-test('승급전 appears only one win before promotion, never at the top tier', () => {
-  for (let wins = 0; wins < winsToPromote; wins++) assert.equal(promotionMatch({ rank: 2, wins }), wins === winsToPromote - 1);
-  assert.equal(promotionMatch({ rank: tiers.length - 1, wins: winsToPromote - 1 }), false);
+test('losses take points by margin; below 0 drops a tier (landing at 60); 초심 stays at 0; 승급전 near 100 (user 12-04)', () => {
+  let s = { rank: 2, points: 20 };
+  s = applyResult(s, 2, false, 3); assert.ok(Math.abs(s.points - 11.4) < 1e-9);
+  s = applyResult(s, 2, false, 15); assert.equal(s.rank, 1); assert.equal(s.points, DEMOTE_TO);
+  assert.equal(applyResult({ rank: 1, points: 50 }, 0, false, 21).points, 50, 'another tier does not count');
+  assert.deepEqual(applyResult({ rank: 0, points: 5 }, 0, false, 21), { rank: 0, points: 0, last: -30 });
+  assert.equal(promotionMatch({ rank: 2, points: 88 }), true); assert.equal(promotionMatch({ rank: 2, points: 87 }), false);
+  assert.equal(promotionMatch({ rank: tiers.length - 1, points: 99 }), false);
+  assert.equal(PROMOTE_POINTS, 100);
 });
 
 test('ranked play allows own tier and below; AI practice allows every tier', () => {

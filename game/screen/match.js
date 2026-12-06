@@ -1,8 +1,9 @@
+import {touchPositions} from './touch-layout.js';
 import {createImpactAudio} from '../audio/impact-audio.js';
 import {recordShot} from '../../lobby/progress.js';
 import {defaults,createMatch,shotNames,overheadHeight,smashHeight,attackCutHeight,contactRing,keyShot,gradeFive} from '../rules/simulation.js';
 import {createCourt} from '../render/court.js';
-import {career,recordResult,tiers,winsToPromote,promotionMatch,selectable,LOSS_STREAK} from '../rules/ranks.js';
+import {career,recordResult,applyResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from '../rules/ranks.js';
 import {clamp,integrate} from '../rules/physics.js';
 import {connectOnline,findMatch,toCourt} from '../online/online.js';
 import {queueSync} from '../../lobby/sync.js';
@@ -20,7 +21,7 @@ const STORE=mobile?'astra-mobile-settings':thirdView?'astra-third-settings':'ast
 // 7th round: a little faster again (0.66 -> 0.72); an untouched saved 0.66 follows the new default.
 const base={...defaults,...(mobile?{width:6.7}:{}),...(thirdView?{pace:.72}:{})};
 const $=id=>document.getElementById(id),canvas=$('court'),settings={...base},keys=new Set();
-const heldShots=new Set();let shotStill=0;   // keyboard shot keys held / stand-still deadline (12-04)
+let shotStill=0;   // end of the shot-direction window
 // Course keys around the shot press (12-04): an arrow pressed with the shot, just before it (even if already let go)
 // or up to 0.16 s after it still sets the course.
 let lastArrow={lane:0,t:-1e9},shotPressedAt=-1e9;
@@ -41,10 +42,8 @@ const dash={until:-1,ready:-1,x:0,y:0};let lastTap={code:null,t:0};
 // net, defensive cut elsewhere. Dash has its own key in both control schemes, and every key can be rebound.
 const KEY_ACTIONS=[['attack','공격'],['lift','올리기'],['place','놓기'],['dash','대시'],['jump','점프'],['up','앞 (네트 쪽)'],['down','뒤'],['left','왼쪽'],['right','오른쪽']];
 const DEFAULT_KEYS={lift:'KeyQ',attack:'KeyW',place:'KeyE',dash:'ShiftLeft',jump:'Space',up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'};
-const MOUSE_ACTIONS=[['up','앞 (네트 쪽)'],['down','뒤'],['left','왼쪽'],['right','오른쪽'],['dash','대시'],['jump','점프']];
-const MOUSE_KEYS={up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',dash:'ShiftLeft',jump:'Space'};
 const SHOT_ACTIONS=['attack','lift','place'];
-const keyDefaults=()=>keyboardMode()?DEFAULT_KEYS:MOUSE_KEYS,keyStore=()=>keyboardMode()?'keys':'mouseKeys';
+const keyDefaults=()=>DEFAULT_KEYS,keyStore=()=>'keys';
 const keymap=()=>({...keyDefaults(),...(settings[keyStore()]||{})});
 const KEY_NAMES={Space:'SPACE',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'L-SHIFT',ShiftRight:'R-SHIFT',Tab:'TAB',CapsLock:'CAPS',Enter:'ENTER',Backspace:'BACK',
  Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/',BracketLeft:'[',BracketRight:']',Backslash:'\\',Minus:'-',Equal:'=',Backquote:'`'};
@@ -58,7 +57,8 @@ const shotFor=code=>{const k=keymap();return SHOT_ACTIONS.find(a=>k[a]===code)??
 function moveKeys(){const k=keymap();return {up:[k.up],down:[k.down],left:[k.left],right:[k.right]};}
 const jumpKey=()=>keymap().jump,dashKey=()=>keymap().dash;
 const escHtml=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const keyboardMode=()=>settings.control==='keyboard'&&!mobile;
+// 12-06 (user): the keyboard is the only desktop control; the mouse-swing scheme is removed (phones use touch).
+const keyboardMode=()=>!mobile;
 function controlLabels(){
  const foot=document.querySelector('footer>div');if(!foot)return;
  const L=keyLabels();
@@ -67,13 +67,22 @@ function controlLabels(){
 }
 // Dash key (12-03): a dash in the direction being held, straight ahead when no direction is held.
 function dashNow(){if(aimingStill())return;const mk=moveKeys(),on=k=>mk[k].some(c=>keys.has(c)),x=Number(on('right'))-Number(on('left')),y=Number(on('up'))-Number(on('down')),n=Math.hypot(x,y);startDash(n?{x:x/n,y:y/n}:{x:0,y:1});}
-function startDash(d){if(!['serve','rally'].includes(s.phase)||s.time<dash.ready)return;Object.assign(dash,{x:d.x,y:d.y,until:s.time+.2,ready:s.time+.5});}
+function startDash(d){if(!['serve','rally'].includes(s.phase)||s.time<dash.ready)return;Object.assign(dash,{x:d.x,y:d.y,start:s.time,until:s.time+DASH_TIME,ready:s.time+.55});}
+// Dash curve (12-04): speed eases up to 2.1x and back down over 0.3 s (sine), and the direction blends from the held
+// keys into the dash and back, instead of a hard 2.2x step. Same curve for keyboard, mouse and touch, offline and online.
+const DASH_TIME=.3,DASH_PEAK=1.1;
+function dashInput(x,y){
+ if(s.time>=dash.until||!Number.isFinite(dash.start))return {x,y,boost:1};
+ const u=clamp((s.time-dash.start)/DASH_TIME,0,1),k=Math.sin(Math.PI*u),blend=Math.min(1,k*1.6);
+ return {x:x+(dash.x-x)*blend,y:y+(dash.y-y)*blend,boost:1+DASH_PEAK*k};
+}
 const controls=[
  ['sensitivity','마우스 감도',.25,2.5,.05,'×'],['swingLook','스윙 중 시점 감도',.05,.8,.05,'×'],['volume','타구 음량',0,1,.05,'×'],['eye','눈높이',1.35,2.05,.01,'m'],['pitch','네트 기준 시선 각도',-12,18,.5,'°'],['fov','시야각',48,100,1,'°'],
  ['width','코트 폭',4.8,8,.05,'m'],['length','코트 길이',10,17,.1,'m'],['bird','콕 표시 크기',.6,2.8,.05,'×'],['pace','게임 속도',.6,1,.05,'×'],['serveWait','상대 서브 대기',1,6,.5,'s'],['arc','포핸드 스윙 폭',.55,1.6,.05,'×'],['backArc','백핸드 스윙 폭',.55,1.6,.05,'×']
 ];
 try {
  const saved=JSON.parse(localStorage.getItem(STORE)||'{}');
+ settings.touchLayout=saved.touchLayout||{};
  const version=saved.v||1;
  if(version<2&&saved.bird===1.35)delete saved.bird;
  if(version<4&&saved.bird===.95)delete saved.bird;
@@ -87,6 +96,33 @@ try {
 }catch{}
 settings.v=5;
 const query=new URLSearchParams(location.search),practice=query.get('mode')==='practice';
+const embeddedPark=query.get('shell')==='1' && query.get('entry')==='park' && window.parent!==window;
+function notifyPark(event,details={}){
+ if(embeddedPark)window.parent.postMessage({type:'minton-court',event,...details},location.origin);
+}
+let parkAccepted=false,parkSettingsOpen=false,returnToPause=false;
+if(embeddedPark){
+ document.body.classList.add('park-embedded');
+ document.querySelectorAll('a[href="/"]').forEach(link=>link.addEventListener('click',e=>{e.preventDefault();notifyPark('exit');}));
+ window.addEventListener('message',e=>{
+  if(e.origin!==location.origin || e.source!==parent || !court)return;
+  if(parkSettingsOpen && ['park-settings-close','park-settings-advanced'].includes(e.data?.type)){
+   parkSettingsOpen=false;
+   try{
+    const saved=JSON.parse(localStorage.getItem(STORE)||'{}');
+    settings.touchLayout=saved.touchLayout||{};if(mobile)layoutTouch();
+    for(const k of ['control','keys','mouseKeys'])if(saved[k]!=null)settings[k]=saved[k];
+    for(const [k,,lo,hi] of controls)if(Number.isFinite(saved[k])&&['volume','pace','sensitivity','swingLook'].includes(k))updateSettings(k,clamp(saved[k],lo,hi));
+    if($('control'))$('control').value=settings.control;controlLabels();keyPanel();$('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});
+   }catch{}
+   if(e.data.type==='park-settings-advanced')panel('settings',returnToPause?'pause':null,true);
+   else if(returnToPause)panel('pause');else dismiss(false);
+   return;
+  }
+  if(e.data?.type!=='park-start' || parkAccepted)return;
+  parkAccepted=true;begin(true);
+ });
+}
 // Sensitivity setup = tutorial (user 2026-12-01): a coach feeds each stroke ten times; the player's own timing and
 // swing size are learned and saved, then applied in every game (no manual sensitivity tuning needed).
 const tutorial=query.get('mode')==='tutorial',CALIB='astra-calibration';
@@ -95,6 +131,21 @@ if(tutorial){settings.tutorial=true;settings.singles=true;}
 // Online (12-02): ?online=create[&target=11|15|21][&format=doubles] opens a friend room, ?online=CODE joins one,
 // ?online=quick[&format=doubles] finds random players (21 points). The server runs the match.
 const onlineParam=query.get('online'),online=Boolean(onlineParam);
+const netHistory=[];
+// 12-06 (user): in an online match the score plate names the players - my nickname / my partner's on the first
+// line, the opponents' on the second (one name each in singles). Seats nobody holds are played by the AI.
+const roster=new Map();
+function scoreNames(){
+ const home=document.querySelector('.score .line.home span'),away=document.querySelector('.score .line.away span');if(!home||!away)return;
+ let a='우리',b='상대';
+ if(online&&Number.isInteger(net?.seat)){
+  const name=q=>roster.get(q)??'AI',them=((net.seat>>1)^1)*2;
+  a=settings.singles?name(net.seat):name(net.seat)+' / '+name(net.seat^1);
+  b=settings.singles?name(them):name(them)+' / '+name(them+1);
+ }
+ home.textContent=a;away.textContent=b;home.title=a;away.title=b;
+ document.querySelector('.score')?.classList.toggle('named',a!=='우리');
+}
 let net=null,onlineStarted=false,netState=null,netAt=0,netClock=null,appliedState=null,lastInputSent=0,prevNetShot=null,prevNetScore=null,onlineHello=false;
 // View and format (user 2026-11-30): third person is the same match seen from behind; singles and doubles
 // in both views. The view is fixed per page load (?view=third); the format can change on the intro.
@@ -109,12 +160,9 @@ $('surface').onchange=()=>{settings.surface=$('surface').value;persist();};
 try{const saved=JSON.parse(localStorage.getItem(STORE)||'{}');if(['on','off'].includes(saved.crowd))settings.crowd=saved.crowd;}catch{}
 settings.crowd??='on';$('crowd').value=settings.crowd;$('crowd').onchange=()=>{settings.crowd=$('crowd').value;persist();};
 // Control scheme (12-02): mouse swing or keyboard (desktop only).
-try{const saved=JSON.parse(localStorage.getItem(STORE)||'{}');if(['mouse','keyboard'].includes(saved.control))settings.control=saved.control;}catch{}
-// 12-04 (user): keyboard is the default. Settings saved before this (v<5) carried 'mouse' only as the old default.
-try{const saved=JSON.parse(localStorage.getItem(STORE)||'{}');if((saved.v||1)<5&&saved.control==='mouse')settings.control='keyboard';}catch{}
-settings.control??='keyboard';
+settings.control='keyboard';   // 12-06: keyboard only (any saved 'mouse' choice is ignored)
 // Saved bindings per scheme; bindings of actions that no longer exist (the six shot keys before 12-03) are dropped.
-try{const saved=JSON.parse(localStorage.getItem(STORE)||'{}');for(const [store,defaults] of [['keys',DEFAULT_KEYS],['mouseKeys',MOUSE_KEYS]])if(saved[store]&&typeof saved[store]==='object')settings[store]=Object.fromEntries(Object.entries(saved[store]).filter(([a,c])=>a in defaults&&typeof c==='string'&&c&&c!=='Escape'&&c.length<24));}catch{}
+try{const saved=JSON.parse(localStorage.getItem(STORE)||'{}');for(const [store,defaults] of [['keys',DEFAULT_KEYS]])if(saved[store]&&typeof saved[store]==='object')settings[store]=Object.fromEntries(Object.entries(saved[store]).filter(([a,c])=>a in defaults&&typeof c==='string'&&c&&c!=='Escape'&&c.length<24));}catch{}
 // Key settings (설정 → 키 설정), for both control schemes (mouse: movement, dash and jump).
 let rebinding=null;
 function keyPanel(){
@@ -122,7 +170,7 @@ function keyPanel(){
  if(!box){const anchor=$('control')?.closest('label');if(!anchor)return;box=document.createElement('div');box.id='keybinds';anchor.after(box);}
  box.hidden=mobile;if(box.hidden){rebinding=null;return;}
  const k=keymap();
- box.innerHTML='<h3>키 설정 <small>칸을 누른 뒤 바꿀 키를 누르세요</small></h3><div class="kb-grid">'+(keyboardMode()?KEY_ACTIONS:MOUSE_ACTIONS).map(([a,n])=>`<span>${n}</span><button type="button" data-action="${a}" class="${rebinding===a?'listening':''}">${rebinding===a?'키를 누르세요…':escHtml(keyLabel(k[a]))}</button>`).join('')+'</div><button type="button" class="kb-reset">기본 키로 되돌리기</button>';
+ box.innerHTML='<h3>키 설정 <small>칸을 누른 뒤 바꿀 키를 누르세요</small></h3><div class="kb-grid">'+KEY_ACTIONS.map(([a,n])=>`<span>${n}</span><button type="button" data-action="${a}" class="${rebinding===a?'listening':''}">${rebinding===a?'키를 누르세요…':escHtml(keyLabel(k[a]))}</button>`).join('')+'</div><button type="button" class="kb-reset">기본 키로 되돌리기</button>';
  for(const b of box.querySelectorAll('[data-action]'))b.onclick=()=>{rebinding=rebinding===b.dataset.action?null:b.dataset.action;keyPanel();box.querySelector('.listening')?.focus();};
  box.querySelector('.kb-reset').onclick=()=>{settings[keyStore()]={};rebinding=null;afterKeys();};
 }
@@ -148,9 +196,10 @@ async function accountCall(action,body){
  if(!r.headers.get('Content-Type')?.includes('application/json'))throw Error('offline');
  const data=await r.json();if(!r.ok)throw Error(data.error||'계정 요청 실패');return data.user;
 }
-async function saveResult(id,rank,won){
- if(!account){try{return recordResult(localStorage,id,rank,won);}catch{return progress;}}
- try{account=await accountCall('result',{match:id,rank,won});return account.standing;}
+// 12-04 points: the game's score margin goes with the result.
+async function saveResult(id,rank,won,margin){
+ if(!account){try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
+ try{account=await accountCall('result',{match:id,rank,won,margin});return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -164,9 +213,7 @@ function refreshRank(){
  const status=$('rank-status'),top=progress.rank===tiers.length-1;
  const text=practice?['AI 연습 · 원하는 난이도로 훈련 · 승급 집계 없음']:[
   (account?account.name:'게스트')+' · 내 등급 '+tiers[progress.rank].name,
-  top?'최고 등급':progress.wins+'/'+winsToPromote+'승',
-  // 12-04 demotion: show the losing streak at my tier (three in a row costs a win, or a tier from 1/10).
-  ...(progress.streak?[progress.streak+'연패 · '+(LOSS_STREAK-progress.streak)+'번 더 지면 '+(progress.wins>=2||progress.rank===0?'1승 감소':tiers[Math.max(0,progress.rank-1)].name+' 강등')]:[]),
+  top?'최고 등급':Math.floor(progress.points)+' / '+PROMOTE_POINTS+'P',
   ...(chosen<progress.rank?['하위 등급 대전 · 승급 집계 제외']:[]),
   ...(saveFailed?['마지막 결과를 계정에 저장하지 못했습니다']:[])
  ];
@@ -185,7 +232,7 @@ function renderTiers(){
   const current=picking==='mate'?chosenMate:chosen;
   row.type='button';row.className='tier-row'+(i===current?' chosen':'')+(mine?' mine':'');row.disabled=!open;
   const tag=!open?`<span class="tag locked"><svg aria-hidden="true" class="icon"><use href="/vendor/lucide/court.svg#lock"></use></svg>${tiers[i].name} 승급 후</span>`
-   :mine?`<span class="tag mine">내 등급 · ${progress.wins}/${winsToPromote}</span>`:cleared?'<span class="tag">클리어</span>':'';
+   :mine?`<span class="tag mine">내 등급 · ${Math.floor(progress.points)}P</span>`:cleared?'<span class="tag">클리어</span>':'';
   row.innerHTML=`<span class="tier-index">${String(i+1).padStart(2,'0')}</span><span class="tier-copy"><strong>${tier.name}</strong><small>${tier.blurb}</small>`
    +`<span class="stats">${bar('속도',(tier.speed-2)/4.8)}${bar('반응',(.36-tier.reaction)/.35)}${bar('공격',tier.attack/.8)}</span></span>${tag}`
    +(i===current?'<svg aria-hidden="true" class="icon pick"><use href="/vendor/lucide/court.svg#check"></use></svg>':'');
@@ -196,7 +243,7 @@ function renderTiers(){
 difficulty.onclick=()=>{picking='opp';renderTiers();panel('difficulty');document.querySelector('.tier-row.chosen')?.focus();};
 $('difficulty-mate').onclick=()=>{picking='mate';renderTiers();panel('difficulty');document.querySelector('.tier-row.chosen')?.focus();};
 setChosen(chosen);setMate(chosenMate);
-accountCall('me').then(user=>{
+const accountReady=accountCall('me').then(user=>{
  if(!user?.standing)return;
  account=user;const followed=chosen===progress.rank;progress=user.standing;
  if(!matchId&&(followed||!(selectable(chosen,progress,practice)||user.master)))setChosen(progress.rank);else refreshRank();
@@ -235,33 +282,43 @@ if(online){
  para.textContent='게임 서버에 연결하는 중…';
  document.querySelector('.format-pick').hidden=true;$('rank-menu').hidden=true;
  const target=[11,15,21].includes(Number(query.get('target')))?Number(query.get('target')):21;
- const status=text=>{intro.querySelector('.room-status')?.remove();if(!text)return;const st=document.createElement('p');st.className='room-status';st.textContent=text;para.after(st);};
+ const status=text=>{notifyPark('status',{text});intro.querySelector('.room-status')?.remove();if(!text)return;const st=document.createElement('p');st.className='room-status';st.textContent=text;para.after(st);};
  const handlers={
-  hello(m){net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes});
-   setFormat(!m.doubles);settings.target=m.target;
+  hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes,guestRank:career(localStorage).rank});
+   setFormat(!m.doubles);settings.width=defaults.width;settings.length=defaults.length;settings.target=m.target;
    const kind=(m.doubles?'복식':'단식')+' · '+m.target+'점';
    document.title=(quick?'빠른 대전':'친구 대전')+' · Minton Web Game';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
    if(quick){para.textContent='매칭 완료! '+kind+' · 모두 들어오면 바로 시작합니다.';startLabel('곧 시작합니다',false);}
    else{
     const link=location.origin+location.pathname+'?online='+net.code;
     para.innerHTML='방 코드 <b class="room-code">'+net.code+'</b> · '+kind+'<br>친구에게 코드나 링크를 보내 주세요.<br><small class="room-link">'+link+'</small>'+(m.doubles?'<br><small>복식은 2~4명 · 모두 준비하면 시작하고 빈 자리는 AI가 맡습니다.</small>':'');
-    history.replaceState(null,'',link);
+    if(!embeddedPark)history.replaceState(null,'',link);
     onlineHello=true;if(court)startLabel('준비',true);
    }
   },
   lobby(m){
+   roster.clear();for(const q of m.players)roster.set(q.seat,q.name);scoreNames();
+   notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});
    const mine=net.seat>>1,others=m.players.filter(q=>q.seat!==net.seat);
    const who=q=>`${(q.seat>>1)===mine?'파트너':'상대'} ${q.name}${quick?'':q.ready?' · 준비 완료':' · 준비 전'}`;
    status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?' · 빈 자리는 AI':''):'상대를 기다리는 중…');
   },
-  start(){onlineStarted=true;status('');begin();},
-  state(st){netState=st;netAt=performance.now();},
+  start(){onlineStarted=true;status('');if(court)begin(embeddedPark);},
+  state(st){
+   if(netState&&(st.phase!==netState.phase||st.time<=netState.time||st.server!==netState.server))netHistory.length=0;
+   netHistory.push(st);if(netHistory.length>12)netHistory.shift();
+   netState=st;netAt=performance.now();
+  },
   over(m){onlineOver(m);},
-  left(m){if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
-  error(m){para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
-  closed(){if(!onlineStarted&&!net?.ended)startLabel('연결 끊김',false);},
+  left(m){
+   // 12-06 (user): in doubles the one who left is replaced by the AI at the room's average tier; the game goes on.
+   if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
+   if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
+   if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
+  error(m){notifyPark('status',{text:m.message,failed:true});para.textContent=m.message;if(quick){startLabel('다시 찾기',true);$('start').onclick=()=>location.reload();}},
+  closed(){if(!net?.ended){notifyPark('status',{text:'서버 연결이 끊겼습니다.',failed:true});startLabel('연결 끊김',false);}},
  };
- const fail=e=>{para.textContent=e.message;startLabel('다시 시도',true);$('start').onclick=()=>location.reload();};
+ const fail=e=>{notifyPark('status',{text:e.message,failed:true});para.textContent=e.message;startLabel('다시 시도',true);$('start').onclick=()=>location.reload();};
  if(quick){
   // Quick match: 21 points, wait in the queue until the server pairs us, then join the room it opened.
   let cancelQueue=null;const t0=performance.now();let last=null;
@@ -269,13 +326,22 @@ if(online){
    para.textContent=`실시간 접속자 중에서 ${doublesWanted?'복식':'단식'} 상대를 찾는 중… ${sec}초 · 대기 ${last.waiting}명`+(doublesWanted?' (4명이 모이면 시작, 20초가 지나면 2명 이상일 때 빈 자리는 AI)':'');};
   const tick=setInterval(show,1000);
   startLabel('찾기 취소',true);$('start').onclick=()=>{cancelQueue?.();location.href='/';};
-  findMatch({mode:doublesWanted?'doubles':'singles'},{queue(m){last=m;show();},cancel(fn){cancelQueue=fn;}})
-   .then(matched=>{clearInterval(tick);startLabel('곧 시작합니다',false);$('start').onclick=begin;para.textContent='매칭 완료! 경기장에 들어가는 중…';return connectOnline({mode:'matched',matched},handlers);})
+  findMatch({target:embeddedPark?15:21,mode:doublesWanted?'doubles':'singles'},{queue(m){last=m;show();notifyPark('status',{text:para.textContent});},cancel(fn){cancelQueue=fn;}})
+   .then(matched=>{clearInterval(tick);startLabel('곧 시작합니다',false);$('start').onclick=begin;para.textContent='매칭 완료! 경기장에 들어가는 중…';return connectOnline({mode:'matched',matched,manualReady:embeddedPark},handlers);})
    .then(n=>{net=n;}).catch(e=>{clearInterval(tick);fail(e);});
- }else connectOnline({mode:onlineParam==='create'?'create':'join',code:onlineParam,target,doubles:doublesWanted},handlers).then(n=>{net=n;}).catch(fail);
+ }else connectOnline({mode:onlineParam==='create'?'create':'join',code:onlineParam,target,doubles:doublesWanted,manualReady:embeddedPark},handlers).then(n=>{net=n;}).catch(fail);
 }
 function startLabel(text,enabled){$('start').querySelector('span').textContent=text;$('start').disabled=!enabled;}
 function onlineOver(m){
+ // 12-06 (user): a tournament game (quick match) moves the tier points like single play; friend rooms do not.
+ // The server writes an account's result (room.js finish); a guest's goes into this browser's record.
+ const tour=onlineParam==='quick'&&!m.forfeit||onlineParam==='quick'&&m.won;
+ if(tour){
+  const before={...progress},margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
+  let after=applyResult(before,before.rank,m.won,margin);
+  if(!account){try{after=recordResult(localStorage,'tour:'+(net?.code??Date.now()),before.rank,m.won,margin);}catch{}}
+  progress=after;notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after});
+ }else notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit});
  matchId=null;onlineStarted=false;clearInput();if(isLocked())document.exitPointerLock();if(net)net.ended=true;
  $('arena').classList.add('lobby');$('match-hud').hidden=true;$('intro').hidden=false;
  $('intro').querySelector('h1').textContent=m.won?'승리':'패배';
@@ -404,43 +470,62 @@ function fireSwing(g,t){
 // (a short tap is a tap gesture: hairpin at the net, short serve). The drag also moves the racket hand.
 const stickEl=$('stick');
 const touchScale=()=>120/(.22*Math.min(innerWidth,innerHeight));
-function stickHome(){const r=Math.min(innerWidth,innerHeight);return {x:Math.max(70,r*.17)+env('left'),y:innerHeight-Math.max(70,r*.2)};}
-function env(side){return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-'+side))||0;}
+let touchGeometry=null;
+function layoutTouch(){
+ const style=getComputedStyle(document.documentElement);
+ const inset=Object.fromEntries(['left','right','top','bottom'].map(s=>[s,parseFloat(style.getPropertyValue('--safe-'+s))||0]));
+ touchGeometry=touchPositions(innerWidth,innerHeight,settings.touchLayout,inset);
+ if(!shotPad)return;
+ for(const b of shotPad.querySelectorAll('button')){
+  const p=touchGeometry[b.dataset.shot];
+  Object.assign(b.style,{left:(p.x-p.size/2)+'px',top:(p.y-p.size/2)+'px',width:p.size+'px',height:p.size+'px'});
+ }
+ const p=touchGeometry.stick;
+ Object.assign(stickEl.style,{left:p.x+'px',top:p.y+'px',width:p.size+'px',height:p.size+'px'});
+}
+function stickHome(){return touchGeometry.stick;}
 function showStick(){
- if(!stickEl)return;const home=stickHome(),on=stick.id!==null;
+ if(!stickEl)return;const on=stick.id!==null;
  stickEl.hidden=!mobile||!court||!active()||menu.open||paused;
- stickEl.style.left=home.x+'px';stickEl.style.top=home.y+'px';stickEl.classList.toggle('on',on);
- stickEl.firstElementChild.style.transform=`translate(${stick.x*42}px,${stick.y*42}px)`;
+ stickEl.classList.toggle('on',on);
+ stickEl.firstElementChild.style.transform=`translate(${stick.x*touchGeometry.stick.size*.35}px,${stick.y*touchGeometry.stick.size*.35}px)`;
  const pad=$('swing-pad');if(pad)pad.hidden=true;
  if(shotPad){shotPad.hidden=stickEl.hidden;if(!shotPad.hidden)padLabels();}
 }
 // Shot buttons (user 12-04): the keyboard's three shot keys as buttons on the right, plus dash. A press swings at
 // once (power from timing and reach), the joystick's direction at the press picks the course (left / middle /
-// right), and the player stands still while a button is held. Each button shows what it will play right now.
+// right), with the same brief aiming window as keyboard input. Each button shows what it will play right now.
 let shotPad=null,padShown='';
 if(mobile){
  shotPad=document.createElement('div');shotPad.id='shot-pad';shotPad.hidden=true;
- shotPad.innerHTML=[['place','놓기'],['lift','올리기'],['attack','공격'],['dash','대시']].map(([a,n])=>`<button type="button" data-shot="${a}"><b>${n}</b><small></small></button>`).join('');
- $('arena').append(shotPad);
+ shotPad.innerHTML=[['place','놓기'],['lift','올리기'],['attack','공격'],['jump','점프']].map(([a,n])=>`<button type="button" data-shot="${a}"><b>${n}</b><small></small></button>`).join('');
+ $('arena').append(shotPad);layoutTouch();addEventListener('resize',layoutTouch);
  for(const b of shotPad.querySelectorAll('button')){
   b.addEventListener('pointerdown',e=>{
    e.preventDefault();e.stopPropagation();audio.activate();if(!court||menu.open||paused||!active())return;
    const a=b.dataset.shot;b.classList.add('down');
-   if(a==='dash'){const m=Math.hypot(stick.x,stick.y);startDash(m>.2?{x:stick.x/m,y:-stick.y/m}:{x:0,y:1});return;}
-   heldShots.add('touch'+e.pointerId);keyboardShot(a);
+   if(a==='jump'){if(online)net?.send({t:'jump'});else game.jump();return;}
+   keyboardShot(a);
   },{passive:false});
-  const up=e=>{b.classList.remove('down');heldShots.delete('touch'+e.pointerId);};
+  const up=()=>b.classList.remove('down');
   b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up);
  }
 }
+let nextPadLabels=0,padPhase=null;
 function padLabels(){
+ const now=performance.now();if(s.phase===padPhase&&now<nextPadLabels)return;
+ nextPadLabels=now+50;padPhase=s.phase;
  const serve=s.phase==='serve'&&s.server===0,names={};
- for(const a of ['attack','lift','place'])names[a]=serve?(a==='place'?'쇼트 서브':'롱 서브'):s.phase==='rally'&&s.plan?.human&&(s.last>>1)===1?(shotNames[keyStroke(a)]??''):'';
+ const ctx=s.phase==='rally'&&s.plan?.human&&(s.last>>1)===1?keyContext():null;
+ // 12-06 (user): always a name under each button - the exact shot for the coming shuttle, otherwise what the key
+ // generally plays.
+ const idle={attack:'스매쉬 · 드라이브',lift:'클리어 · 언더',place:'드롭 · 헤어핀'};
+ for(const a of ['attack','lift','place'])names[a]=serve?(a==='place'?'쇼트 서브':'롱 서브'):ctx?(contactNames[keyShot(a,ctx.z,ctx.front,ctx.z,0,ctx.rear)]??idle[a]):idle[a];
  const key=JSON.stringify(names);if(key===padShown)return;padShown=key;
  for(const b of shotPad.querySelectorAll('[data-shot]'))b.querySelector('small').textContent=names[b.dataset.shot]??'';
 }
 function stickAt(e){
- let x=(e.clientX-stick.cx)/52,y=(e.clientY-stick.cy)/52;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l;}
+ const reach=touchGeometry.stick.size*.44;let x=(e.clientX-stick.cx)/reach,y=(e.clientY-stick.cy)/reach;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l;}
  if(l<.14){x=0;y=0;}stick.x=x;stick.y=y;showStick();
  // Mobile dash: push the stick the same way twice quickly (back near the centre in between).
  const m=Math.hypot(x,y);if(m<.3)stick.armed=true;
@@ -450,10 +535,11 @@ function stickAt(e){
 function touchDown(e){
  if(!mobile||!court||menu.open||paused||!active())return;
  e.preventDefault();audio.activate();
- if(e.clientX<innerWidth*.45){
+ const home=stickHome();
+ if(Math.hypot(e.clientX-home.x,e.clientY-home.y)<=home.size*.72){
   if(stick.id!==null)return;
   // Fixed joystick (user 12-04): it never moves - a touch near it (within 150 px) steers from its centre.
-  const home=stickHome();if(Math.hypot(e.clientX-home.x,e.clientY-home.y)>150)return;
+
   stick.id=e.pointerId;stick.cx=home.x;stick.cy=home.y;canvas.setPointerCapture(e.pointerId);stickAt(e);
  }else if(!drag){
   drag={id:e.pointerId,start:e.timeStamp,points:[{x:0,y:0,t:e.timeStamp}],distance:0,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
@@ -470,7 +556,7 @@ function touchMove(e){
 }
 function touchUp(e){
  if(!mobile)return;
- if(e.pointerId===stick.id){stick.id=null;stick.x=stick.y=0;showStick();return;}
+ if(e.pointerId===stick.id){stick.id=null;stick.x=stick.y=0;stick.armed=true;showStick();return;}
  if(drag&&e.pointerId===drag.id){const g=drag;drag=null;if(e.type==='pointerup')fireSwing(g,e.timeStamp);}
 }
 if(mobile){
@@ -486,51 +572,79 @@ function powerGauge(){
  const g=Math.round(s.gauge??0);if(g===shownGauge)return;shownGauge=g;
  const cells=pg.querySelectorAll('.pg-bar i');cells.forEach((cell,i)=>{const f=clamp(g/100*cells.length-i,0,1);cell.style.setProperty('--f',f);cell.classList.toggle('full',f>=1);});
  const ready=g>=100;pg.classList.toggle('ready',ready);
- $('pg-state').textContent=ready?'가득!':g+'%';
+ $('pg-state').textContent=ready?'스매시 준비':g+'%';
 }
-// Shot label at the racket (user 2026-12-01, replaces the swing-power panel): the stroke name in English, small,
-// at the racket head's upper right (forehand) or upper left (backhand), coloured by the impact grade.
-const SHOT_EN={smash:'SMASH',clear:'CLEAR',drop:'DROP',drive:'DRIVE',push:'PUSH',slice:'CUT',block:'DEFENSIVE CUT',net:'HAIRPIN',crossNet:'CROSS HAIRPIN',lift:'LIFT',short:'SHORT SERVE',long:'LONG SERVE'};
+// Capture a confirmed contact in screen space once, so the name stays where the shuttle was struck.
+const contactNames={smash:'스매쉬',clear:'클리어',drop:'드롭',drive:'드라이브',push:'푸쉬',slice:'커트',block:'커트',net:'헤어핀',crossNet:'크로스 헤어핀',lift:'언더',short:'쇼트 서브',long:'롱 서브'};
 const shotTagEl=document.createElement('div');shotTagEl.id='shot-tag';shotTagEl.hidden=true;shotTagEl.setAttribute('aria-hidden','true');$('arena').append(shotTagEl);
-let tagShot=null,tagAt=0,tagX=null,tagY=null;
+let tagShot=null,tagAt=-Infinity;
 function shotTag(){
- const sh=s.lastShot;
- if(sh&&sh.id===0&&sh!==tagShot){
-  tagShot=sh;tagAt=performance.now();tagX=tagY=null;
-  shotTagEl.textContent=(sh.boost?'POWER ':'')+(SHOT_EN[sh.type]??sh.type.toUpperCase());
-  shotTagEl.dataset.quality=['short','long'].includes(sh.type)?'SERVE':qualityLabel(sh.error,sh);shotTagEl.dataset.side=sh.hand==='back'?'left':'right';
+ const sh=s.lastShot,now=performance.now();
+ if(!sh){tagShot=null;tagAt=-Infinity;}
+ if(sh&&sh!==tagShot){
+  tagShot=sh;
+  if(sh.id===0){
+   const hit=s.players[0].hit;
+   const q=hit&&court.project(hit);
+   if(q?.visible){
+    tagAt=now;
+    shotTagEl.textContent=contactNames[sh.type]??shotNames[sh.type];
+    shotTagEl.dataset.quality=['short','long'].includes(sh.type)?'SERVE':qualityLabel(sh.error,sh);
+    shotTagEl.style.left=clamp((1+q.x)*innerWidth/2,42,innerWidth-42)+'px';
+    shotTagEl.style.top=clamp((1-q.y)*innerHeight/2-12,18,innerHeight-10)+'px';
+   }
+  }
  }
- const age=performance.now()-tagAt,show=tagShot&&age<1150&&!paused&&court;
- if(!show){shotTagEl.hidden=true;return;}
- const q=court.project(court.ownHead());if(!q.visible){shotTagEl.hidden=true;return;}
- const r=canvas.getBoundingClientRect(),x=(q.x+1)/2*r.width,y=(1-q.y)/2*r.height,side=shotTagEl.dataset.side==='left'?-1:1;
- tagX=tagX===null?x:tagX+(x-tagX)*.35;tagY=tagY===null?y:tagY+(y-tagY)*.35;
- shotTagEl.hidden=false;shotTagEl.style.left=(tagX+side*22)+'px';shotTagEl.style.top=(tagY-22-age*.018)+'px';
- shotTagEl.style.transform=`translate(${side<0?'-100%':'0'},-50%)`;shotTagEl.style.opacity=String(Math.min(1,(1150-age)/320));
+ const age=now-tagAt;
+ shotTagEl.hidden=paused||age>=850;
+ if(!shotTagEl.hidden)shotTagEl.style.opacity=String(clamp((850-age)/220,0,1));
 }
 // PERFECT / GOOD keep the simulation's grade; a BAD contact is EARLY or LATE by the timing error sign.
 // Five grades (12-04): EARLY · GOOD · PERFECT · BAD · LATE - the simulation's own grade when the shot carries one.
 function qualityLabel(error,shot=null){return shot?.grade??gradeFive(error);}
 // Lessons (user 12-04, replaces the sensitivity tutorial): pick a shot and the coach - who never misses - keeps
-// feeding it. Overheads, underarm and defence are a running rally with the coach from the first shuttle; drive, cut
-// and hairpin start with five hand-fed shuttles, then the coach rallies. Every shuttle stays on the floor where it
-// stopped (court.keepShuttles) until another lesson is picked, like a coaching session with a basket of shuttles.
+// feeding it. 12-06 (user): only smash, clear and drop are a rally (the coach goes and plays the player's shot back);
+// cut, drive, hairpin, underarm and defence are hand-fed - the coach never chases the player's shot, it just sends a
+// fresh shuttle (hairpin: dropped at a random spot by the net). Every shuttle stays on the floor where it stopped
+// (court.keepShuttles) until another lesson is picked, like a coaching session with a basket of shuttles.
+// 12-06 (user): each lesson tells the player which key to press - the keyboard key (as currently bound) on a
+// computer, the on-screen button on a phone. howText(L) builds the sentence when it is shown.
+const pressKey=a=>keyboardMode()?`${escHtml(keyLabels()[a])}(${KEY_WORD[a]}) 키를`:`${KEY_WORD[a]} 버튼을`;
+const moveBy=()=>keyboardMode()?'방향키로':'이동 스틱으로';
+const crossBy=()=>keyboardMode()?'←/→ 방향키를 함께 누르면':'이동 스틱을 좌우로 기울인 채 치면';
 const LESSONS=[
- {id:'smash',name:'스매시',key:'attack',fed:0,how:'코치가 높게 계속 올려 줍니다. 머리 위로 오면 내리꽂으세요.'},
- {id:'clear',name:'클리어',key:'lift',fed:0,how:'높은 공을 상대 코트 끝까지 높고 길게 보냅니다.'},
- {id:'drop',name:'드롭',key:'place',fed:0,how:'코트 뒤쪽에서 머리 위 공을 네트 앞에 살짝 떨어뜨립니다.'},
- {id:'cut',name:'커트',key:'place',fed:5,how:'코트 중간~앞에서 머리 위 공을 빠르고 짧게. 5개 뒤 코치와 랠리.'},
- {id:'drive',name:'드라이브',key:'attack',fed:5,how:'가슴 높이로 빠르게 오는 공을 수평으로. 5개 뒤 코치와 랠리.'},
- {id:'hairpin',name:'헤어핀',key:'place',fed:5,how:'네트 앞 낮은 공을 살짝 넘깁니다. 좌우 방향키면 크로스. 5개 뒤 랠리.'},
- {id:'under',name:'언더',key:'lift',fed:0,how:'앞쪽으로 떨어지는 낮은 공을 아래에서 높게 올립니다.'},
- {id:'defence',name:'수비',key:'lift',fed:0,how:'코치가 여러 코스로 스매시합니다. 올리기로 띄우거나 공격으로 드라이브 수비.'}];
+ {id:'smash',name:'스매시',key:'attack',rally:true,how:()=>`코치가 높게 올려 줍니다. ${moveBy()} 공 아래로 가서, 머리 위에 오면 ${pressKey('attack')} 눌러 내리꽂아 보세요.`},
+ {id:'clear',name:'클리어',key:'lift',rally:true,how:()=>`높은 공이 오면 ${pressKey('lift')} 눌러 상대 코트 끝까지 높고 길게 보내 보세요.`},
+ {id:'drop',name:'드롭',key:'place',rally:true,how:()=>`코트 뒤쪽에서 머리 위 공에 ${pressKey('place')} 눌러 네트 앞에 살짝 떨어뜨려 보세요.`},
+ {id:'cut',name:'커트',key:'place',rally:false,how:()=>`코트 중간~앞에서 머리 위 공에 ${pressKey('place')} 눌러 빠르고 짧게 깎아 쳐 보세요.`},
+ {id:'drive',name:'드라이브',key:'attack',rally:false,how:()=>`가슴 높이로 빠른 공이 옵니다. ${pressKey('attack')} 눌러 수평으로 받아쳐 보세요.`},
+ {id:'hairpin',name:'헤어핀',key:'place',rally:false,how:()=>`네트 앞에 떨어지는 공으로 ${moveBy()} 다가가 ${pressKey('place')} 눌러 살짝 넘겨 보세요. ${crossBy()} 크로스.`},
+ {id:'under',name:'언더',key:'lift',rally:false,how:()=>`앞쪽 낮은 공으로 ${moveBy()} 다가가 ${pressKey('lift')} 눌러 높게 올려 보세요.`},
+ {id:'defence',name:'수비',key:'lift',rally:false,how:()=>`코치가 여러 코스로 스매시합니다. ${pressKey('lift')} 눌러 띄우거나 ${pressKey('attack')} 눌러 드라이브로 막아 보세요.`}];
+const lessonOrder=embeddedPark?(query.get('shots')||'').split(',').filter((id,i,arr)=>arr.indexOf(id)===i && LESSONS.some(l=>l.id===id)):[];
+let lessonIndex=0,completedHits=0,completedPerfect=0;
 const lessonOf=id=>LESSONS.find(l=>l.id===id)??LESSONS[0];
 let lessonId='smash';try{lessonId=lessonOf(localStorage.getItem('minton-lesson')).id;}catch{}
-const tut={state:'off',cur:null,fed:0,nextAt:0,hits:0,perfect:0,hitShot:null};
+const tut={state:'off',cur:null,fed:0,nextAt:0,readyAt:null,hits:0,perfect:0,hitShot:null};
+// 12-06 (user): a short pause before every shuttle, and the next lesson is announced before the coach starts.
+const FEED_GAP=1500,ANNOUNCE_MS=2800;
+const lessonCall=document.createElement('div');lessonCall.className='lesson-call';lessonCall.hidden=true;lessonCall.setAttribute('role','status');
+// Short centre callout (lesson changes, a doubles player replaced by the AI).
+function callout(small,title,text,ms=ANNOUNCE_MS){
+ lessonCall.innerHTML=`<small>${small}</small><strong>${title}</strong><p>${text}</p>`;lessonCall.hidden=false;
+ lessonCall.classList.remove('on');void lessonCall.offsetWidth;lessonCall.classList.add('on');
+ clearTimeout(announceLesson.t);announceLesson.t=setTimeout(()=>{lessonCall.hidden=true;},ms);
+}
+function announceLesson(L){
+ const total=lessonOrder.length,step=total?`<small>레슨 ${lessonIndex+1} / ${total}</small>`:'<small>레슨</small>';
+ lessonCall.innerHTML=`${step}<strong>${L.name}</strong><p>${L.how()}</p>`;lessonCall.hidden=false;
+ lessonCall.classList.remove('on');void lessonCall.offsetWidth;lessonCall.classList.add('on');
+ clearTimeout(announceLesson.t);announceLesson.t=setTimeout(()=>{lessonCall.hidden=true;},ANNOUNCE_MS);
+}
 // Lesson picker (user 12-04): like the difficulty picker - a button that opens a list of shots with what each one
 // practises; the same list opens from '레슨 방식 변경' during a lesson.
 const KEY_WORD={attack:'공격',lift:'올리기',place:'놓기'};
-const lessonBar=document.createElement('div');lessonBar.id='lesson-bar';lessonBar.hidden=true;$('arena').append(lessonBar);
+const lessonBar=document.createElement('div');lessonBar.id='lesson-bar';lessonBar.hidden=true;$('arena').append(lessonBar,lessonCall);
 const lessonView=document.createElement('div');lessonView.id='lesson-view';lessonView.hidden=true;
 lessonView.innerHTML='<p class="lesson-note">연습할 샷을 고르세요. 코치는 실수하지 않습니다.</p><ol id="lesson-list"></ol>';
 $('tier-view')?.after(lessonView);
@@ -538,7 +652,7 @@ function renderLessonList(){
  const K=keyLabels(),list=$('lesson-list');if(!list)return;list.replaceChildren();
  LESSONS.forEach((l,i)=>{
   const li=document.createElement('li'),row=document.createElement('button');row.type='button';row.className='tier-row'+(l.id===lessonId?' chosen':'');
-  row.innerHTML=`<span class="tier-index">${String(i+1).padStart(2,'0')}</span><span class="tier-copy"><strong>${l.name}</strong><small>${l.how}</small></span><span class="tag">${keyboardMode()?escHtml(K[l.key])+' ':''}${KEY_WORD[l.key]}</span>`
+  row.innerHTML=`<span class="tier-index">${String(i+1).padStart(2,'0')}</span><span class="tier-copy"><strong>${l.name}</strong><small>${l.how()}</small></span><span class="tag">${keyboardMode()?escHtml(K[l.key])+' ':''}${KEY_WORD[l.key]}</span>`
    +(l.id===lessonId?'<svg aria-hidden="true" class="icon pick"><use href="/vendor/lucide/court.svg#check"></use></svg>':'');
   row.onclick=()=>{pickLesson(l.id);dismiss(false);};
   li.append(row);list.append(li);
@@ -558,9 +672,10 @@ function pickLesson(id){
 function startLesson(){
  const L=lessonOf(lessonId);
  court.clearShuttles();court.keepShuttles(true);
- Object.assign(tut,{state:'drill',fed:0,hits:0,perfect:0,hitShot:s.lastShot,nextAt:performance.now()+600});
- game.lesson(L.id,!L.fed);s.phase='feed';s.ball=null;s.pending=null;s.plan=null;
- lessonBar.hidden=false;renderLessons();
+ // The lesson's name and what to do come first; the coach starts once the player has read it.
+ Object.assign(tut,{state:'drill',fed:0,hits:0,perfect:0,advanceAt:null,hitShot:s.lastShot,readyAt:null,nextAt:performance.now()+ANNOUNCE_MS+400});
+ game.lesson(L.id,L.rally);s.phase='feed';s.ball=null;s.pending=null;s.plan=null;
+ lessonBar.hidden=false;renderLessons();announceLesson(L);
 }
 if(tutorial){
  lessonBar.innerHTML='<span class="lesson-head"><b>레슨</b><strong id="lesson-now"></strong></span><button type="button" id="lesson-change">레슨 방식 변경</button><small id="lesson-stats"></small>';
@@ -574,9 +689,20 @@ function tutTick(){
  if(!tutorial||tut.state!=='drill'||paused)return;
  const L=lessonOf(lessonId),sh=s.lastShot;
  if(sh&&sh.id===0&&sh!==tut.hitShot&&!['short','long'].includes(sh.type)){tut.hitShot=sh;tut.hits++;if(sh.grade==='PERFECT')tut.perfect++;renderLessons();}
- if(s.phase==='feed'&&performance.now()>=tut.nextAt){
-  tut.fed++;game.lesson(L.id,!L.fed||tut.fed>L.fed);
-  game.feed(L.id,Math.min(1,(tut.fed-1)/5));tut.nextAt=performance.now()+700;
+ if(lessonOrder.length && tut.hits>=3 && tut.advanceAt==null)tut.advanceAt=s.time+.35;
+ if(tut.advanceAt!=null && s.time>=tut.advanceAt){
+  completedHits+=tut.hits;completedPerfect+=tut.perfect;
+  if(++lessonIndex===lessonOrder.length){
+   tut.state='done';paused=true;matchId=null;clearInput();
+   notifyPark('result',{lesson:true,won:true,score:[completedHits,completedPerfect]});return;
+  }
+  lessonId=lessonOrder[lessonIndex];startLesson();return;
+ }
+ // Each shuttle comes FEED_GAP after the last one is down (time to get back and get ready).
+ if(s.phase==='feed'){
+  const now=performance.now();
+  if(tut.readyAt==null)tut.readyAt=Math.max(now+FEED_GAP,tut.nextAt);
+  if(now>=tut.readyAt){tut.readyAt=null;tut.fed++;game.lesson(L.id,L.rally);game.feed(L.id,Math.min(1,(tut.fed-1)/8));}
  }
 }
 const active=()=>!['ready','over'].includes(s.phase);
@@ -585,8 +711,12 @@ function captureMouse(){
  if(mobile||keyboardMode())return;
  if(!isLocked())try{canvas.requestPointerLock?.()?.catch(()=>{});}catch{}
 }
-function clearInput(){held=null;flick=null;heldShots.clear();lastPointer=null;stick.id=null;stick.x=stick.y=0;drag=null;lookRecoveryAt=lookPressAt=-Infinity;lookPressMix=0;keys.clear();acc=0;}
-function panel(which,origin=null){
+function clearInput(){held=null;flick=null;shotStill=0;shotPressedAt=-Infinity;lastArrow.t=-Infinity;lastTap.t=-Infinity;lastPointer=null;stick.id=null;stick.x=stick.y=0;drag=null;lookRecoveryAt=lookPressAt=-Infinity;lookPressMix=0;keys.clear();acc=0;}
+function panel(which,origin=null,advanced=false){
+ if(embeddedPark && which==='settings' && !advanced){
+  returnToPause=origin==='pause';parkSettingsOpen=true;clearInput();paused=active();menuOrigin=null;
+  if(menu.open)menu.close();if(isLocked())document.exitPointerLock();notifyPark('settings');return;
+ }
  if(!court&&which==='pause')return;
  clearInput();paused=active();menuOrigin=origin;menu.dataset.panel=which;
  for(const [key,id] of [['settings','tuning'],['help','guides'],['pause','pause-view'],['difficulty','tier-view'],['lesson','lesson-view']])if($(id))$(id).hidden=which!==key;
@@ -605,29 +735,44 @@ $('pause').onclick=()=>panel('pause');$('resume').onclick=()=>dismiss();
 for(const el of document.querySelectorAll('[data-panel]'))el.onclick=()=>panel(el.dataset.panel,'pause');
 menu.addEventListener('cancel',e=>{e.preventDefault();dismiss(false);});
 menu.addEventListener('click',e=>{if(e.target===menu){const r=menu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();}});
-function begin(){
+function begin(fromPark = false){
  if(!court)return;
- if(menu.open)menu.close();menuOrigin=null;audio.activate();
- if(online&&!onlineStarted){if(net){net.send({t:'ready'});startLabel('상대 준비를 기다리는 중…',false);}return;}
+ if(menu.open)menu.close();menuOrigin=null;
+ if(online&&!onlineStarted){audio.activate();if(net){net.send({t:'ready'});startLabel('상대 준비를 기다리는 중…',false);}return;}
  playedRank=chosen;matchId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
  if(!online)game.start(playedRank,practice&&!settings.singles?chosenMate:playedRank);court.resetView();
- if(tutorial)startLesson();
- document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(practice?settings.target??21:21)+'점';
+ if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
+ document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
  previousShot=null;paused=false;clearInput();$('arena').classList.remove('lobby');$('intro').hidden=true;$('match-hud').hidden=false;
- $('pause').disabled=false;canvas.focus();captureMouse();hud();
- if(mobile)try{document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch(()=>{});}catch{}
+ $('pause').disabled=false;canvas.focus();notifyPark('started',{match:matchId});hud();
+ const activateControls=()=>{
+  audio.activate();
+  captureMouse();
+  if(mobile&&!embeddedPark)try{document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch(()=>{});}catch{}
+ };
+ if(fromPark===true){
+  // The first input on this document unlocks audio, pointer lock and mobile fullscreen.
+  const controls=new AbortController();
+  const firstInput=()=>{controls.abort();if(active()&&!menu.open)activateControls();};
+  for(const event of ['keydown','pointerup','click'])window.addEventListener(event,firstInput,{signal:controls.signal,capture:true});
+ }else activateControls();
 }
 $('start').onclick=begin;$('restart').onclick=begin;
-document.addEventListener('pointerlockchange',()=>{if(!isLocked()&&active()&&!menu.open)panel('pause');});
-function blurPause(){clearInput();if(active()&&!menu.open)panel('pause');}
+document.addEventListener('pointerlockchange',()=>{if(!parkSettingsOpen&&!isLocked()&&active()&&!menu.open)panel('pause');});
+function blurPause(){clearInput();if(!parkSettingsOpen&&active()&&!menu.open)panel('pause');}
 window.addEventListener('blur',blurPause);document.addEventListener('visibilitychange',()=>{if(document.hidden)blurPause();});
 window.addEventListener('keydown',e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.code==='Escape'){if(active()){e.preventDefault();e.stopPropagation();panel('pause');}return;}
- // Lessons (12-04): arrows held while the coach gets the next shuttle ready still count for the course.
- if(!['serve','rally'].includes(s.phase)&&!(tutorial&&s.phase==='feed')||paused)return;
+ if(paused)return;
+ if(s.phase==='point'){
+  // Keep held directions across the dead ball, even when the OS sends no repeat before the next serve.
+  if(Object.values(moveKeys()).some(codes=>codes.includes(e.code))){e.preventDefault();keys.add(e.code);}
+  return;
+ }
+ if(!['serve','rally'].includes(s.phase)&&!(tutorial&&s.phase==='feed'))return;
  const shot=keyboardMode()?shotFor(e.code):null;
- if(shot){e.preventDefault();heldShots.add(e.code);if(!e.repeat)keyboardShot(shot);return;}
+ if(shot){e.preventDefault();if(!e.repeat)keyboardShot(shot);return;}
  const mk=moveKeys(),moveCodes=Object.values(mk).flat();
  if(e.code===dashKey()){e.preventDefault();if(!e.repeat)dashNow();return;}
  if(!moveCodes.includes(e.code)&&e.code!==jumpKey())return;
@@ -640,10 +785,9 @@ window.addEventListener('keydown',e=>{
    if(lane!==null){lastArrow={lane,t:performance.now()};if(performance.now()-shotPressedAt<160){if(online)net?.send({t:'aim',lane});else game.aimShot(0,lane);}}}
  }
 });
-window.addEventListener('keyup',e=>{keys.delete(e.code);heldShots.delete(e.code);});
-// While a shot key is down, and for 0.3 s after pressing it, the arrows only aim: the player stands still so an arrow
-// pressed with the shot cannot walk the player away from the shuttle (user 12-04).
-const aimingStill=()=>(keyboardMode()||mobile)&&(heldShots.size>0||performance.now()<shotStill);
+window.addEventListener('keyup',e=>{keys.delete(e.code);});
+// Freeze footwork only for the same 160 ms window in which a direction can amend the stroke.
+const aimingStill=()=>(keyboardMode()||mobile)&&performance.now()<shotStill;
 // Keyboard shot (user 12-04): the key press IS the swing - a quick backswing and straight through, no holding.
 // Power comes from the timing and the distance to the shuttle (worked out by the simulation: on time and at a
 // comfortable reach = full power). The arrow held at the press picks the course: ← left, → right, ↑ or none the
@@ -655,7 +799,7 @@ function keyboardShot(type){
  shotPressedAt=performance.now();
  const lane=mobile?(stick.x>.35?1:stick.x<-.35?-1:0):held||(keys.has(km.up)?0:recent),hand=at&&at.x-me.x<-.12?'back':'fore';
  const serve=s.phase==='serve',stroke=serve?(type==='place'?'short':'long'):type;
- shotStill=performance.now()+300;
+ shotStill=shotPressedAt+160;
  const force={type:stroke,power:serve?.75:1,aim:lane,lane:true,auto:!serve};
  lastGesture={units:null,peak:null};if(tutorial&&tut.cur)Object.assign(tut.cur,{units:null});
  lastRelease={type:serve?stroke:keyStroke(type,lane),power:force.power,at:performance.now()};
@@ -747,32 +891,70 @@ function roleHint(){
  return '수비 · 양옆으로 서서 내 쪽 절반 담당';
 }
 // Keyboard (12-03): what each of the three keys will play at the coming contact (same rule as the simulation).
+// Which shot each key plays (12-04 fix, judgement unchanged): a shuttle coming down from high is described at its
+// overhead moment - the highest point of its descent still inside the player's reach (2.6 m) - so a high lift reads
+// Q clear · W smash · E drop/cut, not the chest-height drive the planner's default contact would give. Front/rear
+// come from where the player will stand to hit it (the plan), not from where the player is right now.
 function keyContext(){
  const h=s.plan?.human??s.ball;if(!h)return null;
- const me=s.players[0],k=(settings.length??13.4)/13.4;return {z:h.z,front:Math.abs(h.y)<1.98*k&&Math.abs(me.y)<1.98*k+.48,rear:Math.abs(me.y)>4.1*k};
+ const me=s.players[0],k=(settings.length??13.4)/13.4,standY=Number.isFinite(h.standY)?h.standY:me.y;
+ let z=h.z;
+ if(s.ball&&s.phase==='rally'&&(s.last>>1)===1){
+  const b={...s.ball};let top=-1;
+  for(let i=0;i<180&&b.z>.05;i++){integrate(b,1/120);if(b.y<0&&b.vz<0&&b.z<=2.6)top=Math.max(top,b.z);}
+  if(top>=overheadHeight)z=Math.max(z,top);
+ }
+ return {z,front:Math.abs(h.y)<1.98*k&&Math.abs(standY)<1.98*k+.48,rear:Math.abs(standY)>4.1*k};
 }
 function keyStroke(type,aim=0){const k=keyContext();return k?keyShot(type,k.z,k.front,k.z,aim,k.rear):type;}
 function keyHint(){
  const K=keyLabels(),t=(...xs)=>xs.map(([a,n])=>K[a]+' '+n).join('  ·  ');
  if(s.phase==='serve')return s.server===0?t(['lift','롱 서브'],['place','쇼트 서브']):null;
  const h=s.plan?.human;if(s.phase!=='rally'||!h||(s.last>>1)===0)return null;
- const name=(type,aim=0)=>shotNames[keyStroke(type,aim)]??keyStroke(type,aim);
+ const ctx=keyContext();
+ const name=(type,aim=0)=>contactNames[keyShot(type,ctx.z,ctx.front,ctx.z,aim,ctx.rear)];
  const place=name('place'),cut=name('place',1);
  return t(['attack',name('attack')],['lift',name('lift')],['place',place+(cut!==place?' ('+K.left+K.right+' '+cut+')':'')]);
 }
+function placeParkLabels(pose){
+ if(!embeddedPark||!matchId)return;
+ // 12-06 (user sketch, red boxes): the banner's pointer sits level with the player's head (1.35 m), beside the
+ // body; the body half-width (.37 m) is passed on so the park can keep the banner just clear of it.
+ const players=pose.players.filter(p=>!settings.singles||p.id%2===0).map(p=>{
+  const height=1.35+(p.jump||0);
+  const chest=court.project({x:p.x,y:p.y,z:height});
+  const side=court.project({x:p.x+.37,y:p.y,z:height});
+  return {id:p.id,courtX:p.x,x:(1+chest.x)*50,y:(1-chest.y)*50,radius:Math.abs(side.x-chest.x)*50,visible:chest.visible};
+ });
+ parent.dispatchEvent(new parent.CustomEvent('park-player-anchors',{detail:{frame:frameElement,players,width:innerWidth,height:innerHeight}}));
+}
+let lastParkUpdate=null;
+function reportCourt(){
+ if(!embeddedPark||!matchId||!court)return;
+ const sh=s.lastShot,pause=paused||menu.open;
+ const stateKey=[matchId,sh?.seq,pause,tutorial?lessonId:''].join('|');
+ if(lastParkUpdate===stateKey)return;lastParkUpdate=stateKey;
+ const hit=sh?.boost?s.players[sh.id]?.hit:null;
+ const contact=hit?court.project(hit):null,b=s.ball;
+ let direction=-90;
+ if(contact&&b){
+  const next=court.project({x:hit.x+b.vx*.025,y:hit.y+b.vy*.025,z:hit.z+b.vz*.025});
+  direction=Math.atan2((contact.y-next.y)*innerHeight,(next.x-contact.x)*innerWidth)*180/Math.PI;
+ }
+ notifyPark('hud',{paused:paused||menu.open,lessonName:tutorial?lessonOf(lessonId).name:'',
+  contact:contact?{x:(1+contact.x)*50,y:(1-contact.y)*50,visible:contact.visible,direction}:null,
+  shot:sh?{seq:sh.seq??sh.id+'@'+sh.at,type:sh.type,boost:sh.boost}:null});
+}
 function hud(){
- powerHud();
+ powerHud();reportCourt();
  $('ours').textContent=s.score[0];$('theirs').textContent=s.score[1];$('rally').textContent=s.rally?'랠리 '+s.rally:'';
  // Third person: the player's own contact is called EARLY / GOOD / PERFECT / BAD / LATE for a moment (+ 삑샷).
- const mine=!paused&&s.lastShot?.id===0&&!['short','long'].includes(s.lastShot.type)&&s.time-s.lastShot.at<1.1?qualityLabel(s.lastShot.error,s.lastShot):null;
- $('call').textContent=paused?'일시정지':mine?(s.lastShot.boost?'POWER ':'')+mine+' · '+strokeLabel(s.lastShot.type)+(s.lastShot.mishit?' · 삑샷':'')+(s.lastShot.pushed?' · 밀림':''):s.feedback.replace('클릭하면 시작',mobile?'오른쪽 버튼을 누르면 시작':keyboardMode()?'샷 키를 누르면 시작':'마우스를 흔들면 시작');
- if(mine)$('call').dataset.quality=mine;else delete $('call').dataset.quality;
- const tip=keyboardMode()&&!paused?keyHint():mobile&&!paused&&s.phase==='serve'&&s.server===0?'놓기 = 쇼트 서브 · 올리기·공격 = 롱 서브':null;
- $('detail').textContent=tip?tip:paused?'Ⅱ 버튼 또는 Esc로 계속하기':s.phase==='serve'?(s.server===0?(mobile?'짧게 드래그 = 쇼트 서브 · 위로 크게 드래그 = 롱 서브':'짧게 흔들면 쇼트 서브 · 위로 크게 흔들면 롱 서브'):'대각선 서비스 코트에서 준비하세요'):s.plan?.actor===0?'내 타구 · 콕을 따라 이동하세요':s.plan?.actor===1?'파트너가 받습니다 · '+roleHint():roleHint();
+ const tip=!paused&&(keyboardMode()?keyHint():s.phase==='serve'&&s.server===0?(mobile?'올리기 롱 서브 · 놓기 쇼트 서브':'위로 흔들기 롱 서브 · 짧게 흔들기 쇼트 서브'):null);
+ $('detail').textContent=tip||'';
  if(s.lastShot){const sh=s.lastShot;$('last-shot').textContent=strokeLabel(sh.type,sh.power);$('speed').textContent=Math.round(sh.speed)+' km/h'+(sh.id===0?' · 파워 '+Math.floor(sh.power*100)+'%':'')+(s.quality!==null?' · 타이밍 '+game.grade(sh.error)+impactDetail(sh):'');}
  else{$('last-shot').textContent='—';$('speed').textContent='';}
  if(s.phase==='over'&&matchId&&!online){
-  const won=s.score[0]>s.score[1],previousRank=progress.rank,finished=matchId,rank=playedRank;
+  const won=s.score[0]>s.score[1],before={...progress},previousRank=progress.rank,finished=matchId,rank=playedRank;
   matchId=null;clearInput();
   if(isLocked())document.exitPointerLock();
   $('arena').classList.add('lobby');$('match-hud').hidden=true;$('intro').hidden=false;
@@ -780,19 +962,25 @@ function hud(){
   const summary=s.score.join(' : ')+' · '+(practice?'AI 연습 '+(settings.target??21)+'점':tiers[rank].name);
   $('intro').querySelector('p').textContent=summary;
   // AI practice never touches the tier record.
-  (practice?Promise.resolve(progress):saveResult(finished,rank,won)).then(next=>{
-   const previousWins=progress.wins;progress=next;const promoted=progress.rank>previousRank,demoted=progress.rank<previousRank;
-   if(promoted){$('intro').querySelector('p').textContent=summary+' · '+tiers[progress.rank].name+' 승급!';setChosen(progress.rank);}
-   else if(demoted){$('intro').querySelector('p').textContent=summary+' · 3연패로 '+tiers[progress.rank].name+' 강등';setChosen(progress.rank);}
-   else if(!won&&progress.wins<previousWins)$('intro').querySelector('p').textContent=summary+' · 3연패로 1승 감소 ('+progress.wins+'/'+winsToPromote+')';
+  (practice?Promise.resolve(progress):saveResult(finished,rank,won,Math.abs(s.score[0]-s.score[1]))).then(next=>{
+   notifyPark('result',{score:[...s.score],won,before,after:practice||saveFailed||rank!==previousRank?null:next});
+   progress=next;const promoted=progress.rank>previousRank,demoted=progress.rank<previousRank;
+   // 12-04: points moved by the score margin (+ win / - loss), promotion at 100, demotion below 0.
+   const moved=Number.isFinite(progress.last)&&rank===previousRank?(progress.last>0?' · +':' · ')+Math.round(progress.last)+'P':'';
+   if(promoted){$('intro').querySelector('p').textContent=summary+moved+' · '+tiers[progress.rank].name+' 승급!';setChosen(progress.rank);}
+   else if(demoted){$('intro').querySelector('p').textContent=summary+moved+' · '+tiers[progress.rank].name+' 강등';setChosen(progress.rank);}
+   else $('intro').querySelector('p').textContent=summary+moved+(rank===previousRank?' ('+Math.floor(progress.points)+'/'+PROMOTE_POINTS+'P)':'');
    refreshRank();
   });
   $('start').querySelector('span').textContent='다시 경기';$('pause').disabled=true;
  }
- const me=s.players[0];mini();
+ const me=s.players[0];if(!mobile)mini();
  const clock=$('serve-clock');clock.hidden=menu.open||s.phase!=='serve'||s.server<2;
  if(!clock.hidden)clock.querySelector('b').textContent=Math.ceil(Math.max(0,s.deadline-s.time));
- if(s.lastShot&&previousShot!==s.lastShot){previousShot=s.lastShot;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);}
+ // One sound per stroke (12-04): online snapshots replace s.lastShot with a fresh copy 40 times a second, so the
+ // stroke is recognised by its number (seq), not by object identity.
+ const shotKey=s.lastShot?(s.lastShot.seq??s.lastShot.id+'@'+s.lastShot.at):null;
+ if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);}
 
 }
 // Metres from the player's line of sight (the screen centre in first person) to the shuttle (Infinity when behind).
@@ -814,8 +1002,8 @@ function gauge(){
 function moveInput(){
  if(aimingStill())return {x:0,y:0,boost:1};
  const mk=moveKeys(),on=k=>mk[k].some(c=>keys.has(c)),x=mobile?stick.x:Number(on('right'))-Number(on('left')),y=mobile?-stick.y:Number(on('up'))-Number(on('down'));
- const c=Math.cos(court.yaw),sn=Math.sin(court.yaw),dashing=s.time<dash.until,ix=dashing?dash.x:x,iy=dashing?dash.y:y;
- return {x:ix*c-iy*sn,y:ix*sn+iy*c,boost:dashing?2.2:1};
+ const c=Math.cos(court.yaw),sn=Math.sin(court.yaw),d=dashInput(x,y);
+ return {x:d.x*c-d.y*sn,y:d.x*sn+d.y*c,boost:d.boost};
 }
 // Online play (12-03 rework, user: lag, inputs not matching what happens, not smooth like single play):
 //  - my own player moves on my screen at once and the server takes my position (checked for speed), so there is no
@@ -837,7 +1025,11 @@ function onlineStep(dt){
  const st=netState;
  if(st!==appliedState){
   const phaseChanged=st.phase!==s.phase||st.server!==s.server;appliedState=st;
-  for(const k of ['phase','score','server','receiver','last','rally','serviceFlight','deadline','landing','gauge','gauges','lastShot','event'])s[k]=st[k];
+  for(const k of ['phase','score','server','receiver','last','rally','serviceFlight','deadline','landing','gauge','gauges','event'])s[k]=st[k];
+  // Keep the same object for the same stroke (seq), so everything that watches for a new shot - sound, call-outs,
+  // the shot tag, the trail, the camera turn - sees one stroke once, not a new one every snapshot (12-04).
+  if(!(s.lastShot&&st.lastShot&&s.lastShot.seq!==undefined&&s.lastShot.seq===st.lastShot.seq))s.lastShot=st.lastShot;
+  else Object.assign(s.lastShot,st.lastShot);
   s.plan=st.plan?{...st.plan,human:st.plan.humans?.[0]}:null;
   st.players.forEach((q,i)=>{
    if(!q)return;const P=s.players[i];
@@ -845,11 +1037,10 @@ function onlineStep(dt){
     for(const [k,v] of Object.entries(q))if(!OWN_LOCAL.includes(k))P[k]=v;
     const far=Math.hypot(q.x-P.x,q.y-P.y);
     // The serve setup places everyone; while serving, the server keeps me in the service court.
-    if(phaseChanged||far>1.6||s.phase==='point'){P.x=q.x;P.y=q.y;}
-    else if(s.phase==='serve'&&s.server===0){P.x+=(q.x-P.x)*.35;P.y+=(q.y-P.y)*.35;}
+    if((s.phase==='serve'&&phaseChanged)||far>1.6||s.phase==='point'){P.x=q.x;P.y=q.y;}
    }else{
-    const {x,y,...rest}=q;Object.assign(P,rest);P.net={x,y,vx:q.vx||0,vy:q.vy||0};
-    if(phaseChanged||Math.hypot(x-P.x,y-P.y)>2.5){P.x=x;P.y=y;}
+    const {x,y,...rest}=q;Object.assign(P,rest);
+    if((phaseChanged&&s.phase==='serve')||Math.hypot(x-P.x,y-P.y)>2.5){P.x=x;P.y=y;}
    }
   });
   // Display clock: follows the snapshots without jumping; a large gap (pause, tab switch) snaps.
@@ -867,31 +1058,94 @@ function onlineStep(dt){
  // Shuttle: the newest snapshot moved on to the displayed time.
  if(st.ball){
   const b={...st.ball};
-  if(s.phase==='rally'){let left=clamp(netClock-st.time,0,.25);while(left>1e-6){const h=Math.min(1/120,left);integrate(b,h);left-=h;}}
+  if(s.phase==='rally'){
+   // If a new packet is ahead of the display clock, advance from the previous same-shot sample.
+   let sampleTime=st.time;
+   if(netClock<st.time){
+    for(let i=netHistory.length-2;i>=0;i--){const sample=netHistory[i];
+     if(sample.lastShot?.seq!==st.lastShot?.seq)break;
+     if(sample.time<=netClock&&sample.ball){Object.assign(b,sample.ball);sampleTime=sample.time;break;}
+    }
+   }
+   let left=clamp(netClock-sampleTime,0,.25);while(left>1e-6){const h=Math.min(1/120,left);integrate(b,h);left-=h;}}
   s.ball=b;
  }else s.ball=null;
- // Other players: last known spot carried along their velocity, eased.
- const lead=clamp(netClock-st.time,0,.15),ease=1-Math.exp(-dt*16);
- for(const P of s.players.slice(1)){if(!P.net)continue;P.x+=(P.net.x+P.net.vx*lead-P.x)*ease;P.y+=(P.net.y+P.net.vy*lead-P.y)*ease;}
+ // Interpolate between authoritative positions. One short buffer absorbs uneven packet delivery.
+ const displayTime=netClock-.045;
+ let index=netHistory.length-1;
+ while(index>0 && netHistory[index-1].time>displayTime)index--;
+ const next=netHistory[index],prev=netHistory[Math.max(0,index-1)];
+ const mix=clamp((displayTime-prev.time)/Math.max(.001,next.time-prev.time),0,1);
+ const lead=clamp(displayTime-next.time,0,.07);
+ for(let i=1;i<4;i++){
+  const a=prev.players[i],b=next.players[i],p=s.players[i];if(!a||!b)continue;
+  p.x=a.x+(b.x-a.x)*mix+(b.vx||0)*lead;
+  p.y=a.y+(b.y-a.y)*mix+(b.vy||0)*lead;
+  p.jump=a.jump+(b.jump-a.jump)*mix;
+ }
  // My movement, at the server's speed.
- if(['serve','rally'].includes(s.phase)&&!paused){
+ if((s.phase==='rally'||s.phase==='serve'&&s.server!==0&&s.receiver!==0)&&!paused){
   const n=Math.max(1,Math.hypot(inp.x,inp.y)),v=4.65*inp.boost*dt*pace,shoes=gearEffect(settings.gear);
-  me.x=clamp(me.x+inp.x/n*v*shoes.lateral,-3,3);me.y=clamp(me.y+inp.y/n*v*shoes.forward,-7.1,-.35);me.vx=inp.x/n*4.65*inp.boost;me.vy=inp.y/n*4.65*inp.boost;
+  const half=defaults.width*.5*(settings.singles?5.18/6.10:1),deep=defaults.length*.5;
+  const beforeX=me.x,beforeY=me.y;
+  me.x=clamp(me.x+inp.x/n*v*shoes.lateral,-half-.36,half+.36);
+  me.y=clamp(me.y+inp.y/n*v*shoes.forward,-deep-.43,-.35);
+  // When both input streams stop, settle small drift from delayed key-up packets continuously.
+  const authoritative=st.players[0];
+  if(!inp.x&&!inp.y&&Math.hypot(authoritative.vx||0,authoritative.vy||0)<.05){
+   const correction=1-Math.exp(-dt*9);
+   me.x+=(authoritative.x-me.x)*correction;me.y+=(authoritative.y-me.y)*correction;
+  }
+  const elapsed=Math.max(.0001,dt*pace);
+  me.vx=(me.x-beforeX)/elapsed;me.vy=(me.y-beforeY)/elapsed;
  }
  const now=performance.now();
  if(now-lastInputSent>25){lastInputSent=now;const mv=paused?{x:0,y:0,boost:1}:inp,at=toCourt({x:me.x,y:me.y},net.seat);net?.send({t:'input',...toCourt(mv,net.seat),px:at.x,py:at.y});}
 }
+// Draw between the two fixed simulation ticks, including on a high-refresh screen at slow match pace.
+const previousFeet=Array.from({length:4},()=>({x:0,y:0,jump:0}));
+let previousTick=null,previousBall=null,previousPhase,previousSequence;
+function captureTick(){
+ previousTick=s.time;previousPhase=s.phase;previousSequence=s.lastShot?.seq;
+ s.players.forEach((p,i)=>Object.assign(previousFeet[i],{x:p.x,y:p.y,jump:p.jump}));
+ previousBall=s.ball&&{x:s.ball.x,y:s.ball.y,z:s.ball.z};
+}
+function renderedState(){
+ if(online||paused||previousTick==null||previousPhase!==s.phase||Math.abs(s.time-previousTick-1/120)>1e-6)return s;
+ const fraction=clamp(acc*120,0,1),lerp=(a,b)=>a+(b-a)*fraction;
+ const players=s.players.map((p,i)=>{const old=previousFeet[i];return {...p,x:lerp(old.x,p.x),y:lerp(old.y,p.y),jump:lerp(old.jump,p.jump)};});
+ const b=s.ball,ball=b&&previousBall&&previousSequence===s.lastShot?.seq?{...b,x:lerp(previousBall.x,b.x),y:lerp(previousBall.y,b.y),z:lerp(previousBall.z,b.z)}:b;
+ return {...s,players,ball,time:lerp(previousTick,s.time)};
+}
+let parkBackdropDrawn=false;
 function frame(time){
- const dt=Math.min(.09,(time-last)/1000);last=time;
+ const dt=Math.min(.09,Math.max(0,(time-last)/1000));last=time;
+ if(embeddedPark&&!matchId){
+  if(!parkBackdropDrawn){court.render(s,null,tracker.offset,false);parkBackdropDrawn=true;}
+  requestAnimationFrame(frame);return;
+ }
  if(online)onlineStep(dt);
- else if(!paused){acc+=dt*settings.pace;while(acc>=1/120){const mk=moveKeys(),on=k=>mk[k].some(c=>keys.has(c)),still=aimingStill(),x=still?0:mobile?stick.x:Number(on('right'))-Number(on('left')),y=still?0:mobile?-stick.y:Number(on('up'))-Number(on('down')),c=Math.cos(court.yaw),sn=Math.sin(court.yaw);
- // Dash (12-01): for a moment the input is the dash direction at double speed.
- const dashing=!still&&s.time<dash.until,ix=dashing?dash.x:x,iy=dashing?dash.y:y;
- game.tick(1/120,{x:ix*c-iy*sn,y:ix*sn+iy*c,viewX:-sn,boost:dashing?2.2:1});acc-=1/120;}}
+ else if(!paused){
+  acc+=dt*settings.pace;
+  const input=moveInput();input.viewX=-Math.sin(court.yaw);
+  while(acc>=1/120){captureTick();game.tick(1/120,input);acc-=1/120;}
+ }
  {const now=performance.now();tracker.update(dt,now/1000);flickCheck(now);}
  // A swing gesture under way = backswing (court.js).
- tutTick();court.render(s,null,tracker.offset,Boolean(flick||drag||forceWind));gauge();powerGauge();shotTag();if(mobile)showStick();if(time-lastHud>45){hud();lastHud=time;}requestAnimationFrame(frame);
+ tutTick();const pose=renderedState();court.render(pose,null,tracker.offset,Boolean(flick||drag||forceWind));placeParkLabels(pose);gauge();powerGauge();shotTag();if(mobile)showStick();if(time-lastHud>45){hud();lastHud=time;}requestAnimationFrame(frame);
 }
-try{court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);}
-catch(e){$('intro').querySelector('p').textContent='3D 코트를 열지 못했습니다. '+e.message;$('start').querySelector('span').textContent='다시 불러오기';$('start').disabled=false;$('start').onclick=()=>location.reload();console.error(e);}
+// A submitted park entry carries the same choices as the stand-alone match menu.
+async function startParkEntry(){
+ if(query.get('entry')!=='park')return;
+ if(online){if(onlineHello)notifyPark('ready');if(onlineStarted&&!matchId)begin(embeddedPark);return;}
+ await accountReady;
+ const rank=Number(query.get('rank')),mate=Number(query.get('mate')),target=Number(query.get('target'));
+ if(query.has('rank')&&tiers[rank]&&(selectable(rank,progress,practice)||account?.master))setChosen(rank);
+ if(practice&&query.has('mate')&&tiers[mate])setMate(mate);
+ if(practice&&[11,15,21].includes(target))setTarget(target);
+ if(tutorial)lessonId=lessonOf(query.get('shot')).id;
+ if(embeddedPark){settings.parkTarget=15;notifyPark('ready');}else if(!matchId)begin(true);
+}
+try{court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);await startParkEntry();}
+catch(e){notifyPark('failed',{text:e.message});$('intro').querySelector('p').textContent='3D 코트를 열지 못했습니다. '+e.message;$('start').querySelector('span').textContent='다시 불러오기';$('start').disabled=false;$('start').onclick=()=>location.reload();console.error(e);}
 window.shuttleLab={snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};

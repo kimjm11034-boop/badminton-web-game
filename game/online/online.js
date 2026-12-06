@@ -30,8 +30,8 @@ async function post(path, body) {
 }
 
 // Quick match: wait in the queue until the server pairs us, then join the room it made. on.queue({waiting, need}).
-export async function findMatch({mode, name}, on) {
-  const info = await post('/api/match/quick', {mode, name});
+export async function findMatch({mode, name, target}, on) {
+  const info = await post('/api/match/quick', {mode, name, target});
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(info.ws + '&t=' + encodeURIComponent(info.ticket));
     let done = false;
@@ -48,9 +48,9 @@ export async function findMatch({mode, name}, on) {
 }
 
 // Friend room (mode create / join) or a room the quick match found (mode matched, with {code, ticket, ws}).
-export async function connectOnline({mode, code, target, doubles, name, matched}, on) {
+export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false}, on) {
   const info = matched ?? await post(mode === 'create' ? '/api/room/create' : '/api/room/join', {code, target, doubles, name});
-  const ws = new WebSocket(info.ws + '?t=' + encodeURIComponent(info.ticket));
+  const ws = new WebSocket(info.ws + '?t=' + encodeURIComponent(info.ticket) + (manualReady ? '&ready=manual' : ''));
   const net = {code: info.code, name: info.name, seat: null, rtt: 120, pace: .72, ws, open: false, est: null,
     send(m) { if (ws.readyState === 1) ws.send(JSON.stringify(m)); },
     // Estimated match time on the server now (for swing timing): last snapshot time + half the round trip + time since.

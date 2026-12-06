@@ -41,8 +41,9 @@ export const SHOES = [
 // Uniforms: colours only - jersey, trim band, shorts.
 const uniform = (id, name, jersey, trim, shorts, price = 0, owned = false) => ({id, name, jersey, trim, shorts, price, owned});
 export const UNIFORMS = [
-  // 12-04 (user): the starting character wears nothing special - a plain white tee and light grey shorts.
-  uniform('basic', '기본 흰 티', '#f4f4f0', '#f4f4f0', '#d6d8d3', 0, true),
+  // Reference club kit and the original white outfit are both starter looks.
+  uniform('basic', '클럽 블루', '#3158b7', '#fbfaf4', '#191e29', 0, true),
+  uniform('white', '기본 흰 티', '#f4f4f0', '#f4f4f0', '#d6d8d3', 0, true),
   uniform('blue', '블루 경기복', '#2f7de1', '#ffffff', '#1b2735', 500),
   uniform('lime', '라임 스트라이프', '#c8f03c', '#1b2735', '#1b2735', 600),
   uniform('redwhite', '화이트 레드', '#f6f6f2', '#e23b3b', '#e23b3b', 600),
@@ -72,3 +73,18 @@ export const uniformById = id => UNIFORMS.find(u => u.id === id) ?? UNIFORMS[0];
 export function gearStats(equipment = {}) {
   return {...racketById(equipment?.racket).stats, ...shoeById(equipment?.shoes).stats};
 }
+
+// 기타 (user 12-06): how my banner looks in matches, how my profile card looks, and the nickname change ticket.
+// Looks change the design only. The basic look is free; master accounts own everything.
+const look = (id, name, price, note) => ({id, name, price, note, owned: price === 0});
+export const BANNER_LOOKS = [
+  look('basic', '기본 배너', 0, '원본 배너'), look('gold', '황금 배너', 800, '금빛 테두리가 반짝입니다'),
+  look('neon', '네온 배너', 800, '푸른 네온이 은은하게 빛납니다'), look('sakura', '벚꽃 배너', 1000, '분홍빛 벚꽃 배너'),
+  look('flame', '불꽃 배너', 1200, '붉은 불꽃이 일렁입니다'), look('aurora', '오로라 배너', 1500, '색이 천천히 바뀝니다'),
+];
+export const PROFILE_LOOKS = [
+  look('basic', '기본 카드', 0, '원본 선수 카드'), look('holo', '홀로그램 코팅', 800, '무지개 코팅이 더 진해집니다'),
+  look('gold', '골드 프레임', 1000, '카드가 금빛으로 빛납니다'), look('sakura', '벚꽃 카드', 1000, '분홍빛 벚꽃 코팅'),
+  look('galaxy', '별빛 카드', 1200, '밤하늘 별이 반짝입니다'), look('flame', '불꽃 오라', 1500, '붉은 오라가 타오릅니다'),
+];
+export const RENAME_TICKET = {id: 'rename', name: '닉네임 변경권', price: 1000};

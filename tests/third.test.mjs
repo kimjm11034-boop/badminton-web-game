@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMatch,defaults,readFlick,keyShot} from '../game/rules/simulation.js';
-import {createRacketMotion,GRIP_REACH} from '../game/racket/swing.js';
+import {createRacketMotion,GRIP_CLEARANCE,GRIP_REACH} from '../game/racket/swing.js';
 
 test('toy racket keeps the hand within reach even on extreme assists and a missed overhead',()=>{
   for(const hz of [30,60,120]){
@@ -13,7 +13,8 @@ test('toy racket keeps the hand within reach even on extreme assists and a misse
       const hit=i<hz*.6?target:null;
       const pose=motion.update(s,p,dt,target,hit,i<hz/2,{x:1,y:-1});
       assert.ok(Object.values(pose).every(Number.isFinite));
-      assert.ok(Math.hypot(pose.x,pose.y,pose.z)<=GRIP_REACH+1e-10);
+      const distance=Math.hypot(pose.x,pose.y,pose.z);
+      assert.ok(distance>=GRIP_CLEARANCE-1e-10 && distance<=GRIP_REACH+1e-10);
     }
   }
 });
@@ -86,7 +87,7 @@ test('third person: smash / drive timing fills the power gauge; full gauge makes
   assert.ok(power.shot.speed>plain.shot.speed*1.25,`power smash ${power.shot.speed} vs ${plain.shot.speed}`);
   assert.match(power.call,/코트 안/);
   const drive=strike(0,1.3,side),powerDrive=strike(100,1.3,side);
-  assert.equal(drive.shot.type,'drive');assert.ok(powerDrive.shot.boost&&powerDrive.shot.speed>drive.shot.speed*1.15);
+  assert.equal(drive.shot.type,'drive');assert.ok(drive.after>0);assert.equal(powerDrive.after,100);assert.equal(powerDrive.shot.boost,false);assert.equal(powerDrive.shot.speed,drive.shot.speed);
   assert.match(powerDrive.call,/코트 안/);
 });
 
@@ -99,7 +100,7 @@ test('12-01: an upward diagonal is still a clear and steers it; dash and serve w
   const dsm=readFlick(path(60,110),.15,2.4,false),ddr=readFlick(path(-28,45),.15,2.2,false);
   assert.equal(dsm.type,'smash');assert.ok(dsm.aim>.25);assert.equal(ddr.type,'drop');assert.ok(ddr.aim<-.2);
   // Dash: the same input moves twice as far with boost 2.
-  const run=boost=>{const g=createMatch({...defaults,singles:true},()=>.5,false);g.start(0);const p=g.s.players[0],x0=p.x;
+  const run=boost=>{const g=createMatch({...defaults,singles:true},()=>.5,false);g.start(0);g.swing('fore',[],.1,{force:{type:'long',power:.8}});const p=g.s.players[0],x0=p.x;
     for(let i=0;i<12;i++)g.tick(1/120,{x:-1,y:0,boost});return Math.abs(p.x-x0);};
   assert.ok(run(2)>run(1)*1.6);
   // Serve wait: the opponent serves after the set wait.

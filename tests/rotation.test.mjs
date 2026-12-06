@@ -347,3 +347,12 @@ test('landing guide follows the live physics including resize, floor contact and
   g.resize(defaults.width, defaults.length);
   assert.equal(s.landing, null, 'a flight stopped by the tape has no floor target beyond it');
 });
+
+test('partner shifts wide on its own threatened flank and closes the middle on the opposite flank',()=>{
+ for(const side of [-1,1]){
+  const half=defaults.width/2,form={mode:'defence',front:null};
+  const cover=x=>homeSpot(form,P(1,side*1.4,-4),P(0,-side*1.6,-3.8),{x,y:4},half,1,true,x);
+  assert.ok(cover(side*half).x*side>half*.75);
+  assert.ok(Math.abs(cover(-side*half).x)<half*.5);
+ }
+});

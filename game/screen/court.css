@@ -316,8 +316,8 @@ dialog{border-radius:16px;border-top-width:1px}
 #shot-pad [data-shot="attack"] b{font-size:19px}
 #shot-pad [data-shot="lift"]{right:12px;bottom:108px;width:78px;height:78px}
 #shot-pad [data-shot="place"]{right:108px;bottom:10px;width:78px;height:78px}
-#shot-pad [data-shot="dash"]{right:150px;bottom:120px;width:58px;height:58px;border-style:dashed}
-#shot-pad [data-shot="dash"] b{font-size:13px}
+#shot-pad [data-shot="jump"]{right:150px;bottom:120px;width:58px;height:58px;border-style:dashed}
+#shot-pad [data-shot="jump"] b{font-size:13px}
 @media(orientation:portrait){#shot-pad{bottom:max(28px,env(safe-area-inset-bottom))}}
 
 /* ---- 12-04 mobile HUD, same clean-up as the PC: one score pill at the top centre, a slim power bar under it,
@@ -358,3 +358,84 @@ body.mobile #arena #rally{font-size:10.5px}
 #lesson-bar button:hover{background:#d7f65a22}
 #lesson-bar small{font:500 11.5px/1.3 system-ui,sans-serif;color:#d4dcdd}
 body.mobile #lesson-bar{top:max(8px,env(safe-area-inset-top))}
+
+/* The park presents the match HUD over the court surface. */
+.park-embedded :is(#beta-note,#intro,.brand){display:none!important}
+.park-embedded #arena>header{justify-content:flex-end;pointer-events:none}
+.park-embedded #arena>header nav{pointer-events:auto}
+
+.park-embedded #match-hud{box-sizing:border-box;padding:4px 10px;pointer-events:none}
+.park-embedded #call{font:italic 800 clamp(14px,1.28vw,20px)/1.22 system-ui,sans-serif;overflow-wrap:anywhere}
+.park-embedded #detail{font-size:clamp(10px,.86vw,13px);line-height:1.4;white-space:normal}
+.park-embedded #arena .score .line{background:linear-gradient(135deg,#24364bed,#192239ed);color:#ebf6f5}
+.park-embedded #arena .score .line.home{box-shadow:inset 3px 0 #7ce3ca}.park-embedded #arena .score .line.away{box-shadow:inset -3px 0 #ffad79}
+.park-embedded #shot-tag{font-style:italic;padding:3px 6px;border-radius:4px;background:#18253bce;font-size:clamp(10px,.82vw,12px)}
+.park-embedded #power-gauge.ready .pg-head span{color:#ffdb87}
+.park-embedded #arena:not(.lobby) footer{pointer-events:none}
+.park-embedded #arena:not(.lobby) footer a{pointer-events:auto}
+
+/* Enamel score plate from the court concept. */
+body #arena:not(.lobby) .score{left:max(16px,env(safe-area-inset-left));right:auto;top:max(14px,env(safe-area-inset-top));width:clamp(96px,10vw,146px);display:block;transform:skew(-10deg);border:1px solid #97b7c4;border-radius:7px;overflow:hidden;background:linear-gradient(155deg,#3a5364,#101e2cee 29%,#0a1623ee 77%,#233e51);box-shadow:0 2px 7px #00121b66}
+body #arena .score .score-label,#arena #call,#arena #rally{display:none}
+body #arena:not(.lobby) .score .line:is(.home,.away){display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:initial;margin:0;padding:5px 12px;border:0;border-radius:0;box-shadow:none;background:none;font:700 clamp(12px,1vw,16px)/1.1 system-ui;color:#f4f6f8}
+body #arena:not(.lobby) .score .line.away{border-top:1px solid #7590a48a}
+body #arena .score .line::before{content:'';width:3px;height:1em;background:#5de1f4}
+body #arena .score .away::before{background:#ff9c47}
+body #arena .score .line>*{transform:skew(10deg)}
+body #arena .score .line b{margin-left:auto;font:800 clamp(16px,1.4vw,22px)/1 system-ui;font-variant-numeric:tabular-nums}
+/* 12-06 (user): a bigger plate; online it carries the nicknames (mine / partner, then the opponents), long ones cut with … */
+body #arena:not(.lobby) .score{width:clamp(150px,14vw,214px)}
+body #arena:not(.lobby) .score.named{width:auto;min-width:clamp(170px,16vw,240px);max-width:min(46vw,380px)}
+body #arena:not(.lobby) .score .line:is(.home,.away){gap:9px;padding:8px 16px;font-size:clamp(14px,1.25vw,19px)}
+body #arena .score .line span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body #arena .score .line b{flex:none;padding-left:10px;font-size:clamp(22px,2vw,32px)}
+body.mobile #arena:not(.lobby) .score{width:132px}
+body.mobile #arena:not(.lobby) .score.named{width:auto;min-width:140px;max-width:min(48vw,300px)}
+body.mobile #arena:not(.lobby) .score .line:is(.home,.away){gap:7px;padding:6px 12px;font-size:13px}
+body.mobile #arena .score .line b{font-size:21px}
+body #arena #shot-tag{padding:0;border:0;background:none;box-shadow:none;text-shadow:0 1px 2px #17212b,0 0 3px #17212b;transform:translate(-50%,-100%);font-weight:800}
+#arena #shot-tag:is([data-quality=EARLY],[data-quality=LATE]){color:#ff6963}
+#arena #shot-tag:is([data-quality=GOOD],[data-quality=BAD]){color:#ffab57}
+#arena #shot-tag[data-quality=PERFECT]{color:#74ff9b}
+
+:root{--safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
+body.mobile #shot-pad{inset:0;width:auto;height:auto}
+body.mobile #shot-pad button{right:auto;bottom:auto}
+body.mobile #stick{margin:0;translate:-50% -50%;box-sizing:border-box}
+body.mobile #stick i{left:29%;top:29%;height:42%;width:42%}
+
+/* 12-06 (user): below the bigger score plate. */
+body.mobile #arena:not(.lobby) #power-gauge{left:max(12px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 78px)}
+/* 12-06 (3rd): the serve hint and calls sit at the bottom centre like on the web, between the stick and the buttons. */
+body.mobile #arena:not(.lobby) #match-hud{top:auto;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(44vw,420px);text-align:center}
+@media(orientation:portrait){body.mobile #arena:not(.lobby) #match-hud{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 186px);width:min(88vw,420px)}}
+/* 12-06 (user): the next hand-fed lesson is announced before the coach starts. */
+.lesson-call{position:absolute;left:50%;top:9%;z-index:6;transform:translateX(-50%);min-width:min(340px,86vw);max-width:min(460px,92vw);padding:14px 20px 16px;border-radius:16px;
+ background:rgba(9,17,28,.82);box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,227,165,.35);color:#fff;text-align:center;pointer-events:none}
+.lesson-call[hidden],#arena.lobby .lesson-call{display:none}
+.lesson-call small{display:block;color:#ffe3a5;font-weight:800;font-size:13px;letter-spacing:.04em}
+.lesson-call strong{display:block;margin:4px 0 6px;font-size:clamp(24px,4vw,36px);font-weight:900}
+.lesson-call p{margin:0;color:#d7e3ef;font-size:14px;line-height:1.45;word-break:keep-all}
+.lesson-call.on{animation:lesson-call 2.8s ease forwards}
+@keyframes lesson-call{0%{opacity:0;transform:translate(-50%,10px)}10%,82%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
+/* ── 경기 메뉴 창 (12-06, 사용자): 로비의 UI 콘셉트에 맞춘 디자인만 변경 - 남색 유리 판, 금빛 테두리와 버튼, 둥근 줄.
+   창 안의 내용과 동작은 그대로다. --lime을 창 안에서만 금빛으로 바꿔 슬라이더·강조색도 같이 맞춘다. ── */
+dialog{--lime:#f3d58f;--gold-1:#f3d58f;--gold-2:#e0b25a;--ink:#3a2508;
+  background:linear-gradient(160deg,#21304af5,#161c30fa);border:1px solid #ffe3a566;border-top-width:1px;border-radius:22px;
+  box-shadow:0 24px 70px #02060fa8,inset 0 1px 0 #ffffff14;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+dialog::backdrop{background:#0b1020b8;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+dialog .dialog-shell{padding:22px 26px 24px}
+dialog h2{color:#fff;letter-spacing:-.05em}
+dialog #pause-view>p,dialog .dialog-shell>p{color:#c9d6e8}
+dialog .dialog-head #close{background:#ffffff12;border:1px solid #ffffff1a;border-radius:12px;color:#ffe3a5}
+dialog .dialog-head #close:hover{background:#ffe3a533}
+dialog .primary{background:linear-gradient(var(--gold-1),var(--gold-2));color:var(--ink);border:0;border-radius:14px;box-shadow:0 8px 20px #e0b25a40,inset 0 1px 0 #ffffff80;font-weight:900}
+dialog .primary:hover{filter:brightness(1.05)}
+dialog .menu-actions{gap:6px}
+dialog .menu-actions>button:not(.primary),dialog #reset{background:#ffffff0d;border:1px solid #ffffff10;border-radius:13px;padding:12px 14px;color:#f1f4fb;transition:background .15s}
+dialog .menu-actions>button:not(.primary):hover,dialog #reset:hover{background:#ffe3a52b;color:#fff}
+dialog .menu-actions>button:not(.primary) .icon{color:#ffe3a5}
+dialog .return-lobby{color:#c9d6e8;border-radius:12px;padding:10px 14px}
+dialog .return-lobby:hover{color:#ffe3a5;background:#ffffff0a}
+dialog input[type=range]{accent-color:var(--gold-2)}
+dialog :focus-visible{outline-color:#ffe3a5}

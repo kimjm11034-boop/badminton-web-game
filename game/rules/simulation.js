@@ -9,7 +9,7 @@ const side=id=>id<2?-1:1, team=id=>id>>1;
 export const overheadHeight=1.55;
 // Power gauge (third person): gain per smash / drive by timing grade, and the power-shot speed factors.
 // 6th round (user 2026-11-30): lower gains.
-export const POWER_GAIN={BAD:3,GOOD:8,PERFECT:15},POWER_SHOT={smash:1.35,drive:1.3};
+export const POWER_GAIN={BAD:3,GOOD:8,PERFECT:15},POWER_SHOT={smash:1.35};
 export const smashThreshold=.60;
 // Contact-height bands (user 2026-11-28): smash 2.0-2.5 m; drive and attacking cut 1.25-2.0 m.
 // Below 1.25 m a curved swing is a defensive cut. Between 1.55 and 2.0 m a hard downward
@@ -62,7 +62,7 @@ export function keyShot(type,height,front,release=height,aim=0,rear=false){
   return top&&Math.max(height,release)>=smashHeight?'smash':'drive';
  }
  if(type==='place'){
-  if(front&&height<attackCutHeight)return aim?'crossNet':'net';
+  if(front)return aim?'crossNet':'net';
   if(top)return rear?'drop':'slice';
   return height>=attackCutHeight?'slice':'block';
  }
@@ -234,7 +234,8 @@ export function homeSpot(form,p,mate,ball,half,scale=1,followMate=false,attackX=
  const pressure=flank*(.6+.4*watching);
  const spacing=half*(.80-.23*pressure);
  const fromMate=sideSign*(mate.x+sideSign*spacing);
- const x=sideSign*clamp(fromMate,half*.04,half*(.50-.15*pressure));
+ const guardingSide=attackX*sideSign>0;
+ const x=guardingSide?sideSign*clamp(Math.abs(attackX)*.92,half*.42,half*.87):sideSign*clamp(fromMate,half*.04,half*(.50-.15*pressure));
  const level=clamp(Math.abs(mate.y),2.9*scale,4.6*scale);
  return {x,y:dir*(depth+(level-depth)*.55*pressure)};
 }
@@ -266,8 +267,9 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const p of s.players){
    const servingOrReceiving=p.id===s.server||p.id===s.receiver;
    // Singles: server and receiver stand in the right court on an even server score, the left on odd.
-   p.x=(singles()?(rightCourt?1:-1):(p.id===s.right[team(p.id)]?1:-1))*-side(p.id)*half()*.47;
-   p.y=side(p.id)*deep()*(servingOrReceiving?.44:.71);p.vx=p.vy=p.jump=p.jumpV=0;p.swing=p.strikeAt=-10;p.hit=null;p.jumpStroke=false;
+   const serviceSide=(rightCourt?1:-1)*-side(p.id);
+   p.x=servingOrReceiving?serviceSide*half()*.22:0;
+   p.y=side(p.id)*deep()*(singles()?.72:servingOrReceiving?.375:.78);p.vx=p.vy=p.jump=p.jumpV=0;p.swing=p.strikeAt=-10;p.hit=null;p.jumpStroke=false;p.lag=null;
    if(!active(p)){p.x=0;p.y=side(p.id)*(deep()+6);}
   }
   s.form=[{mode:'defence',front:null},{mode:'defence',front:null}];s.roleClock=0;s.lanes=[null,null];s.landing=null;
@@ -278,8 +280,10 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  }
  function followServer(){const p=s.players[s.server];s.ball={x:p.x+.14*-side(p.id),y:p.y-side(p.id)*.94,z:1.10,vx:0,vy:0,vz:0};}
  // Opponent tier (aiTier) and, separately, the partner's tier (user 2026-12-01; set in AI practice).
- let aiTier=null,mateTier=null;
- const tierFor=id=>id===1?mateTier:aiTier;
+ let aiTier=null,mateTier=null;const seatTier={};
+ const tierFor=id=>seatTier[id]??(id===1?mateTier:aiTier);
+ // Online doubles (user 12-06): a player who leaves mid-game is replaced by the AI at the given tier.
+ function release(id,rank){if(!HUMANS.delete(id))return;seatTier[id]=tiers[rank]??aiTier;const p=s.players[id];if(p)p.dash=false;}
  function start(rank=null,mateRank=rank){aiTier=tiers[rank]??null;if(practice&&aiTier)aiTier=practiceSkill(aiTier);s.aiSkill=aiTier;mateTier=tiers[mateRank]??aiTier;s.rank=aiTier&&!practice?rank:null;s.score=[0,0];s.gauge=0;s.gauges={};s.server=0;s.right=[0,2];s.lastShot=null;setup();}
  function point(winner,why){
   s.landing=null;
@@ -290,7 +294,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   else if(winner===serving)s.right[winner]^=1;
   else s.server=s.score[winner]%2===0?s.right[winner]:(s.right[winner]^1);
   // Game to the target (AI practice: 11 / 15 / 21; ranked games always 21), two clear, capped.
-  const target=practice?(settings.target??21):21,cap={11:15,15:21,21:30}[target]??30;
+  const target=practice?(settings.target??21):(settings.parkTarget===15?15:21),cap={11:15,15:21,21:30}[target]??30;
   s.phase=(s.score[winner]>=target&&s.score[winner]-s.score[1-winner]>=2)||s.score[winner]>=cap?'over':'point';
   signal((winner?'상대 득점':'우리 팀 득점')+' · '+why);s.deadline=s.time+1.25;s.plan=null;s.ball=null;s.pending=null;
  }
@@ -307,7 +311,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   return side(p.id)*b.y>.04&&b.z>.12+p.jump*.55&&b.z<height+p.jump
    &&side(p.id)*dy<behind&&Math.hypot((b.x-p.x)/lateral,dy/forward)<1;
  }
- function forecast(){
+ function forecast(feedReceiver=null){
   const b={...s.ball},receiving=1-team(s.last),options=[];
   const dt=1/120;
   s.landing=null;
@@ -328,7 +332,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   const deepLift=lifted&&F.mode==='attack'&&F.front!==null&&depth>=rotation.rear*scale();
   const midBall=depth>=rotation.front*scale()&&depth<=rotation.rear*scale();
   if(!s.serviceFlight&&!lifted&&(s.lastShot?.type==='drive'||midBall))Object.assign(F,{mode:'defence',front:null});
-  const candidates=s.players.filter(p=>active(p)&&team(p.id)===receiving&&(!s.serviceFlight||p.id===s.receiver));
+  const candidates=s.players.filter(p=>active(p)&&team(p.id)===receiving&&(!s.serviceFlight||p.id===s.receiver)&&(feedReceiver===null||p.id===feedReceiver));
   const best=candidates.map(p=>{
    let cost=Infinity,chosen=null,priority=Infinity;
    for(const b of options){
@@ -341,10 +345,11 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
     const late=Math.max(0,dist-.76-travel);
     const mate=s.players[p.id^1];
     const rearBall=deepLift&&F.front!==p.id&&Math.abs(b.y)>=rotation.rear*scale();
+    const partnerChannel=receiving===0&&!singles()&&!isHuman(1)&&!s.serviceFlight&&Math.abs(b.x)>half()*.42&&Math.abs(b.x-s.players[1].x)+.25<Math.abs(b.x-s.players[0].x);
     const inLane=F.mode==='defence'&&lane&&Math.abs(b.x-lane.x)<half()*.55;
     const zoneCost=inLane?(p.id===lane.id?0:1):duty(F,p,mate,b,scale());
     const order=canReach?(rearBall?0:1):2;
-    const c=late*4+dist*.24+Math.abs(b.z-1.8)*.40+time*.19+zoneCost*.85;
+    const c=(partnerChannel&&p.id===0?1.5:0)+late*4+dist*.24+Math.abs(b.z-1.8)*.40+time*.19+zoneCost*.85;
     if(order<priority||order===priority&&c<cost){cost=c;priority=order;chosen={...b,standX:x,standY:y};}
    }
    return {id:p.id,cost,priority,chosen};
@@ -386,7 +391,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    }
   }
  }
- function launch(id,type,target,hand,error=0,serve=false,power=.7,aim=1,boost=false,fx=null){
+ function launch(id,type,target,hand,error=0,serve=false,power=.7,aim=1,boost=false,fx=null,feedReceiver=null){
   const p=s.players[id],b=s.ball;
   // Rally pressure (12-04): attacks from the same side build pressure; defenders' lifts come up shorter.
   if(!serve){fx??=pressure(id,type);power*=fx.power;target={...target,y:target.y*fx.depth};}
@@ -403,7 +408,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    const loft=shotVelocity(origin,targetWithTiming,'block');
    if((loft.prediction.netHeight??0)>(v.prediction.netHeight??0))v=loft;
   }
-  if(boost)v=boosted(origin,v,targetWithTiming,mapped==='smash'?POWER_SHOT.smash:POWER_SHOT.drive);
+  if(boost)v=boosted(origin,v,targetWithTiming,POWER_SHOT.smash);
   Object.assign(b,{vx:v.vx,vy:v.vy,vz:v.vz,drag:v.drag??COURT.drag,brake:v.brake??0,early:v.early??false,dir:v.dir??0});
   const hitterSide=team(id),shot=formationAfter(type,p,s.players[id^1],scale());
   // Remember the rear stroke's course through the opponent's reply and the flat exchange.
@@ -423,7 +428,9 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   }
   s.last=id;s.serviceFlight=serve;s.phase='rally';s.rally++;s.quality=isHuman(id)&&!serve?quality:null;
   Object.assign(p,{swing:s.time,strikeAt:s.time,shot:type,hand,hit:{x:b.x,y:b.y,z:b.z}});
-  s.lastShot={id,type,hand,power,speed:v.speed*3.6,angle:v.angle,error,at:s.time,boost,kill:fx?.kill??0,pressure:fx?.streak??0};
+  // seq: a running shot number, the one identity that survives being copied through online snapshots (12-04).
+  s.shotSeq=(s.shotSeq??0)+1;
+  s.lastShot={id,type,hand,power,speed:v.speed*3.6,angle:v.angle,error,at:s.time,boost,kill:fx?.kill??0,pressure:fx?.streak??0,seq:s.shotSeq};
   if(isHuman(id)&&!serve){
    const timing=gradeContact(error);
    let grade='GOOD';
@@ -431,7 +438,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    else if(timing==='PERFECT'&&quality>=.82)grade='PERFECT';
    s.lastShot.trail={grade,distance:0,sampled:0,endedAt:null,points:[{x:b.x,y:b.y,z:b.z}]};
   }
-  forecast();
+  forecast(feedReceiver);
   signal((id===0?'나':id===1?'파트너':'상대 '+(id-1))+' · '+shotNames[type]);
  }
  // Power shot: the same direction k times faster, then lowered step by step until it lands back near the planned
@@ -549,7 +556,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   const lane=[-1,0,1][Math.floor(random()*3)],tx=clamp(lane*half()*.62+(random()-.5)*.4,-half()+.35,half()-.35);
   const ty=clamp(f.y*(.82+.36*random()),.08,.98);
   s.feedCourse={lane,x:tx,depth:ty};
-  launch(2,f.type,{x:tx,y:-deep()*ty},'fore',0,false,clamp(f.power+(f.ramp??.15)*pace,0,1));
+  launch(2,f.type,{x:tx,y:-deep()*ty},'fore',0,false,clamp(f.power+(f.ramp??.15)*pace,0,1),1,false,null,0);
   signal('코치 · '+shotNames[f.type]);
  }
  function preview(points,seconds,projected,id=0){
@@ -590,8 +597,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   // shuttle at a comfortable distance from the body (about 0.75 m) is full power; it falls off to 45% by 0.26 s early
   // or late, and by up to 30% more when the shuttle is too close or at full stretch.
   if(f?.auto){
-   const reach=Math.hypot(projected.x-p.x,projected.y-p.y);
-   g.power=clamp(GRADE_EFFECT[gradeFive(error,gearOf(id).window)].power*(1-.15*clamp(Math.abs(reach-.75)/.9,0,1)),.3,1);
+   g.power=clamp(GRADE_EFFECT[gradeFive(error,gearOf(id).window)].power,.3,1);
   }
   p.strikeAt=s.time+sample.delay;
   s.pending={id,hand,g,at:p.strikeAt,error,centre:view.distance};
@@ -605,7 +611,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   const L=opp[0]??0,R=opp.at(-1)??0;
   // Singles (user 12-04): always the court's left / middle / right, whatever the one opponent does.
   const t=singles()||!opp.length||R-L<.9?lane*H*.62:lane<0?(L-H)/2:lane>0?(R+H)/2:(L+R)/2;
-  return clamp(t,-H+.3,H-.3)*dir;
+  return clamp(t,-H+.08,H-.08)*dir;
  }
  // ---- Rally pressure (user 12-04) ----
  // Attacking from the same side again (or from the middle) builds the attacker's streak: the defender's lifts come up
@@ -658,9 +664,16 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   const incoming=s.lastShot,fx=pressure(id,g.type);
   const mishit=isHuman(id)&&random()<effect.mishit*gear.mishit+(graded==='PERFECT'?0:fx.mishit);
   if(g.type==='crossNet')x=b.x+dir*Math.sign(g.dx)*half()*(.8+Math.abs(g.aim)*.75);
+  // The chosen course stays inside the lines. Aimed right at the edge (|aim| > 0.85) with the timing badly off
+  // (EARLY / LATE), it can carry up to 0.4 m out; a mishit then wanders from there and can go out too (12-04: no invisible
+  // side wall).
+  {const wild=graded!=='EARLY'&&graded!=='LATE'?0:.4*clamp((Math.abs(g.aim)-.85)/.15,0,1),edge=half()-.08+wild;x=clamp(x,-edge,edge);}
   if(mishit)x+=(random()-.5)*half()*1.1;
   const timingPower=g.keyboard?1:.6+.4*effect.power;
   let power=Math.min(1,g.power*(zone>0&&['smash','drive','push'].includes(g.type)?1+.08*zone:1))*timingPower*(mishit?.85:1);
+  // Footwork (user 12-04): the closer the player's feet are to the spot under the contact, the more power and pace -
+  // within 0.55 m is full, 1.45 m away costs 22%. Same for keyboard, mouse and touch, offline and online.
+  if(isHuman(id)){const foot=Math.hypot(b.x-p.x,b.y-p.y);power*=.78+.22*clamp(1-Math.max(0,foot-.55)/.9,0,1);}
   // Racket power: a power frame pulls every shot toward full power; a light defensive frame gives a little away.
   if(isHuman(id))power=gear.power>0?power+(1-power)*.3*gear.power:power*(1+.12*gear.power);
   // Landing past the net (user 2026-11-28), in metres on a 6.7 m half court. Power and a clean
@@ -677,10 +690,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    slice:span(1,3.5,(power-.2)/.8),block:span(1,3,(power-.2)/.8)}[g.type]*(pushed&&['clear','lift','smash','drive','push'].includes(g.type)?1-.3*Math.min(1,-zone):1)
    *(mishit?.74+.14*random():1);
   // Power gauge (third person, user 2026-11-30): smash and drive timing fills it (BAD a little, GOOD more,
-  // PERFECT most); when full, the next smash or drive is a power shot and empties it.
+  // PERFECT most); when full, the next smash is a power shot and empties it.
   const gauge=id===0?s.gauge:(s.gauges[id]??0);
-  const gauged=settings.view==='third'&&['smash','drive'].includes(g.type),powerShot=gauged&&gauge>=100;
-  launch(id,g.type,{x:clamp(x,-half()+.1,half()-.1),y:dir*deep()*depth},hand,error,false,power,aim,powerShot,fx);
+  const gauged=settings.view==='third'&&['smash','drive'].includes(g.type),powerShot=gauged&&g.type==='smash'&&gauge>=100;
+  // 12-04: no invisible side wall - the target is where the stroke really goes. Chosen lanes stay just inside the lines
+  // (laneX); a mishit, a wild angle or a cross-court hairpin from the edge can now land out.
+  launch(id,g.type,{x:clamp(x,-half()-1.2,half()+1.2),y:dir*deep()*depth},hand,error,false,power,aim,powerShot,fx);
   // Returning a killing attack (12-04): good timing saves it more often; otherwise the return dies in the net or short.
   if(isHuman(id)&&incoming?.kill&&team(incoming.id)!==team(id)){
    const beaten=random()<incoming.kill*({PERFECT:.35,GOOD:.6,BAD:.6,EARLY:.9,LATE:.9}[graded]??.6);
@@ -705,15 +720,12 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   // others: {id: input} for the other human seats (online play); input is in court coordinates.
   const p=s.players[0];
   for(const id of HUMANS){
-   const q=s.players[id],inp=id===0?input:others[id]??{},dx=inp.x||0,dy=inp.y||0,n=Math.max(1,Math.hypot(dx,dy)),boost=inp.boost||1,sd=side(id);
+   const q=s.players[id];
+   if(s.phase==='serve'&&(id===s.server||id===s.receiver)){q.vx=q.vy=q.jump=q.jumpV=0;continue;}
+   const inp=id===0?input:others[id]??{},dx=inp.x||0,dy=inp.y||0,n=Math.max(1,Math.hypot(dx,dy)),boost=inp.boost||1,sd=side(id);
    const shoes=gearOf(id);   // shoes: side-to-side and front-back pace
    let x=clamp(q.x+dx/n*4.65*boost*shoes.lateral*dt,-half()-.36,half()+.36),y=q.y+dy/n*4.65*boost*shoes.forward*dt;
    y=sd<0?clamp(y,-deep()-.43,-.35):clamp(y,.35,deep()+.43);
-   if(s.phase==='serve'&&s.server===id){
-    // Serving: stay in the service court the score points to (right on even, left on odd).
-    const rightCourt=s.score[team(id)]%2===0,sign=(singles()?(rightCourt?1:-1):(s.right[team(id)]===id?1:-1))*-sd;
-    x=sign*clamp(sign*x,.15,half()-.05);y=sd*clamp(sd*y,shortLine()+.35,longLine());
-   }
    move(q,x,y,5*boost,dt);q.dash=boost>1;q.jumpV-=9.81*dt;q.jump=Math.max(0,q.jump+q.jumpV*dt);if(!q.jump)q.jumpV=0;
   }
   if(s.phase==='feed')return;
@@ -745,20 +757,28 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   }else s.roleClock=0;
   // Use the opponent's projected contact on our outgoing flight, then their actual contact on the return.
   const attackX=s.last>=2?s.players[s.last].hit?.x:s.plan?.target?.x;
-  for(const a of s.players.slice(1)){
+  for(const a of s.players){   // seat 0 too: online, a player who left is played by the AI (release)
    if(!active(a)||settings.tutorial||isHuman(a.id))continue;   // the tutorial coach only feeds; humans move themselves
    const same=team(a.id)===0,dir=side(a.id),other=s.players[a.id^1],respond=s.plan?.actor===a.id;
    // Singles: the lone player recovers to the middle of its half, leaning toward the shuttle.
    const home=singles()?{x:clamp((attackX??b.x)*.22,-half()*.4,half()*.4),y:dir*deep()*.5}:homeSpot(s.form[team(a.id)],a,other,b,half(),scale(),a.id===1,attackX??b.x,input.viewX??0,s.lanes[team(a.id)]);
    const late=respond&&s.time>s.plan.target.at+.045&&dir*b.y>.2;
-   const tx=late?clamp(b.x,-half()-.25,half()+.25):respond?s.plan.target.standX:home.x;
-   const ty=late?dir*clamp(dir*b.y+.48,.34,deep()+.38):respond?s.plan.target.standY:home.y;
+   // 12-04 (user): the AI partner does not shadow every step of the human. Its home spot is re-read every 0.3 s and
+   // only followed when it moved more than 0.35 m, so it settles into position a beat later, like a real partner.
+   let homeX=home.x,homeY=home.y;
+   if(a.id===1&&!singles()&&!respond&&!settings.tutorial){
+    const L=a.lag;
+    if(!L||s.time-L.at>=.3){if(!L||Math.hypot(home.x-L.x,home.y-L.y)>.35)a.lag={x:home.x,y:home.y,at:s.time};else L.at=s.time;}
+    homeX=a.lag.x;homeY=a.lag.y;
+   }else a.lag=null;
+   const tx=late?clamp(b.x,-half()-.25,half()+.25):respond?s.plan.target.standX:homeX;
+   const ty=late?dir*clamp(dir*b.y+.48,.34,deep()+.38):respond?s.plan.target.standY:homeY;
    const skill=tierFor(a.id);
    const moving=!(respond&&s.time<s.plan.moveAt);
    move(a,tx,ty,moving?(respond?(skill?.speed??4.4):(skill?.speed??4.4)*.60):0,dt);
    if(!respond||!moving||s.time<s.plan.target.at-(s.plan.overhead?0:.045)||!reachable(a,b)||same&&s.pending)continue;
    if(s.plan.miss)continue;
-   if(same&&!s.serviceFlight&&!s.plan.rearCover&&reachable(p,b,false)&&s.time<s.plan.target.at+.18)continue;
+   if(same&&!s.serviceFlight&&!s.plan.rearCover&&Math.abs(b.x-p.x)<=Math.abs(b.x-a.x)+.15&&reachable(p,b,false)&&s.time<s.plan.target.at+.18)continue;
    const t=random(),underAttack=s.lastShot?.type==='smash';
    let type=b.z>2.0&&t<(skill?.attack??.26)?'smash':Math.abs(b.y)<shortLine()&&t<.38?'net':b.z<1.48?'lift':t<.46?'drive':t<.65?'drop':'clear';
    if(s.plan.overhead&&b.z>=2)type=s.plan.overhead;
@@ -791,5 +811,5 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const lane of s.lanes)if(lane)lane.x*=rx;
   if(s.phase==='rally')forecast();
  }
- return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
+ return {s,start,tick,jump,swing,preview,resize,reachable,feed,lesson,aimShot,isHuman,release,timing:()=>s.plan?.human?s.time+.065-s.plan.human.at:null,grade:gradeContact};
 }
