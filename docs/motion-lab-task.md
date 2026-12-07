@@ -2476,3 +2476,5 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 확인 못 한 것: PC에 에뮬레이터·연결된 폰이 없어 **실제 기기 실행은 아직 안 함**(뒤로가기·진동·회전·노치 여백은 폰에서 확인 필요). staging 브랜치·Vercel 도메인·보호 해제·Worker 배포는 소유자 결정 대기.
 - 다음 한 단계: 사용자가 테스트 앱 APK를 폰에 설치해 PC 개발 서버로 확인 → staging 준비 → Play Console 계정.
 - writer: Claude. 커밋·푸시 안 함.
+- 추가(같은 날, 사용자 지시): `staging` 브랜치 생성·푸시(`f572cb7`, main은 그대로). Worker 배포(Version `3ddc87d2`, 바뀐 것은 `ALLOWED_ORIGINS`에 staging 주소뿐) - staging Origin 200, 모르는 Origin 403 확인. Vercel이 staging 미리보기를 빌드했지만 Vercel Authentication(SSO)으로 막혀 있음(302 → vercel.com/sso-api). `shuttlepark-staging.vercel.app`은 아직 404(도메인 미연결). 소유자 작업: 프로젝트 Settings → Domains에 이 주소를 Preview·`staging` 브랜치로 추가, Deployment Protection에서 Vercel Authentication 끄기.
+- 에뮬레이터는 설치하지 않음: C 드라이브 여유 6.7 GB(사용 99%), 다른 드라이브 없음. 실기 확인은 사용자 폰으로.
