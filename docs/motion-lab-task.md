@@ -2368,3 +2368,5 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - match.js onlineStep: 키보드는 입력이 바뀌면 바로 전송(이전 최소 33 ms 간격), 휴대폰 스틱만 33 ms 간격 유지. 같은 입력은 100 ms마다.
 - 진단용(기본 꺼짐): court.js glStats()·?gputime(EXT_disjoint_timer_query_webgl2로 프레임 GPU 시간, 6 ms 넘는 프레임 기록), shuttleLab.glStats, park.js가 ?gputime·?quality를 코트 iframe에 넘김.
 - npm test 129/129. 커밋·배포하지 않음. writer: Claude.
+- 배포(사용자 요청): main 82b54e9 push → Vercel 약 20 s 뒤 반영(match.js·court.js 새 코드 확인). Worker 변경 없음.
+- 운영 확인: 싱글 15 s 긴 프레임 0·콘솔 오류 0. 멀티 단식(두 프로필, 실제 회선) 40 s - 양쪽 멈춤 0, 셔틀 튐 0, 방향 코스 4/4·4/4. writer: Claude.
