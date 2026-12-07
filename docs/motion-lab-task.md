@@ -2443,3 +2443,11 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 최종 영상: `docs/marketing/shuttlepark-trailer-kr.mp4` 46.0초. 검사: 경기 구간 반복 프레임 0, 레슨 구간 2(PERFECT 스매시 히트스톱 50 ms, 게임 의도). 홍보 문서 설명 갱신.
 - 배포: 사용자 지시로 main에 push(Vercel). 서버(Worker) 코드는 바뀌지 않아 Worker 재배포 없음.
 - writer: Claude.
+
+## 2026-12-08 · Claude · 로고 파일 이름 변경 배포, 영상 계절 공원 (사용자 요청)
+
+- 로고: 브라우저가 `/lobby/park/*`를 하루 동안 캐시해 예전 로고가 보일 수 있어 `lobby/park/logo.png` → `lobby/park/shuttlepark-logo.png`로 이름을 바꾸고 `index.html` 참조 수정, main 배포(c22654d). 라이브 index.html이 새 파일을 가리키는 것 확인. npm test 129/129, build 통과.
+- 영상: 첫 장면을 봄·여름·가을·겨울 공원(`?season=` 미리보기, 계절 고르기 칩은 녹화 때 숨김)을 화면 4등분으로 합성(크림색 구분선, 계절 이름표). 마지막 공원은 로그인 상태 공원을 봄→여름→가을→겨울 1초씩 0.25초 디졸브로 이어 보여 준 뒤 엔드 카드. 엔드 카드 로고도 새 파일.
+- 검사: 움직이는 장면(4등분·경기·계절·상점) 반복 프레임 0~1, 레슨 2(PERFECT 히트스톱). 가을 공원은 낙엽이 적어 변화가 작을 뿐 실제 반복 프레임 0(픽셀 단위 확인), 1/5 속도로 다시 찍은 장면 사용.
+- 결과: `docs/marketing/shuttlepark-trailer-kr.mp4` 47.5초, 약 22 MB. 제작 도구 사본 `%TEMP%/shuttlepark-trailer-20261207/claude-tools/`.
+- writer: Claude.
