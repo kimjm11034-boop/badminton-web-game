@@ -61,7 +61,7 @@ export async function createCourt(canvas,settings){
  buildStands(scene);const scoreboard=arenaScoreboard(scene);
  for(let i=-2;i<=2;i++){
   box(scene,3.35,.68,.12,V(i*3.48,.34,-9.8),mat('#293648'));
-  banner(scene,i===0?'Minton Web Game':i%2?'DOUBLES    /    01':'MINTON',3.26,.42,i*3.48,.35,-9.73,'#1c2d3d','#d2dddb');
+  banner(scene,i===0?'Shuttle Park':i%2?'DOUBLES    /    01':'SHUTTLE PARK',3.26,.42,i*3.48,.35,-9.73,'#1c2d3d','#d2dddb');
  }
  const shadow=new T.Mesh(new T.CircleGeometry(.075,20),new T.MeshBasicMaterial({color:'#18382e',transparent:true,opacity:.55,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  const ringGeometry=new T.RingGeometry(.338,.357,64);

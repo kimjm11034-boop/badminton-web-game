@@ -294,7 +294,7 @@ function setFormat(singles){
  // 12-01: AI practice sets the partner and the opponents separately (the partner picker shows in doubles).
  $('difficulty').querySelector('small').textContent=practice||singles?'상대 난이도':'파트너 · 상대 난이도';
  $('difficulty-mate').hidden=!practice||singles;
- document.title=(practice?'AI 연습 · ':'')+formatName()+' · Minton Web Game';
+ document.title=(practice?'AI 연습 · ':'')+formatName()+' · Shuttle Park';
  const url=new URL(location.href);if(singles)url.searchParams.set('play','singles');else url.searchParams.delete('play');history.replaceState(null,'',url);
  game.start();s.phase='ready';
 }
@@ -308,7 +308,7 @@ document.querySelectorAll('[data-only="practice"]').forEach(n=>n.hidden=!practic
 if(online){
  // 12-02 (2nd round): friend rooms (invite code) and quick match (random players online), singles or doubles.
  const intro=$('intro'),para=intro.querySelector('p'),quick=onlineParam==='quick',doublesWanted=query.get('format')==='doubles';
- document.title=(quick?'빠른 대전':'친구 대전')+' · Minton Web Game';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
+ document.title=(quick?'빠른 대전':'친구 대전')+' · Shuttle Park';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
  para.textContent='게임 서버에 연결하는 중…';
  document.querySelector('.format-pick').hidden=true;$('rank-menu').hidden=true;
  const target=[11,15,21].includes(Number(query.get('target')))?Number(query.get('target')):21;
@@ -317,7 +317,7 @@ if(online){
   hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes,guestRank:career(localStorage).rank});
    setFormat(!m.doubles);settings.width=defaults.width;settings.length=defaults.length;settings.target=m.target;
    const kind=(m.doubles?'복식':'단식')+' · '+m.target+'점';
-   document.title=(quick?'빠른 대전':'친구 대전')+' · Minton Web Game';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
+   document.title=(quick?'빠른 대전':'친구 대전')+' · Shuttle Park';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
    if(quick){para.textContent='매칭 완료! '+kind+' · 모두 들어오면 바로 시작합니다.';startLabel('곧 시작합니다',false);}
    else{
     const link=location.origin+location.pathname+'?online='+net.code;
@@ -411,13 +411,13 @@ function onlineOver(m){
 if(tutorial){
  // 12-02: the sensitivity setup is the tutorial (lobby: 튜토리얼); five feeds per stroke from varied courses.
  // 12-04: lessons - shot by shot timing practice with a coach, explained for the keyboard.
- document.title='튜토리얼 · Minton Web Game';$('intro').querySelector('h1').textContent='튜토리얼';
+ document.title='튜토리얼 · Shuttle Park';$('intro').querySelector('h1').textContent='튜토리얼';
  {const K=keyLabels();$('intro').querySelector('p').innerHTML=`샷을 골라 코치와 레슨합니다.<br>콕이 가까이 오면 <b>${K.attack}</b> 공격 · <b>${K.lift}</b> 올리기 · <b>${K.place}</b> 놓기,<br>방향키로 코스를 고르고 판정으로 타이밍을 익혀요.`;}
  document.querySelector('.format-pick').hidden=true;$('rank-menu').hidden=true;document.querySelector('.score').hidden=true;
 }
 if(practice){
  setTarget(settings.target??21);
- document.title='AI 연습 · Minton Web Game';
+ document.title='AI 연습 · Shuttle Park';
  $('intro').querySelector('h1').textContent='AI 연습';
  $('intro').querySelector('p').textContent='실전처럼 점수를 내며 연습합니다. 몇 점 경기인지, 파트너와 상대 난이도를 고르세요.';
 }

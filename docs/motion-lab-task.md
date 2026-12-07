@@ -2423,3 +2423,13 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 검증: 장면별 스틸·연결부(로그인→공원, 공원→엔드 카드) 확인, ffprobe 44.9초·1280×720·h264/aac.
 - 미결: 엔드 카드와 화면의 게임 이름은 'Minton Web Game'(게임 안 이름을 바꾸지 않았기 때문). 셔틀파크로 바꿀지는 사용자 결정.
 - writer: Claude.
+
+## 2026-12-08 · Claude · 게임 이름을 Shuttle Park로 (사용자 요청) + 홍보 영상 순서 변경
+
+- 사용자 지시: 게임 안 'Minton Web Game'을 영어 'Shuttle Park'(셔틀파크)로 전체 변경. 영상은 공원으로 시작한 뒤 로그인 화면으로.
+- 바꾼 화면 글자: 탭 제목(`index.html`·`m/`·`play/`·경기 중 `game/screen/match.js` 5곳), 공원 로고 이미지(`lobby/park/logo.png`, 셔틀콕 마크는 그대로 두고 글자만 Century Gothic Bold Italic로 새로 씀), 모바일·복식 페이지 상단 브랜드, 앱 이름(`manifest.webmanifest` name·short_name), 경기장 광고판(`game/render/court.js`: 'Shuttle Park'·'SHUTTLE PARK'), 대회 체육관·신청서 머리글('SHUTTLE PARK ARENA'·'SHUTTLE PARK OPEN'), 선수 카드 뒷면('Shuttle Park · 선수 카드'), README·개발 문서·시스템 지도 제목.
+- 일부러 안 바꾼 것: 저장 키(`minton-*` localStorage·Web Lock·postMessage 타입)와 서버 이름(`mwg-server`, `MWG_WORKER`), 아이콘 파일명(`mwg-*.png`, 글자 없음) — 바꾸면 기존 기록이 끊기거나 서버 주소가 바뀜. 레슨장 이름 'MINTON ACADEMY / 민턴 아카데미'는 배경 그림·영상(`lobby/park/lesson-*.jpg/mp4`)에 간판으로 그려져 있어 글자만 바꾸면 어긋남 → 사용자 결정 대기.
+- 검증: npm test 129/129, build-playtest 통과(빌드 결과 index.html·manifest에 Shuttle Park). 로컬(포트 5191) 화면 캡처로 로고·광고판·신청서·카드 뒷면 확인.
+- 영상: `docs/marketing/shuttlepark-trailer-kr.mp4` 다시 렌더(49.7초, 약 21 MB). 순서: 겨울 공원(게스트, 시작) → 프로필 카드 → 로그인 입력 → 셔틀러버 카드 → 대회 신청서 → AI 파트너 복식 → 레슨 접수 → 헌볼 스매시 → 상점 → 프로필 카드(앞·뒤) → 공원 → 엔드 카드(새 로고 + shuttlepark.vercel.app). 시연 계정은 로컬 임시 DB.
+- 배포: 아직 안 함(사용자가 로컬 미리보기 확인 후 배포 요청하는 방식). 미리보기: `http://localhost:5191/`(시연용 계정 DB로 실행 중).
+- writer: Claude.

@@ -154,7 +154,7 @@ $('gear-btn').onclick = () => openSettings();
 
 const ORIGIN = {arena: [30, 40], lesson: [70, 32], shop: [83.5, 56]};
 const DEST = {
-  arena: {kicker: 'MINTON PARK ARENA', title: '대회 체육관'},
+  arena: {kicker: 'SHUTTLE PARK ARENA', title: '대회 체육관'},
   lesson: {kicker: 'MINTON ACADEMY', title: '민턴 아카데미 · 레슨장'},
   shop: {kicker: 'RACKET SHOP', title: '라켓 상점'},
 };
@@ -326,7 +326,7 @@ const form = {fmt: null, mode: null, multi: null, joined: false, matched: false,
 function arenaBoard() {
   Object.assign(form, {fmt: null, mode: null, multi: null, joined: false, matched: false, code: ''});
   $('board-wrap').innerHTML = `<div class="board" id="board"><div class="clip"></div><div class="paper">
-    ${paperHead('대회 참가 신청서', 'MINTON PARK OPEN',  '<span id="play-number" title="실제로 시작한 누적 플레이">'+playNumber()+'</span>' )}
+    ${paperHead('대회 참가 신청서', 'SHUTTLE PARK OPEN',  '<span id="play-number" title="실제로 시작한 누적 플레이">'+playNumber()+'</span>' )}
     <div class="field"><h3><i>1</i>종목</h3><div class="opts" role="radiogroup" aria-label="종목">
       ${optHtml({key: 'fmt', val: 'singles', title: '단식', sub: '코트 전체를 혼자', kbd: '1', icon: '<span class="mini-court"></span>'})}
       ${optHtml({key: 'fmt', val: 'doubles', title: '복식', sub: '파트너와 둘이서', kbd: '2', icon: '<span class="mini-court dbl"></span>'})}</div></div>
@@ -661,7 +661,7 @@ function openProfile() {
   card.style.setProperty('--flip', '0deg'); card.classList.remove('flipping'); card.style.animation = ''; void card.offsetWidth;
   card.addEventListener('animationend', () => { card.style.animation = 'none'; }, {once: true});
   const r = RACKETS.find(x => x.id === me.equip.racket), s = SHOES.find(x => x.id === me.equip.shoes), u = UNIFORMS.find(x => x.id === me.equip.uniform);
-  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</small></h3><span class="b-sub">Minton Web Game · 선수 카드</span>
+  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
     <div class="b-stats"><div><b>${me.wins}</b><small>승</small></div><div><b>${me.losses}</b><small>패</small></div><div><b>${Math.round(me.wins / Math.max(1,me.wins + me.losses) * 100)}%</b><small>승률</small></div><div><b>${me.best}</b><small>최고 연승</small></div></div>
     <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>승급 포인트 <b>${me.points}</b>/100P</span><span>${me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+(100-me.points)+'P'}</span></div></div>
     <div class="b-recent">최근 ${me.recent.map(x => `<span class="${x}">${x === 'w' ? '승' : '패'}</span>`).join('')}<span class="b-gear" style="background:none;width:auto;color:#c7d2e6;font-weight:600">${r.name} · ${u.name} · ${s.name}</span></div>`;

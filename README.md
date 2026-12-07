@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏸 Minton Web Game
+# 🏸 Shuttle Park
 
 **배드민턴 간단 웹 온라인 게임**<br>
 설치 없이 브라우저에서 바로. 샷 키 3개로 치고, AI 파트너와 복식을 하거나 친구와 온라인으로 대전합니다.
@@ -14,7 +14,7 @@
 ![Cloudflare](https://img.shields.io/badge/online-Cloudflare_Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-109_passing-ddff58?style=flat-square&labelColor=2b4552)
 
-<img src="docs/images/lobby.jpg" alt="Minton Web Game 로비 화면" width="100%">
+<img src="docs/images/lobby.jpg" alt="Shuttle Park 로비 화면" width="100%">
 
 </div>
 
@@ -44,7 +44,7 @@
 
 ## 🎮 게임 소개
 
-Minton Web Game은 **가볍게 즐기는 배드민턴 웹 게임**입니다. 내 선수 뒤에서 코트를 내려다보며, 콕을 따라 움직이고 타이밍에 맞춰 칩니다.
+Shuttle Park(셔틀파크)는 **가볍게 즐기는 배드민턴 웹 게임**입니다. 내 선수 뒤에서 코트를 내려다보며, 콕을 따라 움직이고 타이밍에 맞춰 칩니다.
 
 | | |
 |---|---|
