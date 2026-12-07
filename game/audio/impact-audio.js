@@ -47,8 +47,15 @@ export function soundProfile(shot) {
 
 export function createImpactAudio(){
  let context, loading, buffers, noise, played=0;
+ // 12-07: creating the AudioContext takes 0.1 s or more on Windows (audio device start-up); done on the first key
+ // press it froze that first swing. prepare() makes it (suspended) and decodes the sounds while the court loads;
+ // activate() on the first input only resumes it.
+ function prepare(){try{context??=new AudioContext();}catch{return;}load();}
  function activate(){
-  try{context??=new AudioContext();context.resume().catch(()=>{});}catch{return;}
+  try{context??=new AudioContext();if(context.state!=='running')context.resume().catch(()=>{});}catch{return;}
+  load();
+ }
+ function load(){
   loading??=Promise.all(['touch','drive','power'].map(async name=>{
    const response=await fetch('/game/assets/audio/'+name+'.wav');
    if(!response.ok)throw Error('Audio '+response.status);
@@ -90,5 +97,5 @@ export function createImpactAudio(){
   source.onended=()=>{source.disconnect();gain.disconnect();setTimeout(()=>{bus.disconnect();air.disconnect();pan.disconnect();},400);};
   played++;
  }
- return {activate,strike,get played(){return played;},get ready(){return !!buffers;}};
+ return {prepare,activate,strike,get played(){return played;},get ready(){return !!buffers;}};
 }

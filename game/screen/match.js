@@ -26,6 +26,15 @@ let shotStill=0;   // end of the shot-direction window
 // Course keys around the shot press (12-04): an arrow pressed with the shot, just before it (even if already let go)
 // or up to 0.16 s after it still sets the course.
 let lastArrow={lane:0,t:-1e9},shotPressedAt=-1e9;
+// Aim arrows (12-07, users: "방향키로 코스를 노리면 캐릭터가 움직인다", worst online). An arrow pressed in the moment around a
+// shot key - up to AIM_MS before it (and still held) or after it - is an aim: it sets the course and does NOT move the
+// player until it is let go. Right before my contact a fresh arrow also waits AIM_WAIT before it starts moving, so an
+// aim pressed a hair before the shot key does not step the player off the shuttle.
+const AIM_MS=160,AIM_WAIT=100,aimKeys=new Set(),arrowDown=new Map();
+// Online keyboard shot (12-07): the swing is held on this side for up to NET_AIM_HOLD so an arrow pressed just after the
+// shot key travels with it (the room struck the shuttle before a separate 'aim' message arrived). The server judges
+// the timing from the press time (at), so holding the message does not change the grade.
+const NET_AIM_HOLD=110;let netSwing=null;
 const stick={id:null,x:0,y:0,cx:0,cy:0,armed:true,push:null};let drag=null; // touch joystick and swing drag (mobile)
 // Dash (user 2026-12-01): double-tap a direction for a short, fast footwork burst (0.2 s, 2.2x speed, 0.5 s cooldown).
 const dash={until:-1,ready:-1,x:0,y:0};let lastTap={code:null,t:0};
@@ -167,7 +176,7 @@ function scoreNames(){
  home.textContent=a;away.textContent=b;home.title=a;away.title=b;
  document.querySelector('.score')?.classList.toggle('named',a!=='우리');
 }
-let resumedGame=false,lastResumeSave=0,net=null,onlineStarted=false,netState=null,netAt=0,netClock=null,appliedState=null,lastInputSent=0,prevNetShot=null,prevNetScore=null,onlineHello=false;
+let resumedGame=false,lastResumeSave=0,net=null,onlineStarted=false,netState=null,netAt=0,netClock=null,appliedState=null,lastInputSent=0,lastInputKey='',prevNetShot=null,prevNetScore=null,onlineHello=false;
 // View and format (user 2026-11-30): third person is the same match seen from behind; singles and doubles
 // in both views. The view is fixed per page load (?view=third); the format can change on the intro.
 settings.view='third';settings.mobile=mobile;
@@ -336,6 +345,8 @@ if(online){
    if(netState&&(st.phase!==netState.phase||st.time<=netState.time||st.server!==netState.server))netHistory.length=0;
    netHistory.push(st);if(netHistory.length>12)netHistory.shift();
    netState=st;netAt=performance.now();
+   // Clock offset seen by this packet (match time minus my clock); late packets give smaller values. See onlineStep.
+   const pace=net?.pace??.72;netOffsets.push({o:st.time-netAt/1000*pace,at:netAt});while(netOffsets.length&&netAt-netOffsets[0].at>1000)netOffsets.shift();
    if(performance.now()-lastResumeSave>2000){lastResumeSave=performance.now();saveResume();}
   },
   over(m){onlineOver(m);},
@@ -468,6 +479,10 @@ document.body.classList.add('third');
   const mix=sh=>Math.round(((c(0)>>sh)&255)*(1-f)+((c(1)>>sh)&255)*f);return `rgb(${mix(16)},${mix(8)},${mix(0)})`;};
  pg.innerHTML='<div class="pg-head"><b>파워</b><span id="pg-state"></span></div><div class="pg-bar" style="--n:'+PG_N+'">'+Array.from({length:PG_N},(_,i)=>`<i style="--i:${i};--c:${cellColour(i)}"><s></s></i>`).join('')+'</div>';
  $('arena').append(pg);
+ // Draw the gauge full and 'ready' for a couple of frames while loading (nearly invisible), so the GPU has every look of
+ // it ready before the first rally instead of stalling when the first cell fills.
+ {pg.hidden=false;pg.style.opacity='.01';pg.classList.add('ready');pg.querySelectorAll('.pg-bar i').forEach(c=>{c.style.setProperty('--f',1);c.classList.add('full');});
+  requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{pg.style.opacity='';pg.classList.remove('ready');pg.querySelectorAll('.pg-bar i').forEach(c=>{c.style.setProperty('--f',0);c.classList.remove('full');});shownGauge=-1;pg.hidden=true;})));}
  // Third-person guide: its own animated stroke table (game/guide/guide.js), desktop or touch version.
  $('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});
  // Before play (user 2026-11-30, 2nd pass): a short one-line note at the right edge, not a big panel.
@@ -654,8 +669,8 @@ function qualityLabel(error,shot=null){return shot?.grade??gradeFive(error);}
 // Lessons (user 12-04, replaces the sensitivity tutorial): pick a shot and the coach - who never misses - keeps
 // feeding it. 12-06 (user): only smash, clear and drop are a rally (the coach goes and plays the player's shot back);
 // cut, drive, hairpin, underarm and defence are hand-fed - the coach never chases the player's shot, it just sends a
-// fresh shuttle (hairpin: dropped at a random spot by the net). Every shuttle stays on the floor where it stopped
-// (court.keepShuttles) until another lesson is picked, like a coaching session with a basket of shuttles.
+// fresh shuttle (hairpin: dropped at a random spot by the net). A shuttle that comes down is cleared at the next feed
+// (12-07, user: the pile of floor shuttles in lessons is gone).
 // 12-06 (user): each lesson tells the player which key to press - the keyboard key (as currently bound) on a
 // computer, the on-screen button on a phone. howText(L) builds the sentence when it is shown.
 const pressKey=a=>keyboardMode()?`${escHtml(keyLabels()[a])}(${KEY_WORD[a]}) 키를`:`${KEY_WORD[a]} 버튼을`;
@@ -676,7 +691,9 @@ const lessonOf=id=>LESSONS.find(l=>l.id===id)??LESSONS[0];
 let lessonId='smash';try{lessonId=lessonOf(localStorage.getItem('minton-lesson')).id;}catch{}
 const tut={state:'off',cur:null,fed:0,nextAt:0,readyAt:null,hits:0,perfect:0,hitShot:null};
 // 12-06 (user): a short pause before every shuttle, and the next lesson is announced before the coach starts.
-const FEED_GAP=1500,ANNOUNCE_MS=2800;
+// 12-07 (user: keys seemed dead after a lesson started): the first shuttle comes 1.5 s in (was 3.2 s) and the next one
+// 0.9 s after the last is down (was 1.5 s); a shot key while waiting calls it at once (practiceSwing).
+const FEED_GAP=900,ANNOUNCE_MS=2800,FIRST_FEED=1500;
 const lessonCall=document.createElement('div');lessonCall.className='lesson-call';lessonCall.hidden=true;lessonCall.setAttribute('role','status');
 // Short centre callout (lesson changes, a doubles player replaced by the AI).
 function callout(small,title,text,ms=ANNOUNCE_MS){
@@ -720,9 +737,9 @@ function pickLesson(id){
 }
 function startLesson(){
  const L=lessonOf(lessonId);
- court.clearShuttles();court.keepShuttles(true);
+ court.clearShuttles();
  // The lesson's name and what to do come first; the coach starts once the player has read it.
- Object.assign(tut,{state:'drill',fed:0,hits:0,perfect:0,advanceAt:null,hitShot:s.lastShot,readyAt:null,nextAt:performance.now()+ANNOUNCE_MS+400});
+ Object.assign(tut,{state:'drill',fed:0,hits:0,perfect:0,advanceAt:null,hitShot:s.lastShot,readyAt:null,nextAt:performance.now()+FIRST_FEED});
  game.lesson(L.id,L.rally);s.phase='feed';s.ball=null;s.pending=null;s.plan=null;
  lessonBar.hidden=false;renderLessons();announceLesson(L);
 }
@@ -760,7 +777,7 @@ function captureMouse(){
  if(mobile||keyboardMode())return;
  if(!isLocked())try{canvas.requestPointerLock?.()?.catch(()=>{});}catch{}
 }
-function clearInput(){held=null;flick=null;shotStill=0;shotPressedAt=-Infinity;lastArrow.t=-Infinity;lastTap.t=-Infinity;lastPointer=null;stick.id=null;stick.x=stick.y=0;drag=null;lookRecoveryAt=lookPressAt=-Infinity;lookPressMix=0;keys.clear();acc=0;}
+function clearInput(){aimKeys.clear();arrowDown.clear();if(netSwing)sendNetSwing();held=null;flick=null;shotStill=0;shotPressedAt=-Infinity;lastArrow.t=-Infinity;lastTap.t=-Infinity;lastPointer=null;stick.id=null;stick.x=stick.y=0;drag=null;lookRecoveryAt=lookPressAt=-Infinity;lookPressMix=0;keys.clear();acc=0;}
 function panel(which,origin=null,advanced=false){
  if(embeddedPark && which==='settings' && !advanced){
   returnToPause=origin==='pause';parkSettingsOpen=true;clearInput();paused=active();menuOrigin=null;
@@ -792,7 +809,7 @@ function begin(fromPark = false){
  if(!online)game.start(playedRank,practice&&!settings.singles?chosenMate:playedRank);court.resetView();
  if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
  document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
- previousShot=null;paused=false;clearInput();$('arena').classList.remove('lobby');$('intro').hidden=true;$('match-hud').hidden=false;
+ previousShot=null;paused=false;clearInput();$('arena').classList.remove('lobby');$('intro').hidden=true;$('match-hud').hidden=false;$('match-hud').style.opacity='';
  $('pause').disabled=false;canvas.focus();notifyPark('started',{match:matchId,resumed:resumedGame});hud();
  if(resumedGame){callout('재접속','경기로 돌아왔습니다','끊긴 동안은 AI가 대신 쳤습니다. 이어서 경기합니다.',2200);
   // After a reload the browser wants one tap or click before sound and mouse capture, so the pause menu may be up.
@@ -831,13 +848,15 @@ window.addEventListener('keydown',e=>{
  e.preventDefault();if(e.code===jumpKey()){if(!e.repeat){if(online)net?.send({t:'jump'});else game.jump();}}else{
   // Dash (12-01): the same direction key twice within 0.26 s.
   if(!e.repeat){const now=performance.now();if(lastTap.code===e.code&&now-lastTap.t<260)startDash({up:{x:0,y:1},down:{x:0,y:-1},left:{x:-1,y:0},right:{x:1,y:0}}[Object.keys(mk).find(a=>mk[a].includes(e.code))]);lastTap={code:e.code,t:now};}
-  keys.add(e.code);
-  // Arrow just after the shot key: re-aim the stroke that is about to land (simulation aimShot).
+  keys.add(e.code);if(!e.repeat)arrowDown.set(e.code,performance.now());
+  // Arrow just after the shot key: re-aim the stroke that is about to land (simulation aimShot). That arrow is an aim
+  // only - it does not move the player until it is released.
   if(keyboardMode()&&!e.repeat){const km=keymap(),lane=e.code===km.left?-1:e.code===km.right?1:e.code===km.up?0:null;
-   if(lane!==null){lastArrow={lane,t:performance.now()};if(performance.now()-shotPressedAt<160){if(online)net?.send({t:'aim',lane});else game.aimShot(0,lane);}}}
+   if(lane!==null){lastArrow={lane,t:performance.now()};if(performance.now()-shotPressedAt<AIM_MS){aimKeys.add(e.code);
+    if(online){if(netSwing){netSwing.body.force.aim=lane;sendNetSwing();}else net?.send({t:'aim',lane});}else game.aimShot(0,lane);}}}
  }
 });
-window.addEventListener('keyup',e=>{keys.delete(e.code);});
+window.addEventListener('keyup',e=>{keys.delete(e.code);aimKeys.delete(e.code);arrowDown.delete(e.code);});
 // Freeze footwork only for the same 160 ms window in which a direction can amend the stroke.
 const aimingStill=()=>(keyboardMode()||mobile)&&performance.now()<shotStill;
 // Keyboard shot (user 12-04): the key press IS the swing - a quick backswing and straight through, no holding.
@@ -845,18 +864,32 @@ const aimingStill=()=>(keyboardMode()||mobile)&&performance.now()<shotStill;
 // comfortable reach = full power). The arrow held at the press picks the course: ← left, → right, ↑ or none the
 // middle - placed against where the opponents stand (game/rules/simulation.js laneX).
 function keyboardShot(type){
- if(!['serve','rally'].includes(s.phase)||paused||menu.open)return;
+ if(paused||menu.open)return;
+ if(!['serve','rally'].includes(s.phase)){practiceSwing(type);return;}
  const me=s.players[0],at=s.plan?.human??s.ball,km=keymap();
  const held=(keys.has(km.right)?1:0)-(keys.has(km.left)?1:0),recent=performance.now()-lastArrow.t<160?lastArrow.lane:0;
  shotPressedAt=performance.now();
  const lane=mobile?(stick.x>.35?1:stick.x<-.35?-1:0):held||(keys.has(km.up)?0:recent),hand=at&&at.x-me.x<-.12?'back':'fore';
+ // Arrows pressed just before the shot and still held were the aim, not a step.
+ for(const [code,t] of arrowDown)if(shotPressedAt-t<AIM_MS&&[km.left,km.right,km.up].includes(code))aimKeys.add(code);
  const serve=s.phase==='serve',stroke=serve?(type==='place'?'short':'long'):type;
  shotStill=shotPressedAt+160;
  const force={type:stroke,power:serve?.75:1,aim:lane,lane:true,auto:!serve};
  lastGesture={units:null,peak:null};if(tutorial&&tut.cur)Object.assign(tut.cur,{units:null});
  lastRelease={type:serve?stroke:keyStroke(type,lane),power:force.power,at:performance.now()};
  court.swingDir(0,0);
- if(online)onlineSwing(hand,{seconds:.1,force},stroke);else game.swing(hand,[{x:0,y:0,t:0}],.1,{distance:0,force});
+ if(online)onlineSwing(hand,{seconds:.1,force},stroke,!mobile&&!serve&&!held&&!keys.has(km.up)&&!recent);else game.swing(hand,[{x:0,y:0,t:0}],.1,{distance:0,force});
+ hud();
+}
+// A shot key with no shuttle to play (a lesson between feeds, the dead ball after a point): the racket still swings so
+// the key is seen to work (12-07, user: "레슨 시작하면 키가 안 눌림 근데 어쩌다 보면 눌림" - between feeds the key did
+// nothing at all). In a lesson it also calls the coach's next shuttle sooner.
+function practiceSwing(type){
+ if(!active()||s.phase==='over')return;
+ const p=s.players[0];if(s.time-(p.swing??-10)<.35)return;
+ Object.assign(p,{swing:s.time,strikeAt:s.time+.065,hand:'fore',shot:type==='lift'?'clear':type==='place'?'drop':'smash',hit:null,aim:0});
+ lastRelease={type:p.shot,power:.6,at:performance.now()};
+ if(tutorial&&s.phase==='feed'&&tut.state==='drill'){const now=performance.now();tut.nextAt=Math.min(tut.nextAt,now);if(tut.readyAt!=null)tut.readyAt=Math.min(tut.readyAt,now+250);}
  hud();
 }
 canvas.oncontextmenu=e=>e.preventDefault();
@@ -1053,7 +1086,9 @@ function gauge(){
 // Movement input in court coordinates (camera-relative keys / stick, dash), shared by local and online play.
 function moveInput(){
  if(aimingStill())return {x:0,y:0,boost:1};
- const mk=moveKeys(),on=k=>mk[k].some(c=>keys.has(c)),x=mobile?stick.x:Number(on('right'))-Number(on('left')),y=mobile?-stick.y:Number(on('up'))-Number(on('down'));
+ const now=performance.now(),h=s.plan?.human,soon=keyboardMode()&&s.phase==='rally'&&s.plan?.actor===0&&h&&h.at-s.time<.3&&h.at-s.time>-.1;
+ const moving=c=>keys.has(c)&&!aimKeys.has(c)&&!(soon&&now-(arrowDown.get(c)??-1e9)<AIM_WAIT);
+ const mk=moveKeys(),on=k=>mk[k].some(moving),x=mobile?stick.x:Number(on('right'))-Number(on('left')),y=mobile?-stick.y:Number(on('up'))-Number(on('down'));
  const c=Math.cos(court.yaw),sn=Math.sin(court.yaw),d=dashInput(x,y);
  return {x:d.x*c-d.y*sn,y:d.x*sn+d.y*c,boost:d.boost};
 }
@@ -1063,13 +1098,25 @@ function moveInput(){
 //  - the shuttle is advanced from the newest snapshot with the same physics to the displayed time every frame, and
 //    the other players are extended along their velocity and eased, so nothing jumps between snapshots;
 //  - a swing carries the time the shuttle was shown at; the server meets the shuttle where I saw it (lag compensation).
-function onlineSwing(hand,body,type){
+function onlineSwing(hand,body,type,waitForAim=false){
  if(!net||!['serve','rally'].includes(s.phase))return;
- net.send({t:'swing',hand,...body,at:s.time});
+ if(netSwing)sendNetSwing();
+ netSwing={hand,body,at:s.time,timer:null};
+ // My stroke is about to meet the shuttle: hold the shown shuttle on the strings from the contact until the room's
+ // stroke comes back (about one round trip), then ease it onto the real path - instead of letting it fly on past
+ // the racket and jump (12-07, users: online felt delayed).
+ const c=s.plan?.actor===0&&s.phase==='rally'?s.plan.human:null;
+ if(c&&Math.abs(c.at-s.time)<.2)ownHit={seq:s.lastShot?.seq,contact:Math.max(s.time,c.at),pos:null,until:performance.now()+Math.min(320,(net.rtt??120)+90),from:null,fromAt:0};
+ if(waitForAim&&body.force)netSwing.timer=setTimeout(sendNetSwing,NET_AIM_HOLD);else sendNetSwing();
  // Show the swing at once; my own racket keeps this local timing (the server's copy is not applied to it).
  const p=s.players[0],h=s.plan?.human;Object.assign(p,{swing:s.time,strikeAt:s.time+.065,hand,shot:type??p.shot,hit:h?{x:h.x,y:h.y,z:h.z}:null});
  lastRelease={type:type??'drive',power:body.force?.power??.7,at:performance.now()};
 }
+function sendNetSwing(){
+ const m=netSwing;if(!m)return;netSwing=null;clearTimeout(m.timer);
+ net?.send({t:'swing',hand:m.hand,...m.body,at:m.at});
+}
+let ownHit=null;const netOffsets=[];
 const OWN_LOCAL=['x','y','vx','vy','swing','strikeAt','hand','shot','hit'];
 function onlineStep(dt){
  if(!onlineStarted||!netState)return;
@@ -1104,7 +1151,11 @@ function onlineStep(dt){
  }
  if(!paused){
   netClock+=dt*pace;
-  const expected=st.time+(performance.now()-netAt)/1000*pace;netClock+=(expected-netClock)*Math.min(1,dt*4);
+  // 12-07 (jittery connection tests): follow the match clock as told by the least-delayed packet of the last second,
+  // not by the newest one - every late packet used to pull the display clock back and the shuttle stuttered.
+  let best=-Infinity;for(const q of netOffsets)if(q.o>best)best=q.o;
+  const expected=Number.isFinite(best)?performance.now()/1000*pace+best:st.time+(performance.now()-netAt)/1000*pace;
+  netClock+=(expected-netClock)*Math.min(1,dt*4);
  }
  s.time=netClock;
  // Shuttle: the newest snapshot moved on to the displayed time.
@@ -1119,16 +1170,33 @@ function onlineStep(dt){
      if(sample.time<=netClock&&sample.ball){Object.assign(b,sample.ball);sampleTime=sample.time;break;}
     }
    }
-   let left=clamp(netClock-sampleTime,0,.25);while(left>1e-6){const h=Math.min(1/120,left);integrate(b,h);left-=h;}}
+   // 12-07 (bad Wi-Fi tests): the shuttle keeps flying on its own physics for up to 0.45 s without news (was 0.25 s,
+   // after which it stopped in the air and jumped when the late snapshots arrived).
+   let left=clamp(netClock-sampleTime,0,.45);while(left>1e-6){const h=Math.min(1/120,left);integrate(b,h);left-=h;}}
+  if(ownHit){
+   // Held on the strings from the contact until the room's stroke arrives (at most HOLD_MS); then - hit or miss - the
+   // shown shuttle eases from where it was held onto the real path over BLEND_MS instead of jumping.
+   const now=performance.now(),HOLD_MS=120,BLEND_MS=110,mine=st.lastShot&&st.lastShot.seq!==ownHit.seq&&st.lastShot.id===0;
+   if(!ownHit.from&&s.time>=ownHit.contact){
+    // Held where it is shown at the contact moment (the plan's contact point can be off from the drawn path).
+    if(ownHit.heldAt==null){ownHit.heldAt=now;ownHit.pos={x:b.x,y:b.y,z:b.z};}
+    if(mine||now-ownHit.heldAt>HOLD_MS||s.phase!=='rally'){ownHit.from={...ownHit.pos};ownHit.fromAt=now;}
+    else Object.assign(b,ownHit.pos);
+   }else if(!ownHit.from&&(mine||now>ownHit.until))ownHit=null;
+   if(ownHit?.from){const k=Math.min(1,(now-ownHit.fromAt)/BLEND_MS),e=k*k*(3-2*k);
+    for(const a of ['x','y','z'])b[a]=ownHit.from[a]+(b[a]-ownHit.from[a])*e;if(k>=1)ownHit=null;}
+  }
   s.ball=b;
  }else s.ball=null;
  // Interpolate between authoritative positions. One short buffer absorbs uneven packet delivery.
- const displayTime=netClock-.045;
+ // 12-07: snapshots now come every 16.7 ms (was 25), so the smoothing buffer is shorter (0.045 -> 0.032 s).
+ const displayTime=netClock-.032;
  let index=netHistory.length-1;
  while(index>0 && netHistory[index-1].time>displayTime)index--;
  const next=netHistory[index],prev=netHistory[Math.max(0,index-1)];
  const mix=clamp((displayTime-prev.time)/Math.max(.001,next.time-prev.time),0,1);
- const lead=clamp(displayTime-next.time,0,.07);
+ // The other players run on along their velocity for up to 0.15 s of missing snapshots (was 0.07 s).
+ const lead=clamp(displayTime-next.time,0,.15);
  for(let i=1;i<4;i++){
   const a=prev.players[i],b=next.players[i],p=s.players[i];if(!a||!b)continue;
   p.x=a.x+(b.x-a.x)*mix+(b.vx||0)*lead;
@@ -1152,7 +1220,12 @@ function onlineStep(dt){
   me.vx=(me.x-beforeX)/elapsed;me.vy=(me.y-beforeY)/elapsed;
  }
  const now=performance.now();
- if(now-lastInputSent>25){lastInputSent=now;const mv=paused?{x:0,y:0,boost:1}:inp,at=toCourt({x:me.x,y:me.y},net.seat);net?.send({t:'input',...toCourt(mv,net.seat),px:at.x,py:at.y});}
+ // 12-07: movement input goes out the moment it changes (a key pressed or let go, a dash) and otherwise every 100 ms with
+ // my position (was every 25 ms whatever happened). Incoming messages are what Cloudflare bills (20 per request), so
+ // this is about a third of the requests per game; the room moves me with the last input in between, as before.
+ const mv=paused?{x:0,y:0,boost:1}:inp,key=Math.round(mv.x*20)+','+Math.round(mv.y*20)+','+Math.round((mv.boost??1)*10);
+ // (At most every 33 ms even while it keeps changing - a phone's stick moves a little every frame.)
+ if((key!==lastInputKey&&now-lastInputSent>33)||now-lastInputSent>100){lastInputSent=now;lastInputKey=key;const at=toCourt({x:me.x,y:me.y},net.seat);net?.send({t:'input',...toCourt(mv,net.seat),px:at.x,py:at.y});}
 }
 // Draw between the two fixed simulation ticks, including on a high-refresh screen at slow match pace.
 const previousFeet=Array.from({length:4},()=>({x:0,y:0,jump:0}));
@@ -1215,6 +1288,6 @@ async function startParkEntry(){
  if(tutorial)lessonId=lessonOf(query.get('shot')).id;
  if(embeddedPark){settings.parkTarget=15;notifyPark('ready');}else if(!matchId)begin(true);
 }
-try{court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);await startParkEntry();}
+try{audio.prepare?.();court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);await startParkEntry();}
 catch(e){notifyPark('failed',{text:e.message});$('intro').querySelector('p').textContent='3D 코트를 열지 못했습니다. '+e.message;$('start').querySelector('span').textContent='다시 불러오기';$('start').disabled=false;$('start').onclick=()=>location.reload();console.error(e);}
-window.shuttleLab={snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};
+window.shuttleLab={snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,quality:court?.quality?.(),lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};

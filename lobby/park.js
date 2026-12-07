@@ -1,7 +1,7 @@
 import {touchLabels,touchPositions,orientationKey} from '/game/screen/touch-layout.js';
 import {ready,user,currentStanding,refreshStanding,accountPanel} from './home.js';
 import {queueSync} from './sync.js';
-import {startLive} from './park-live.js';
+import {initSeason, destArt} from './park-season.js';
 import {showMatchLoading, hideMatchLoading} from './park-vs.js';
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
@@ -115,6 +115,8 @@ document.querySelector('.petals').innerHTML = Array.from({length: 26}, (_, i) =>
   const left = i % 2 ? 84 + Math.random() * 16 : Math.random() * 14, d = 8 + Math.random() * 7;
   return `<i style="left:${left}%;--d:${d}s;--delay:${-Math.random() * d}s;--s1:${(Math.random() * 6 - 3).toFixed(1)}cqw;--s2:${(Math.random() * 8 - 6).toFixed(1)}cqw;--s3:${(Math.random() * 14 - 9).toFixed(1)}cqw"></i>`;
 }).join('');
+// 12-07 (user): 지금 달로 공원 풍경·날씨를 바꾼다 (park-season.js).
+initSeason({lobby: $('lobby'), img: document.querySelector('.park-img')});
 // 간판·클릭 영역은 기존 1568 × 549 좌표에 고정하고 풍경만 아래로 이어 그린다.
 const parkView = $('park-view'), PW = 1568, PH = 549, ART_HEIGHT = 1100;
 const parkPan = {t: .55, w: 0, h: 0, portrait: false};
@@ -130,13 +132,7 @@ function layoutPark() {
 }
 function panPark() {}
 addEventListener('resize', layoutPark);
-parkView.addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse' || $('lobby').classList.contains('entering')) return;
-  const x = e.clientX / innerWidth, y = e.clientY / innerHeight;
-  parkPan.t = .55 + (x - .5) * .9; panPark();
-  parkCam.style.setProperty('--px', ((.5 - x) * 10).toFixed(1) + 'px'); parkCam.style.setProperty('--py', ((.5 - y) * 6).toFixed(1) + 'px');
-});
-parkView.addEventListener('pointerleave', () => { parkPan.t = .55; panPark(); parkCam.style.setProperty('--px', '0px'); parkCam.style.setProperty('--py', '0px'); });
+// 12-07 (user): the park stays still - no parallax following the mouse.
 layoutPark();
 for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => enter(b.dataset.go));
 // 간판 하나에 강조가 한 가지만: 간판 글자·테두리 빛·말풍선이 같은 'hot' 상태로 함께 켜지고 꺼진다.
@@ -165,12 +161,21 @@ const DEST = {
 let busy = false, dest = null;
 const film = $('film'), inside = $('inside'), cam = $('cam');
 let visit = 0, cancelDoor = null;
+// 12-07: pointing at a building starts fetching its door picture (this season's), so the door shows at once.
+const prefetched=new Set();
+function prefetchDoor(k){
+  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;prefetched.add(k);
+  // Only the door picture: a <video> does not reuse a prefetched film (it fetches by byte ranges), so prefetching the
+  // film downloaded it twice. The films are ~1.3 MB now and start loading when the building is chosen.
+  const a=destArt(k),l=document.createElement('link');l.rel='prefetch';l.as='image';l.href=a.poster;document.head.append(l);
+}
+for(const el of document.querySelectorAll('.sign,.hit,.portrait-park [data-go]'))for(const ev of ['pointerenter','focus','touchstart'])el.addEventListener(ev,()=>prefetchDoor(el.dataset.go),{passive:true});
 function prepareDoor(k) {
   film.pause();
   inside.classList.remove('on');
-  film.poster = '/lobby/park/' + k + '-0.jpg';
-  film.src = '/lobby/park/' + k + '.mp4';
-  inside.src = '/lobby/park/' + k + '-in.jpg';
+  // 12-07: 목적지 외관·문 열림 영상도 계절별 (park-season.js destArt)
+  const art = destArt(k);
+  film.poster = art.poster; film.src = art.film; inside.src = art.inside;
 }
 async function enter(k) {
   if (busy) return;
@@ -204,8 +209,19 @@ function toPark() {
 }
 
 /* ───────── 2. 목적지 ───────── */
+// 12-07 (3G tests: the court's models only started downloading after the form and the door - 10 s of waiting on a slow
+// line): at the gym or the academy, while the player fills in the form, fetch what the court will need. /game/assets is
+// cached for a day (vercel.json), so the court then takes these from the browser cache. Phones get their own page but
+// the same models. Skipped when the browser asks to save data.
+let courtPrefetched=false;
+function prefetchCourt(){
+  if(courtPrefetched||navigator.connection?.saveData)return;courtPrefetched=true;
+  for(const f of ['player.meshopt.glb','shuttle.glb','shuttle-lite.glb','racket.glb','clip-contacts.json','audio/touch.wav','audio/drive.wav','audio/power.wav'])
+    fetch('/game/assets/'+f,{priority:'low'}).catch(()=>{});
+}
 function showDest(k, ticket) {
   dest = k; const d = DEST[k];
+  if (k !== 'shop') prefetchCourt();
   $('dest').classList.remove('boarding');
   cam.style.setProperty('--cz', 1);
   $('hotspots').innerHTML = ''; $('board-wrap').innerHTML = ''; closeShop();
@@ -253,9 +269,11 @@ function openDoor() {
       resolve(entered);
     };
     const onStall = () => finish(true, true);
+    // 12-07 (slow connections): if the film stops moving for 1.5 s (still downloading), go straight to the inside picture
+    // instead of standing at a frozen door for up to 12 s.
     const armWatchdog = () => {
       clearTimeout(timer);
-      timer = setTimeout(onStall, 12000);
+      timer = setTimeout(onStall, 1500);
     };
     cancelDoor = () => finish(false);
     $('dest-title').classList.remove('on');
@@ -277,7 +295,10 @@ function backOne() {
 /* 신청서 공통 */
 const typeState = {token: 0};
 async function typeInto(el, html) {
-  const paper = el.closest('.paper'); if (paper) setTimeout(() => paper.scrollTo({top: paper.scrollHeight}), 60);
+  // Only when the summary line itself is out of view (12-07: scrolling on every pick moved the next checkbox away
+  // from under the cursor; the submit button now stays pinned at the bottom of the paper).
+  const paper = el.closest('.paper');
+  if (paper) setTimeout(() => { const p = paper.getBoundingClientRect(), r = el.getBoundingClientRect(); if (r.bottom > p.bottom - 70 && !paper.matches(':hover')) el.scrollIntoView({block: 'nearest'}); }, 60);
   // html은 글자와 <b>…</b>만 쓴다: 조각마다 한 글자씩 쳐 나간다.
   const token = ++typeState.token;
   el.innerHTML = ''; el.classList.remove('idle');
@@ -491,7 +512,7 @@ function updateLesson() {
   const names = lesson.shots.map(id => LESSON_SHOTS.find(x => x[0] === id)[1]);
   typeInto(s, lesson.kind === 'ai'
     ? `<b>AI 연습</b> · ${lesson.fmt === 'doubles' ? '복식' : '단식'} 15점 — ${tiers[lesson.tier].name} ${TIER_LINES[lesson.tier]}`
-    : names.length ? `<b>헌볼 레슨</b> · ${names.join(' → ')} — 코치가 공을 띄워 주고, 친 콕은 바닥에 그대로 남습니다.` : '<b>헌볼 레슨</b> — 연습할 샷을 체크하세요.');
+    : names.length ? `<b>헌볼 레슨</b> · ${names.join(' → ')} — 코치가 공을 계속 띄워 줍니다.` : '<b>헌볼 레슨</b> — 연습할 샷을 체크하세요.');
 }
 async function submitLesson() {
   if ($('submit').disabled || busy) return; busy = true;
@@ -565,7 +586,7 @@ function renderShop() {
   if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x)}</button>`).join('')}</div>`;
   if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u)}</button>`).join('')}</div>`;
   if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
-  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.png" alt=""><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
+  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.webp" alt="" decoding="async"><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
   if (shopSub === 'rename') body = `<div class="items one"><button class="item" data-rename><span class="pic"><svg viewBox="0 0 120 80"><rect x="6" y="14" width="108" height="52" rx="10" fill="#ffe3a5" stroke="#b8871b" stroke-width="3"/><path d="M34 14v52" stroke="#b8871b" stroke-width="3" stroke-dasharray="5 4"/><text x="76" y="47" text-anchor="middle" font-size="18" font-weight="900" fill="#3a2508">NAME</text></svg></span><strong>${RENAME_TICKET.name}</strong><small>지금 닉네임: ${esc(me.name)}</small>${price(RENAME_TICKET)}</button></div>
     <form class="rename" id="rename-form" hidden><label>새 닉네임<input name="nickname" maxlength="12" autocomplete="off" placeholder="한글·영문·숫자·밑줄 2~12자"></label><button type="button" data-check>중복 확인</button><p class="rename-note" role="status"></p><button type="submit" disabled>닉네임 바꾸기</button></form>`;
   if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c)}</button>`).join('')}</div>`;
@@ -658,7 +679,7 @@ $('card-stage').addEventListener('pointerleave', () => { const c = $('id-card');
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeOverlays();
 for (const o of document.querySelectorAll('.overlay')) o.addEventListener('click', e => { if (e.target === o && o.id !== 'vs' && o.id !== 'result') closeOverlays(); });
 function cardFace(name, tier, extra = '') {
-  return `<div class="lanyard"></div><div class="face front"><img src="/lobby/park/pass.png" alt=""><div class="holo"></div><b class="card-name" style="--fit:${fitScale(name, FIT_ROOM['card-name'])}">${esc(name)}</b><span class="card-tier" style="--fit:${fitScale(tier, FIT_ROOM['card-tier'])}">${esc(tier)}</span>${extra}</div>`;
+  return `<div class="lanyard"></div><div class="face front"><img src="/lobby/park/pass.webp" alt="" decoding="async"><div class="holo"></div><b class="card-name" style="--fit:${fitScale(name, FIT_ROOM['card-name'])}">${esc(name)}</b><span class="card-tier" style="--fit:${fitScale(tier, FIT_ROOM['card-tier'])}">${esc(tier)}</span>${extra}</div>`;
 }
 // Match loading (12-06): who plays whom from the room, and the steps the gauge follows.
 function matchLoading(cfg, ticket) {
@@ -927,6 +948,24 @@ function renderScore(m){
     }
   }
 }
+// The ranked formula (game/rules/ranks.js pointsFor) split into its parts: a win is 10 + 1.5 per point of margin, a
+// loss -5 - 1.2 per point, then held to 12..40 (win) / 6..30 (loss). A result outside my tier counts 0.
+function pointRows(m,change){
+  const margin=m.forfeit?15:Math.abs((m.score?.[0]??0)-(m.score?.[1]??0)),won=!!m.won;
+  if(change===0)return [['이번 경기',0,'내 등급 경기가 아니라 포인트 변화 없음']];
+  const base=won?10:-5,per=won?1.5:-1.2,byMargin=Math.round(per*Math.min(30,margin)*10)/10,expected=pointsFor(won,margin);
+  if(Math.abs(expected-change)>.05)return [[won?'승리 포인트':'패배 포인트',change]];
+  const rows=[[won?'승리 포인트':'패배 포인트',base],[(won?'점수 차 포인트':'점수 차 감점'),byMargin,margin+'점 차 × '+Math.abs(per)+(m.forfeit?' (기권)':'')]];
+  const adjust=Math.round((change-base-byMargin)*10)/10;
+  if(adjust)rows.push([won?(adjust>0?'최소 보장':'최대 한도'):(adjust>0?'최소 감점 한도':'최대 감점'),adjust,won?(adjust>0?'승리는 최소 +12P':'한 경기 최대 +40P'):(adjust>0?'패배는 최대 −30P':'패배는 최소 −6P')]);
+  return rows;
+}
+// A number that rolls up to its value ("차르르").
+function rollNumber(el,value,unit){
+  const t0=performance.now(),D=520,fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(Number.isInteger(value)?0:1)+unit;
+  const step=now=>{const k=Math.min(1,(now-t0)/D),e=1-(1-k)**3;el.textContent=fmt(k<1?Math.round(value*e*10)/10:value);if(k<1)requestAnimationFrame(step);else el.classList.add('done');};
+  requestAnimationFrame(step);
+}
 function showResult(m){
   const r=$('result'),ranked=!!m.after;
   $('res-title').textContent=m.lesson?'레슨 완료':cfg.fmt==='doubles'?(m.won?'우리 팀 승리':'상대 팀 승리'):(m.won?'승리':'패배');
@@ -940,21 +979,29 @@ function showResult(m){
   r.querySelector('.res-points').hidden=!ranked;
   if(ranked){
     const change=Number((m.after.last??0).toFixed(1));
-    $('res-gain').textContent=(change>0?'+':'')+change+'P';
-    $('res-now').textContent=m.after.points+' / 100P';
     const promoted=m.after.rank>m.before.rank,demoted=m.after.rank<m.before.rank;
     const nextTier=tierName(m.after.rank+1);
     const needed=marginToPromote(m.after.points);
+    $('res-now').textContent=m.after.points+' / 100P';
     $('res-next').textContent=promoted||demoted?'':!nextTier?'최고 등급':needed?'다음 경기 '+needed+'점 차 이상 승리면 '+nextTier+' 승급':nextTier+'까지 '+Number((100-m.after.points).toFixed(1))+'P';
-    if(promoted||demoted){
-      const badge=document.createElement('div');badge.className='promo';badge.textContent=tierName(m.after.rank)+(promoted?' 승급!':' 강등');r.querySelector('.res-points').append(badge);
-    }
+    // 12-07 (user): where the points came from, as a table that rolls in line by line, then the total, then the gauge.
+    const rows=pointRows(m,change),body=$('res-rows'),gain=$('res-gain');
+    body.replaceChildren(...rows.map(([label,value,note])=>{
+      const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');
+      th.scope='row';th.textContent=label;if(note){const sm=document.createElement('small');sm.textContent=note;th.append(sm);}
+      td.dataset.value=value;td.textContent='0';td.className=value<0?'minus':'plus';tr.append(th,td);return tr;}));
+    gain.textContent='0P';gain.className=change<0?'minus':'plus';
+    const frame=courtFrame,live=()=>frame===courtFrame&&!r.hidden,STEP=380;
+    rows.forEach((row,i)=>setTimeout(()=>{if(!live())return;const tr=body.children[i];tr.classList.add('in');rollNumber(tr.lastChild,row[1],'');},180+i*STEP));
+    const totalAt=180+rows.length*STEP;
+    setTimeout(()=>{if(!live())return;gain.parentElement.classList.add('in');rollNumber(gain,change,'P');},totalAt);
+    if(promoted||demoted)setTimeout(()=>{if(!live())return;
+      const badge=document.createElement('div');badge.className='promo';badge.textContent=tierName(m.after.rank)+(promoted?' 승급!':' 강등');r.querySelector('.res-points').append(badge);},totalAt+1500);
     const bar=$('res-bar'),ghost=$('res-ghost'),end=promoted?100:demoted?0:m.after.points;
     bar.style.transition=ghost.style.transition='none';bar.style.width=m.before.points+'%';ghost.style.left=m.before.points+'%';ghost.style.width='0%';
     void bar.offsetWidth;bar.style.transition=ghost.style.transition='';
-    const frame=courtFrame;
-    setTimeout(()=>{if(frame===courtFrame)ghost.style.width=Math.max(0,end-m.before.points)+'%';},250);
-    setTimeout(()=>{if(frame===courtFrame){bar.style.width=end+'%';ghost.style.left=end+'%';ghost.style.width='0%';}},1300);
+    setTimeout(()=>{if(live())ghost.style.width=Math.max(0,end-m.before.points)+'%';},totalAt+150);
+    setTimeout(()=>{if(live()){bar.style.width=end+'%';ghost.style.left=end+'%';ghost.style.width='0%';}},totalAt+1100);
   }
   r.hidden=false;document.body.classList.remove('match-paused');$('result').querySelector('button').focus();
   if(ranked){if(user)user.standing=m.after;me.points=m.after.points;me.tier=m.after.rank;bind();refreshStanding().catch(()=>{});}
@@ -987,8 +1034,18 @@ window.addEventListener('minton-account',restoreProfile);
 await ready;restoreProfile();
 // 12-06 live park: everyone connected walks the park (lobby/park-live.js).
 function friendMatch(code){parkChallenge={code};if(scene!=='lobby')toPark();enter('arena');}
-parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile:openProfile,
-  counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});
+// 12-07 (load tests on slow connections): the live park brings three.js and the walkers' model (~0.5 MB); importing it
+// up front made the whole park script - signs, forms, everything - wait for it. It now loads once the park picture is
+// up (or after 1.5 s), so the park is usable first and the walkers arrive a moment later.
+let liveStarted=false;
+function startLiveLater(){
+  if(liveStarted)return;liveStarted=true;
+  import('./park-live.js').then(({startLive})=>{parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile:openProfile,
+    counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});}).catch(e=>console.warn('live park:',e.message));
+}
+{const art=document.querySelector('.park-img');
+ if(art?.getAttribute('src')&&!art.complete)art.addEventListener('load',startLiveLater,{once:true});else setTimeout(startLiveLater,0);
+ setTimeout(startLiveLater,1500);}
 $('lobby').classList.add('intro');setTimeout(()=>$('lobby').classList.remove('intro'),2600);
 setScene('lobby');
 // 12-06 (user "새로고침해도 / 탭 닫았다 열어도 경기 재접속"): an online game this browser was playing within the last ~57 s

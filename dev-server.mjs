@@ -13,7 +13,7 @@ const mime = { '.mp4':'video/mp4', '.png': 'image/png', '.webmanifest': 'applica
 // Game files are served by folder (12-03 reorganisation): anything under game/ except the heavy authoring sources.
 const gameFile=name=>/^game\/(?!assets\/(?:player-source|source)\/)[\w\-./]+\.(?:js|css|glb|wav|json|webp|png)$/.test(name);
 const doublesFiles=new Set(['vendor/lucide/court.svg','m/index.html','lobby/sync.js','court-studio/athlete.glb',
-  ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'vendor/jsm/'+s+'.js'),
+  ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils','libs/meshopt_decoder.module'].map(s=>'vendor/jsm/'+s+'.js'),
   ...['loaders/GLTFLoader','utils/BufferGeometryUtils','utils/SkeletonUtils'].map(s=>'node_modules/three/examples/jsm/'+s+'.js')]);
 async function proxyApi(req,res,url){
   try{
@@ -51,7 +51,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, name);
     // 개발 서버에서는 게임에 필요한 정적 파일만 제공합니다.
     const catalogFile = /^motion-lab\/catalog\/(?:manifest|patterns|(?:pose|motion)-\d+-index|[A-Z]{3}-[A-Z]{3}-R[1-8]-(?:index|patterns|similar|\d+))\.json$/.test(name)
-      || doublesFiles.has(name) || gameFile(name) || /^lobby\/park\/[a-z0-9-]+\.(mp4|jpg|webp|png)$/.test(name) || ['lobby/park.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js'].includes(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
+      || doublesFiles.has(name) || gameFile(name) || /^lobby\/park\/[a-z0-9-]+\.(mp4|jpg|webp|png)$/.test(name) || ['lobby/park.js','lobby/park-season.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js'].includes(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
     if (name === 'motion-lab/catalog/motion-library.jsonl.gz') {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="motion-library.jsonl.gz"', 'Content-Length': data.length }); res.end(data); return;

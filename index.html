@@ -9,7 +9,13 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
 <link rel="stylesheet" href="/lobby/park.css">
-<link rel="preload" href="/lobby/park/park-riverside-v2.webp" as="image">
+<script>/* 12-07: pick this month's park art before anything loads, so only that season is downloaded (lobby/park-season.js keeps it in step). */
+{const q=new URLSearchParams(location.search).get('season'),m=new Date().getMonth()+1,S=['spring','summer','autumn','winter'],
+s=S.includes(q)?q:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter',d=document.documentElement,
+wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/'+(s==='spring'?'park-mobile':'park-mobile-'+s)+'.webp',
+portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
+d.dataset.season=s;d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
+l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;document.head.append(l);}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/lobby/home.css"></head>
 <body>
 
@@ -18,7 +24,8 @@
   <div class="park-view" id="park-view">
     <div class="park" id="park">
       <div class="park-cam" id="park-cam">
-        <img class="park-img" src="/lobby/park/park-riverside-v2.webp" alt="" draggable="false">
+        <img class="park-img" alt="" draggable="false">
+        <script>if(!matchMedia('(orientation:portrait) and (max-width:1024px)').matches){const i=document.querySelector('.park-img');i.fetchPriority='high';i.src=window.__parkArt;}</script>
         <div class="lamps" aria-hidden="true"></div>
         <div class="petals" aria-hidden="true"></div>
         <!-- 건물 간판: 원화 테두리 안에 셔틀과 이름을 함께 배치 -->
@@ -90,7 +97,7 @@
     <div class="id-card" id="id-card" tabindex="-1">
       <div class="lanyard" aria-hidden="true"></div>
       <div class="face front">
-        <img src="/lobby/park/pass.png" alt="" draggable="false">
+        <img src="/lobby/park/pass.webp" alt="" draggable="false" loading="lazy" decoding="async">
         <div class="holo"></div><div class="glare"></div>
         <b class="card-name" data-bind="name">게스트</b>
         <span class="card-tier tier-text" data-bind="tier">초심</span>
@@ -117,10 +124,10 @@
     <h2 id="res-title">승리</h2>
     <div class="res-score"><small hidden>성공 리턴</small><b id="res-a">15</b><span>:</span><small hidden>PERFECT</small><b id="res-b">9</b></div>
     <div class="res-points">
-      <div class="rp-head"><span>승급 포인트</span><b id="res-gain">0P</b></div>
+      <table class="rp-table" aria-label="이번 경기 승급 포인트"><tbody id="res-rows"></tbody>
+        <tfoot><tr><th scope="row">합계</th><td id="res-gain">0P</td></tr></tfoot></table>
       <div class="rp-gauge"><i id="res-bar"></i><em id="res-ghost"></em></div>
       <div class="rp-foot"><span id="res-now">0 / 100P</span><span id="res-next"></span></div>
-      <p class="rp-rule">점수 차에 따라 승리 +12~40P · 패배 −6~30P · 100P 달성 시 승급</p>
     </div>
     <div class="res-actions"><button data-act="again">다시 하기</button><button data-act="exit" class="primary">공원으로</button></div>
   </div>

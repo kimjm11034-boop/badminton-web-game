@@ -22,7 +22,10 @@ import {gearStats} from '../../game/rules/gear.js';
 import {career} from './accounts.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
-const TICK = 1 / 120, SNAP_MS = 25, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
+// 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
+// this costs only bandwidth (~0.76 KB x 60/s per player); it shortens the wait for a snapshot (avg 12.5 -> 8 ms) and for
+// an input to be applied (up to 25 -> 17 ms), and lets the clients keep a shorter smoothing buffer.
+const TICK = 1 / 120, SNAP_MS = 1000 / 60, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
 // made a snapshot ~1.6 KB; rounded it is about half, sent 40 times a second to every player in the room.
 const round4 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v;
@@ -188,7 +191,18 @@ export class Room {
     this.listActive();
     this.reportCourt(true);
     let last = Date.now(), acc = 0, reported=last;
-    this.timer = setInterval(() => {
+    // 12-07: a self-timed loop on a fixed 25 ms grid - each round is scheduled for its own slot, so the work done in a
+    // round (simulation + snapshot) does not push the next one later (measured: setInterval(25) gave ~31 ms gaps).
+    let slot = Date.now();
+    const round = () => {
+      if (!this.timer) return;
+      try { loop(); } finally {
+        slot += SNAP_MS; const now = Date.now();
+        if (now - slot > 200) slot = now;   // fell far behind (object paused): start a fresh grid
+        if (this.timer) this.timer = setTimeout(round, Math.max(0, slot - now));
+      }
+    };
+    const loop = () => {
       const now = Date.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
       if(now-reported>=20000){reported=now;this.reportCourt(true);}
       // Silent sockets count as dropped; with nobody connected the match waits instead of playing AI against AI.
@@ -199,9 +213,13 @@ export class Room {
       const s = this.game.s, others = {};
       for (const seat of this.humans) if (seat !== 0) others[seat] = this.seats.get(seat)?.input ?? {x: 0, y: 0};
       while (acc >= TICK) { this.game.tick(TICK, this.seats.get(0)?.input ?? {x: 0, y: 0}, others); acc -= TICK; }
-      if (now - this.lastSnap >= SNAP_MS) { this.lastSnap = now - ((now-this.lastSnap)%SNAP_MS); this.broadcastRaw(JSON.stringify({t: 'state', s: this.snapshot()}, round4)); }
+      // 12-07: one steady snapshot per loop (every 25 ms). The loop used to run at 60 Hz and send when 25 ms had passed,
+      // so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing had to
+      // cover the long gaps.
+      this.lastSnap = now; this.broadcastRaw(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
       if (s.phase === 'over') this.finish(null);
-    }, 1000 / 60);
+    };
+    this.timer = setTimeout(round, SNAP_MS);
   }
   snapshot() {
     const s = this.game.s;
@@ -215,7 +233,7 @@ export class Room {
   async finish(leftSeat) {
     if (this.over && this.recorded) return;
     this.reportCourt(false);
-    this.over = true; clearInterval(this.timer); this.timer = null;
+    this.over = true; clearTimeout(this.timer); this.timer = null;
     const s = this.game?.s, score = s ? s.score : [0, 0];
     // Team 0 = seats 0 and 1, team 1 = seats 2 and 3. A player who leaves forfeits for the team.
     const winnerTeam = leftSeat != null ? 1 - (leftSeat >> 1) : score[0] > score[1] ? 0 : 1;

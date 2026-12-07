@@ -105,10 +105,13 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
     ws.onerror = () => {};
     return ws;
   }
-  // Ping for the round trip; during the game, a connection that has gone quiet (snapshots come 40 times a second)
+  // Ping for the round trip; during the game, a connection that has gone quiet (snapshots come 60 times a second)
   // is dropped and resumed rather than waited on.
+  // 12-07: the round-trip ping goes every 2 s (was every second; it is a billed incoming message); the silence check
+  // still runs every second.
+  let beat = 0;
   const ping = setInterval(() => {
-    net.send({t: 'ping', c: performance.now()});
+    if (beat++ % 2 === 0) net.send({t: 'ping', c: performance.now()});
     if (net.started && !net.over && !lostAt && net.ws?.readyState === 1 && performance.now() - lastMsg > SILENT_MS) { const ws = net.ws; drop(ws); lost({code: 4005, reason: 'silent'}); }
   }, 1000);
   // Back online or back to the tab: try again now instead of waiting for the next back-off step.

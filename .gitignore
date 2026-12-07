@@ -48,6 +48,7 @@ motion-lab/review/
 !/tests/player-motion.test.mjs
 !/tools/
 !/tools/glb-node.mjs
+!/tools/compress-player.mjs
 !/tools/load-test.mjs
 !/tools/build-guide.py
 
@@ -109,3 +110,6 @@ __pycache__/
 !/vendor/jsm/**
 !/tools/build-playtest.mjs
 !/tests/*.test.mjs
+
+# 12-07: player model with compressed animation (game/assets is already allowed) and its test
+!/tests/player-compressed.test.mjs

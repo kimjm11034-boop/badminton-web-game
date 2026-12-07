@@ -703,7 +703,7 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
 .id-card,.vs-card{aspect-ratio:1586/992}
 .id-card{transform-origin:50% -60%}
 .face.front img{filter:drop-shadow(0 26px 32px rgba(0,0,0,.55))}
-.holo,.glare{-webkit-mask:url(/lobby/park/pass.png) center/100% 100% no-repeat;mask:url(/lobby/park/pass.png) center/100% 100% no-repeat}
+.holo,.glare{-webkit-mask:url(/lobby/park/pass.webp) center/100% 100% no-repeat;mask:url(/lobby/park/pass.webp) center/100% 100% no-repeat}
 .holo{opacity:.18}
 .card-name,.vs-card .card-name{left:65.2%;top:63.6%;transform:translate(-50%,-50%);rotate:none;font-size:5.4cqw;font-weight:800;font-style:italic;letter-spacing:-.02em;
   background:none;color:#10294b;-webkit-text-stroke:.19cqw #edf4ff;paint-order:stroke fill;filter:none;max-width:29.6%;overflow:hidden;text-overflow:ellipsis}
@@ -750,7 +750,7 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 .portrait-park{display:none}
 @media (orientation:portrait) and (max-width:1024px){
  #park-view{display:none}
- .portrait-park{display:block;position:absolute;inset:0;background:#283c46 url('/lobby/park/park-mobile.webp') center / cover no-repeat}
+ .portrait-park{display:block;position:absolute;inset:0;background:#283c46 var(--park-mobile,url('/lobby/park/park-mobile.webp')) center / cover no-repeat}
  .portrait-park button{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;gap:.35em;padding:.44em .75em;border:2px solid #ffe3a5;background:linear-gradient(#365850,#173432);border-radius:99px;box-shadow:0 0 0 2px #af8857,0 3px 8px #192c3a99;color:ivory;font:800 clamp(15px,4vw,25px)/1.2 var(--font);min-height:44px;white-space:nowrap}
  #lobby .logo{width:clamp(76px,23vw,130px)}
 }
@@ -942,3 +942,47 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 .resume-ask div{display:flex;flex-direction:column;gap:8px}
 .resume-ask button{padding:12px 14px;border-radius:12px;border:1px solid #ffe3a555;background:#ffffff10;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 .resume-ask button[data-go]{background:linear-gradient(180deg,#f3d58f,#e0b25a);color:#3a2508;border-color:transparent}
+
+/* 12-07 (user): 계절 (lobby/park-season.js). 봄만 꽃잎, 날씨 입자는 공원 위 캔버스 한 장. */
+.weather{position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none}
+:root:not([data-season=spring]) .petals{display:none}
+:root[data-season=summer] .lamps i{opacity:.25;animation:none}
+:root[data-season=summer] #lobby::before{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(60% 55% at 96% -6%,rgba(255,236,170,.55),rgba(255,200,110,.18) 45%,transparent 70%),
+             repeating-conic-gradient(from 200deg at 96% -6%,rgba(255,240,200,.07) 0 3deg,transparent 3deg 9deg);animation:sun-breathe 6s ease-in-out infinite}
+@keyframes sun-breathe{50%{opacity:.75}}
+:root[data-season=winter] #lobby::before{content:"";position:absolute;left:0;right:0;bottom:0;height:22%;z-index:4;pointer-events:none;
+  background:linear-gradient(transparent,rgba(200,220,255,.10));}
+:root[data-season=autumn] #lobby::before{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;mix-blend-mode:soft-light;background:radial-gradient(80% 70% at 30% 20%,rgba(255,170,80,.25),transparent 70%)}
+.season-pick{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;white-space:nowrap;z-index:30;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;border-radius:99px;
+  background:rgba(14,18,30,.82);border:1px solid rgba(255,255,255,.16);font:700 13px/1 var(--font,system-ui);color:#e6ecf6;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.season-pick span{margin-right:2px;color:#ffcf73}
+.season-pick small{margin-left:4px;font-weight:600;color:#9fb0c8}
+.season-pick button{padding:7px 12px;border-radius:99px;border:0;background:rgba(255,255,255,.08);color:inherit;font:inherit;cursor:pointer}
+.season-pick button[aria-pressed=true]{background:#ffcf73;color:#3a2a08}
+@media (max-width:640px){.season-pick small,.season-pick span{display:none}.season-pick{bottom:60px}}
+
+/* 12-07 (user): result points as a table that rolls in line by line */
+.rp-table{width:100%;border-collapse:collapse;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+.rp-table th{text-align:left;font-weight:700;font-size:14px;color:#dfe6f3;padding:7px 0}
+.rp-table th small{display:block;margin-top:1px;font-size:11px;font-weight:600;color:#8f9cb5}
+.rp-table td{text-align:right;font-weight:900;font-size:17px;padding:7px 0;white-space:nowrap}
+.rp-table td.plus{color:#7ef0c8}.rp-table td.minus{color:#ff9a7a}
+.rp-table tbody tr{opacity:0;transform:translateX(-14px);border-bottom:1px dashed rgba(255,255,255,.1)}
+.rp-table tbody tr.in{animation:rp-in .38s var(--ease-out,cubic-bezier(.16,1,.3,1)) forwards}
+@keyframes rp-in{to{opacity:1;transform:none}}
+.rp-table td.done{animation:rp-pop .32s var(--spring,cubic-bezier(.34,1.56,.64,1))}
+@keyframes rp-pop{40%{transform:scale(1.25)}}
+.rp-table tfoot tr{opacity:0;border-top:2px solid rgba(255,255,255,.2)}
+.rp-table tfoot tr.in{animation:rp-in .3s ease-out forwards}
+.rp-table tfoot th{font-size:15px;font-weight:900;color:#fff;padding-top:10px}
+.rp-table tfoot td{font-size:30px;padding-top:6px;color:var(--gold,#ffcf73)}
+.rp-table tfoot td.minus{color:#ff9a7a}
+@media (prefers-reduced-motion:reduce){.rp-table tbody tr,.rp-table tfoot tr{opacity:1;transform:none}}
+/* 12-07: the submit button stays pinned at the bottom of the form paper (short laptop screens hid it below the fold) */
+.paper-foot{position:sticky;bottom:-18px;z-index:3;margin:14px -24px -18px;padding:14px 24px 18px;background:linear-gradient(rgba(243,230,200,0),#f3e6c8 30%)}
+@media (max-width:820px),(max-aspect-ratio:1/1){.paper-foot{bottom:-14px;margin:14px -16px -14px;padding:14px 16px 14px}}
+/* 12-07 (user): the form a little taller - the paper may use the screen height minus ~84px (was 120px). */
+.paper{max-height:calc(100svh - 84px)}
+.board-wrap{max-height:calc(100svh - 24px)}
+@media (max-width:820px),(max-aspect-ratio:1/1){.paper{max-height:74svh}}

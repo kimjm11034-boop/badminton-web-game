@@ -445,3 +445,9 @@ dialog .return-lobby:hover{color:#ffe3a5;background:#ffffff0a}
 dialog input[type=range]{accent-color:var(--gold-2)}
 dialog :focus-visible{outline-color:#ffe3a5}
 #shot-tag{text-align:center}#shot-tag small{display:block;font-size:.72em;letter-spacing:.04em;margin-bottom:2px;opacity:.95}
+
+/* 12-07 (live play tests): the first time a gauge cell filled, the six-stop gradient was drawn for the first time and
+   Chrome's GPU raster compiled a new shader for it - a 0.25-0.3 s freeze mid-rally. Each cell already has its own
+   colour (--c), so it is filled with that one colour. (match.js also draws the full gauge once while loading.) */
+#power-gauge .pg-bar s{background:var(--c)!important;background-size:auto!important}
+#power-gauge.ready .pg-bar s{background:#ff3a30!important}

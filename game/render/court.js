@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {buildStands,arenaScoreboard} from './arena.js';
 import {GLTFLoader} from '/vendor/jsm/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from '/vendor/jsm/libs/meshopt_decoder.module.js';
 import {clone} from '/vendor/jsm/utils/SkeletonUtils.js';
 import {analyzeLibrary,createPlayerMotion} from './player-motion.js';
 import {createFigure,poseLimbs,PELVIS,dressHead,paintFigure} from './figure.js';
@@ -68,12 +69,17 @@ export async function createCourt(canvas,settings){
   const ring=new T.Mesh(ringGeometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.86,depthWrite:false,toneMapped:false}));
   ring.rotation.x=-Math.PI/2;scene.add(ring);return ring;
  });
- const loader=new GLTFLoader();
- const [glb,racketAsset,shuttleAsset,clubAsset]=await Promise.all([
-  loader.loadAsync('/game/assets/player.glb'),
+ // 12-07 (slow-connection tests): the players' 67 motion clips were 7.3 MB of the 8 MB model (1.8 MB even with brotli).
+ // player.meshopt.glb is the same model with only the animation data packed by EXT_meshopt_compression (body mesh,
+ // skin and racket byte-identical; rotation error under 0.8 degrees) - 0.7 MB over the wire. tools/compress-player.mjs
+ // rebuilds it from game/assets/player.glb, which stays the source the tests and motion tools read.
+ const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);
+ const [glb,racketAsset,shuttleAsset,clubAsset,liteShuttleAsset]=await Promise.all([
+  loader.loadAsync('/game/assets/player.meshopt.glb'),
   loader.loadAsync('/game/assets/racket.glb'),
   loader.loadAsync('/game/assets/shuttle.glb'),
   loader.loadAsync('/game/assets/club-player.glb'),
+  loader.loadAsync('/game/assets/shuttle-lite.glb'),
  ]);
  const shuttle=shuttleAsset.scene;scene.add(shuttle);
  const own=racketAsset.scene.getObjectByName('FirstPersonRacket');
@@ -218,6 +224,7 @@ export async function createCourt(canvas,settings){
   sampleStart=now;frames=0;
  }
  function render(s,held,_handOffset,winding=false){
+  const renderStart=performance.now();
   if(settings.surface!==lastSurface){
    for(const f of finishes)f.mesh.material=settings.surface==='study'?f.study:f.uniform;
    lastSurface=settings.surface;
@@ -307,7 +314,7 @@ export async function createCourt(canvas,settings){
     f.groundShade.scale.setScalar(1+height*.4);f.groundShade.material.opacity=.74/(1+height*3);
    }
   seeShuttle(b);
-  gl.render(scene,cam);
+  gl.render(scene,cam);adaptQuality(renderStart);
  }
  // Fixed lens and downward pitch. Widen the shot by moving back along its
  // optical axis: the court lines keep their orientation throughout the rally.
@@ -392,9 +399,18 @@ export async function createCourt(canvas,settings){
   cam.fov=m.fov;cam.updateProjectionMatrix();cam.updateMatrixWorld();
  }
  // Shuttles on the floor (12-04, user): a shuttle that comes down keeps sliding a little, further the faster it
- // came in, then lies there. In a match it is cleared at the next serve; in a lesson (keepShuttles) every shuttle
- // stays where it stopped - hit, missed or netted - until another lesson is chosen.
- const grounded=[],SLIDE_DECEL=7;let keepGrounded=false,lastAir=null,groundClock=performance.now();
+ // came in, then lies there until the next serve (in a lesson: the coach's next feed). 12-07 (user): lessons no longer
+ // keep every shuttle on the floor. Drawn instanced from a simplified copy of the model (shuttle-lite.glb).
+ const grounded=[],SLIDE_DECEL=7,MAX_GROUND=8;let lastAir=null,groundClock=performance.now(),groundDirty=false;
+ const groundParts=[];liteShuttleAsset.scene.updateMatrixWorld(true);
+ liteShuttleAsset.scene.traverse(o=>{if(!o.isMesh)return;const im=new T.InstancedMesh(o.geometry,o.material,MAX_GROUND);im.count=0;im.castShadow=false;im.frustumCulled=false;
+  im.instanceMatrix.setUsage(T.DynamicDrawUsage);im.userData.local=o.matrixWorld.clone();scene.add(im);groundParts.push(im);});
+ const groundM=new T.Matrix4(),groundP=new T.Matrix4();
+ function drawGrounded(){
+  groundDirty=false;
+  grounded.forEach((g,k)=>{groundM.compose(g.pos,g.quat,shuttle.scale);for(const im of groundParts){groundP.multiplyMatrices(groundM,im.userData.local);im.setMatrixAt(k,groundP);}});
+  for(const im of groundParts){im.count=grounded.length;im.instanceMatrix.needsUpdate=true;}
+ }
  function groundShuttles(s,b){
   const now=performance.now(),dt=Math.min(.1,(now-groundClock)/1000);groundClock=now;
   if(b){lastAir={...b};}
@@ -402,20 +418,20 @@ export async function createCourt(canvas,settings){
    const a=lastAir;lastAir=null;
    const vh=Math.hypot(a.vx,a.vy),dir=vh>1e-3?{x:a.vx/vh,y:a.vy/vh}:{x:0,y:1};
    // Down on the floor: slide in its travel direction; caught by the net: drops at the foot of the net.
-   const floor=a.z<.6,g=shuttle.clone();g.traverse(o=>{if(o.isMesh)o.castShadow=false;});
-   g.scale.copy(shuttle.scale);g.quaternion.setFromUnitVectors(V(0,1,0),V(-dir.x,.12,dir.y).normalize());
+   const floor=a.z<.6,quat=new T.Quaternion().setFromUnitVectors(V(0,1,0),V(-dir.x,.12,dir.y).normalize());
    const at={x:a.x,y:floor?a.y:a.y-Math.sign(a.vy||1)*.12};
-   g.position.set(at.x,.03,-at.y);scene.add(g);
-   grounded.push({mesh:g,v:floor?Math.min(5,vh*.32):0,dir});
-   while(grounded.length>(keepGrounded?400:8)){const old=grounded.shift();scene.remove(old.mesh);}
+   grounded.push({pos:V(at.x,.03,-at.y),quat,v:floor?Math.min(5,vh*.32):0,dir});
+   while(grounded.length>MAX_GROUND)grounded.shift();
+   groundDirty=true;
   }
-  if(!keepGrounded&&s.phase==='serve'&&grounded.length)clearGrounded();
+  if((s.phase==='serve'||s.phase==='feed')&&grounded.length)clearGrounded();
   for(const g of grounded){
    if(g.v<=0)continue;const step=Math.min(g.v*dt,g.v*g.v/(2*SLIDE_DECEL));
-   g.mesh.position.x+=g.dir.x*step;g.mesh.position.z-=g.dir.y*step;g.v=Math.max(0,g.v-SLIDE_DECEL*dt);
+   g.pos.x+=g.dir.x*step;g.pos.z-=g.dir.y*step;g.v=Math.max(0,g.v-SLIDE_DECEL*dt);groundDirty=true;
   }
+  if(groundDirty)drawGrounded();
  }
- function clearGrounded(){for(const g of grounded)scene.remove(g.mesh);grounded.length=0;}
+ function clearGrounded(){grounded.length=0;drawGrounded();}
  function showLanding(s){
   const b=s.ball,L=s.landing,on=s.phase==='rally'&&b&&L;landing.visible=Boolean(on);
   if(!on)return;
@@ -552,8 +568,49 @@ export async function createCourt(canvas,settings){
 
  }
  new ResizeObserver(()=>{const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}}).observe(canvas);
+ // 12-07 (slow-PC tests): automatic quality. Averaged over 2 s, frames slower than 21 ms (under ~48 fps) step the
+ // drawing resolution down (1.5x -> 1.25x -> 1x -> 0.8x of CSS pixels); clearly fast frames (under 12.5 ms) for 8 s step
+ // it back up. Pauses and tab switches (gaps over 100 ms) are ignored. ?quality=low|high pins it for testing.
+ const QUALITY=[.8,1,1.25,1.5],pinned=new URLSearchParams(location.search).get('quality');
+ const quality={level:pinned==='low'?0:QUALITY.length-1,last:0,sum:0,n:0,cpu:0,since:performance.now(),changed:0};
+ function applyQuality(){gl.setPixelRatio(Math.min(devicePixelRatio,QUALITY[quality.level]));const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h)gl.setSize(w,h,false);quality.changed=performance.now();}
+ if(pinned==='low')applyQuality();
+ // Only when the frames are slow while this side's own work per frame is small - the graphics card is the bottleneck.
+ // A slow CPU (measured: 4x throttled) is not helped by fewer pixels, so then the picture stays sharp.
+ function adaptQuality(start){
+  if(pinned)return;
+  const now=performance.now(),d=now-quality.last;quality.last=now;
+  if(d>0&&d<100){quality.sum+=d;quality.n++;quality.cpu+=now-start;}
+  if(now-quality.since<2000)return;
+  const avg=quality.n>20?quality.sum/quality.n:0,cpu=quality.n?quality.cpu/quality.n:0;quality.sum=quality.n=quality.cpu=0;quality.since=now;
+  if(avg>21&&cpu<avg*.45&&quality.level>0){quality.level--;applyQuality();}
+  else if(avg&&avg<12.5&&quality.level<QUALITY.length-1&&now-quality.changed>8000&&Math.min(devicePixelRatio,QUALITY[quality.level+1])>Math.min(devicePixelRatio,QUALITY[quality.level])){quality.level++;applyQuality();}
+ }
+ // 12-07 (live play tests: one or two 0.15-0.4 s stalls per game, mid-rally, mostly just after a smash). A Chrome
+ // trace showed the GPU process blocked in a flush: Windows' Direct3D driver finishes compiling a shader the first time
+ // something is actually drawn with it - typically a player turning see-through when the shuttle passes behind them
+ // (figure fade switches its materials to transparent), or effects that are hidden until the first rally. So while
+ // the court is still loading (behind the intro / the park's entry), everything is drawn once on the canvas itself -
+ // every object shown, nothing culled - and once more with the players see-through; then everything goes back as it
+ // was. (Drawn on the canvas, not an off-screen target: three.js builds different programs for a render target -
+ // no tone mapping, linear output - so warming those did not help the real frames.)
+ try{
+  const undo=[];for(const im of groundParts)im.count=1;
+  scene.traverse(o=>{undo.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false;});
+  const faded=[];for(const f of figures)f.root.traverse(o=>{if(o.isMesh)faded.push([o.material,o.material.transparent,o.material.depthWrite,o.material.opacity]);});
+  gl.setRenderTarget(null);
+  if(gl.compileAsync)await Promise.race([gl.compileAsync(scene,cam),new Promise(r=>setTimeout(r,3000))]);
+  gl.render(scene,cam);
+  for(const [m] of faded){m.transparent=true;m.depthWrite=false;m.opacity=.6;m.needsUpdate=true;}
+  if(gl.compileAsync)await Promise.race([gl.compileAsync(scene,cam),new Promise(r=>setTimeout(r,3000))]);
+  gl.render(scene,cam);
+  for(const [m,t,d,a] of faded){m.transparent=t;m.depthWrite=d;m.opacity=a;m.needsUpdate=true;}
+  for(const [o,v,c] of undo){o.visible=v;o.frustumCulled=c;}
+  for(const im of groundParts)im.count=grounded.length;
+  gl.render(scene,cam);
+ }catch(e){console.warn('shader warm-up skipped:',e.message);}
  return {
-  render,actorCount:actors.length,
+  render,actorCount:actors.length,quality:()=>QUALITY[quality.level],
   // A dash just started (match.js): x right, y forward relative to the body. Backward keeps the dash stride.
   dash(x,y){const a=Math.atan2(x,y);dashStep=Math.abs(a)>=Math.PI*.75?null:{kind:Math.abs(a)<=Math.PI/4+1e-6?'lunge':'side',x,y,start:null};},
   get handDistance(){return figures[0].hand.position.distanceTo(toyAnchor);},
@@ -592,7 +649,7 @@ export async function createCourt(canvas,settings){
    const rate=Math.min(.0022*settings.sensitivity,.45/Math.hypot(dx,dy));
    targetYaw=wrap(targetYaw-dx*rate);targetPitch=T.MathUtils.clamp(targetPitch-dy*rate,-1.44,1.54);
   },
-  keepShuttles(on){keepGrounded=Boolean(on);},clearShuttles(){clearGrounded();lastAir=null;},get groundedCount(){return grounded.length;},
+  clearShuttles(){clearGrounded();lastAir=null;},get groundedCount(){return grounded.length;},
   resetView(){camReady=false;zoom=0;lift=0;holdUntil=-Infinity;toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
   faceShuttle(p){
    const v=world(p).sub(eye.position);turnToShuttle=true;

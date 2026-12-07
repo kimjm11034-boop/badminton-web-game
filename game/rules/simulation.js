@@ -294,7 +294,8 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  function point(winner,why){
   s.landing=null;
   if(s.lastShot?.trail)s.lastShot.trail.endedAt??=s.time;
-  if(settings.tutorial){s.phase='point';s.deadline=s.time+.9;s.plan=null;s.ball=null;s.pending=null;signal(why);return;}
+  // 12-07: a lesson moves on sooner after a shuttle is down (0.55 s of match time, was 0.9 s).
+  if(settings.tutorial){s.phase='point';s.deadline=s.time+.55;s.plan=null;s.ball=null;s.pending=null;signal(why);return;}
   s.score[winner]++;const serving=team(s.server);
   if(singles())s.server=winner*2;
   else if(winner===serving)s.right[winner]^=1;

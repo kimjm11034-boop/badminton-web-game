@@ -2,6 +2,7 @@
 // Node has no image decoder; geometry, skins and animations stay untouched.
 import {readFile} from 'node:fs/promises';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export async function loadGlb(file) {
   const bytes = await readFile(file);
@@ -25,5 +26,6 @@ export async function loadGlb(file) {
   header.writeUInt32LE(text.length, 12); header.writeUInt32LE(0x4e4f534a, 16);
   const glb = Buffer.concat([header, text, rest]);
   const ab = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length);
-  return new Promise((resolve, reject) => new GLTFLoader().parse(ab, '', resolve, reject));
+  // 12-07: also reads EXT_meshopt_compression (game/assets/player.meshopt.glb).
+  return new Promise((resolve, reject) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(ab, '', resolve, reject));
 }

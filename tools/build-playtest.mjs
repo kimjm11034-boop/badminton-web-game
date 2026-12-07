@@ -22,13 +22,13 @@ for (const entry of await readdir(resolve(root, 'game'), {recursive: true, withF
   await publish(rel);
 }
 for (const name of ['index.html', 'play/index.html', 'm/index.html', 'manifest.webmanifest', ...[512,192,180,64,32].map(n=>'lobby/icons/mwg-'+n+'.png'),
-  'lobby/home.js','lobby/home.css','lobby/park.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js',
+  'lobby/home.js','lobby/home.css','lobby/park.js','lobby/park-season.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js',
   ...(await readdir(resolve(root,'lobby/park'))).filter(n=>/\.(mp4|jpg|webp|png)$/.test(n)).map(n=>'lobby/park/'+n),'lobby/progress.js','lobby/spotlight.js','lobby/catalog.js','lobby/sync.js','lobby/photos/credits.json',
   ...[gallery.backdrop,...gallery.players].map(p=>'lobby/photos/'+p.file),'vendor/lucide/lobby.svg','vendor/lucide/court.svg',
   'vendor/three.module.js', 'vendor/three.core.js']) {
   await publish(name);
 }
-for (const module of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js']) {
+for (const module of ['loaders/GLTFLoader.js', 'utils/SkeletonUtils.js', 'utils/BufferGeometryUtils.js', 'libs/meshopt_decoder.module.js']) {
   await publish('vendor/jsm/' + module);
 }
 await publish('court-studio/build/ATTRIBUTION.txt', 'licenses/athlete.txt');
