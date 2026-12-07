@@ -2411,3 +2411,15 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 주의: 이 커밋을 받는(pull/merge) 다른 작업 폴더에서는 git이 수정하지 않은 motion-lab 파일을 지움. 필요하면 `git restore --source=1ce6c49 --worktree -- motion-lab`으로 되살림(.gitignore가 다시 올라가지 않게 막음). 수정한 파일이 있으면 git이 병합을 멈추므로 자료가 사라지지는 않음.
 - 검증: npm test 129/129, build-playtest 통과. motion-lab 폴더를 잠시 치운 상태(새로 받는 사람과 같은 상태)에서도 129/129·빌드 통과.
 - writer: Claude.
+
+## 2026-12-07 · Claude · 홍보 영상 다시 만들기 (사용자 요청: 접속 → 공원 → 시설 → 프로필 → 공원 → 주소)
+
+- 사용자 요청: 기존 영상에 예전 UI/디자인이 남아 보임 → 컨셉에 맞게 다시. 순서는 접속 화면 → 공원 → 시설별 기능 → 프로필 → 다시 공원 → 접속 주소.
+- 촬영: 현재 커밋(1444d16, 배포본과 같은 게임 코드)을 로컬 `dev-server.mjs`(포트 5191)로 띄우고, 시연용 계정(`shuttlefan`/닉네임 `셔틀러버`)은 별도 임시 DB(scratchpad `demo-accounts.sqlite`)에 만듦. 운영 서버·실제 회원 데이터는 건드리지 않음. UI 장면은 1/3 슬로모션 캡처, 경기·헌볼 레슨은 lockstep 캡처(1/30초 단위).
+- 결과: `docs/marketing/shuttlepark-trailer-kr.mp4` 44.9초, 1280×720 30 fps H.264 + AAC, 약 19 MB. 순서: 로그인 입력 → 겨울 공원(셔틀러버 접속) → 대회 신청서(복식·멀티) → AI 파트너와 복식 랠리 → 레슨 접수(헌볼·샷 체크) → 헌볼 스매시 → 상점 착용 미리보기 → 프로필 선수 카드(앞면 → 기록 면) → 다시 공원 → 엔드 카드(게임 로고, `shuttlepark.vercel.app`).
+- 디자인: 자막을 공원 간판·신청서 색(lobby/park.css: 간판 초록, `--cream` #fff3dc, `--gold` #ffcf73, `--ink` #0d1a1b)으로 바꾼 간판형 패널로 교체. 예전 라임/남색 자막과 "MINTON WEB GAME" 글자 엔드 카드는 쓰지 않고, 엔드 카드에 게임의 실제 로고(`lobby/park/logo.png`)를 씀.
+- 변경 파일: `docs/marketing/shuttlepark-trailer-kr.mp4`(신규), `docs/marketing/국내-홍보-게시처와-게시글.md`(영상 링크·설명·게시글 문구를 새 영상 기준으로). 두 파일은 .gitignore 대상이라 GitHub에는 올라가지 않음. 예전 `minton-feature-trailer-kr.mp4`는 비교용으로 남김.
+- 제작 도구 사본: `%TEMP%/shuttlepark-trailer-20261207/claude-tools/`(edit2.py, 캡처 스크립트). 캡처 원본 프레임도 같은 폴더.
+- 검증: 장면별 스틸·연결부(로그인→공원, 공원→엔드 카드) 확인, ffprobe 44.9초·1280×720·h264/aac.
+- 미결: 엔드 카드와 화면의 게임 이름은 'Minton Web Game'(게임 안 이름을 바꾸지 않았기 때문). 셔틀파크로 바꿀지는 사용자 결정.
+- writer: Claude.
