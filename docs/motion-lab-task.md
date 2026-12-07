@@ -2402,3 +2402,12 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 변경: Vercel 프로젝트(badminton-web-game)에 `shuttlepark.vercel.app` 프로덕션 도메인 추가(예전 `badminton-web-game.vercel.app` 유지, 둘 다 200). Worker `ALLOWED_ORIGINS`에 새 주소 추가 후 배포(mwg-server 버전 43dc0a7c-ae76-4898-89d1-d8c0aecf4a8d, 서버 코드는 9276d38 배포본과 동일). README·DEVELOPER_GUIDE 주소, GitHub 저장소 이름 `shuttlepark`. 추적 제외 파일: 홍보글 주소, 기능 소개 영상 엔딩 주소 재렌더(30.15 s, 디코드 통과).
 - 검증: npm test 129/129(이 작업 폴더에 `npm ci` 후), build-playtest 통과, wrangler --dry-run. `/ws/park` Origin 검사: shuttlepark·badminton-web-game → 401(티켓 없음, Origin 통과), 임의 주소 → 403. `/api/account/me` 새 주소 경유 200.
 - writer: Claude. 다음: 게임 안 이름·로고를 셔틀파크로 바꿀지는 미결(사용자가 이번엔 주소만 지정).
+
+## 2026-12-07 · Claude · 실험실(motion-lab/)을 GitHub에서 제외 (사용자 요청)
+
+- 사용자 결정: 실험 자료는 GitHub에 올릴 필요가 없음 → "앞으로는 안 올리기" 선택(과거 기록 삭제·force push는 하지 않음).
+- 변경: `git rm -r --cached motion-lab`(1,154개 파일, 약 200MB, 그중 `catalog/` 197MB), `.gitignore`에 `/motion-lab/` 추가. 이 PC의 파일은 그대로 남음. README 폴더 구조·`docs/SYSTEMS.md`에 로컬 전용이라고 표시.
+- 영향 없음: Vercel 배포(`tools/build-playtest.mjs`는 motion-lab을 쓰지 않음), 테스트(주석에서만 언급). `court-studio/build/*.mjs`(bake·strokes·photo-sequences)는 로컬 motion-lab을 읽는 제작 도구라 이 PC에서만 실행 가능.
+- 주의: 이 커밋을 받는(pull/merge) 다른 작업 폴더에서는 git이 수정하지 않은 motion-lab 파일을 지움. 필요하면 `git restore --source=1ce6c49 --worktree -- motion-lab`으로 되살림(.gitignore가 다시 올라가지 않게 막음). 수정한 파일이 있으면 git이 병합을 멈추므로 자료가 사라지지는 않음.
+- 검증: npm test 129/129, build-playtest 통과. motion-lab 폴더를 잠시 치운 상태(새로 받는 사람과 같은 상태)에서도 129/129·빌드 통과.
+- writer: Claude.

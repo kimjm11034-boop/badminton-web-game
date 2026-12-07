@@ -223,7 +223,7 @@ shuttlepark/
 ├─ tests/                       # node:test 테스트
 ├─ tools/                       # 배포 빌드, 모델·모션 제작 도구
 ├─ vendor/                      # Three.js, Lucide 아이콘
-├─ motion-lab/ · court-studio/  # 모션 연구, Blender 원본 (보관용 연구 자료)
+├─ court-studio/                # Blender 원본·모션 데이터 (보관용 연구 자료, 실험실 motion-lab/은 로컬 전용)
 ├─ archive/                     # 이전 버전 보관
 └─ docs/                        # 시스템 지도(SYSTEMS.md), 키보드 조작 명세, 작업 기록, 이미지
 ```

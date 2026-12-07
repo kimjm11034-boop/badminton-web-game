@@ -32,7 +32,7 @@
 | 멀티 서버 | `server/` | `src/*.js`, `migrations/*.sql`, `wrangler.toml` | Cloudflare Worker(계정·등급 기록·방·대기열·라이브 공원 `park.js`). `game/rules/`를 그대로 가져다 쓴다. DB 변경은 `wrangler d1 migrations apply mwg --remote` | `multiplayer`, `tour-rank` |
 | 개발·배포 | 루트 · `tools/` | `dev-server.mjs` · `tools/build-playtest.mjs` · `vercel.json` | 로컬 서버(5173) · 배포 빌드 · Vercel 설정. `game/` 아래 런타임 파일은 **자동 허용·자동 배포** | |
 | 제작 도구 | `tools/` | 모델·모션 제작 스크립트 | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
-| 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음 | |
+| 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음. `motion-lab/`은 12-07부터 로컬 전용(GitHub에 올리지 않음) | |
 | 보관 | `archive/` | | 1인칭 게임, 초기 프로토타입 (`archive/README.md`) | |
 
 ## 자주 하는 작업 → 열 파일

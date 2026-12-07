@@ -113,3 +113,8 @@ __pycache__/
 
 # 12-07: player model with compressed animation (game/assets is already allowed) and its test
 !/tests/player-compressed.test.mjs
+
+# 12-07 (user): the motion lab is local research, not part of the game. It stays on the PC but is no longer pushed to
+# GitHub (about 200 MB). Earlier copies remain in the history (commit 1ce6c49 and before) if a file is ever needed:
+#   git restore --source=1ce6c49 --worktree -- motion-lab/<path>
+/motion-lab/
