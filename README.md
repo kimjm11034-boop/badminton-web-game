@@ -5,7 +5,7 @@
 **배드민턴 간단 웹 온라인 게임**<br>
 설치 없이 브라우저에서 바로. 샷 키 3개로 치고, AI 파트너와 복식을 하거나 친구와 온라인으로 대전합니다.
 
-[![Play Now](https://img.shields.io/badge/▶_지금_플레이-badminton--web--game.vercel.app-ddff58?style=for-the-badge&labelColor=0a171f)](https://badminton-web-game.vercel.app/)
+[![Play Now](https://img.shields.io/badge/▶_지금_플레이-shuttlepark.vercel.app-ddff58?style=for-the-badge&labelColor=0a171f)](https://shuttlepark.vercel.app/)
 [![Feedback](https://img.shields.io/badge/피드백_보내기-Google_Form-2b4552?style=for-the-badge&labelColor=0a171f)](https://docs.google.com/forms/d/e/1FAIpQLScbD-jT6Vie694ulgbSymw9GH7G_T7qb0W_ov8afK24jioXFw/viewform)
 
 ![Status](https://img.shields.io/badge/status-playtest-ffb84d?style=flat-square)
@@ -170,15 +170,15 @@ Minton Web Game은 **가볍게 즐기는 배드민턴 웹 게임**입니다. 내
 
 ### 바로 플레이
 
-설치 없이 **[badminton-web-game.vercel.app](https://badminton-web-game.vercel.app/)** 에서 플레이할 수 있습니다. PC는 Chrome·Edge와 키보드, 휴대폰은 `/m/` 모바일 페이지를 권장합니다.
+설치 없이 **[shuttlepark.vercel.app](https://shuttlepark.vercel.app/)** 에서 플레이할 수 있습니다. PC는 Chrome·Edge와 키보드, 휴대폰은 `/m/` 모바일 페이지를 권장합니다.
 
 ### 로컬에서 실행
 
 [Node.js](https://nodejs.org/) **22.5 이상**이 필요합니다. 게임 실행에 필요한 라이브러리는 저장소에 포함되어 있습니다.
 
 ```sh
-git clone https://github.com/kimjm11034-boop/badminton-web-game.git
-cd badminton-web-game
+git clone https://github.com/kimjm11034-boop/shuttlepark.git
+cd shuttlepark
 npm install        # 테스트가 쓰는 three 패키지 (게임 화면은 vendor/의 같은 버전을 씀)
 npm run dev
 ```
@@ -208,7 +208,7 @@ MWG_WORKER=http://127.0.0.1:8787 npm run dev     # 다른 터미널, 저장소 �
 ## 📁 프로젝트 구조
 
 ```text
-badminton-web-game/
+shuttlepark/
 ├─ index.html · play/ · m/      # 로비 · 경기(PC) · 경기(모바일) 페이지
 ├─ lobby/                       # 라이브 공원 로비: 신청서, 상점, 프로필, 매치 로딩, 계정 동기화
 ├─ game/                        # 경기 (시스템별 폴더)

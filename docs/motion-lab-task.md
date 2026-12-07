@@ -2370,3 +2370,35 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - npm test 129/129. 커밋·배포하지 않음. writer: Claude.
 - 배포(사용자 요청): main 82b54e9 push → Vercel 약 20 s 뒤 반영(match.js·court.js 새 코드 확인). Worker 변경 없음.
 - 운영 확인: 싱글 15 s 긴 프레임 0·콘솔 오류 0. 멀티 단식(두 프로필, 실제 회선) 40 s - 양쪽 멈춤 0, 셔틀 튐 0, 방향 코스 4/4·4/4. writer: Claude.
+
+## 2026-12-07 · Codex · 홍보와 수익화 초기 검토
+
+- 사용자 요청은 국내외 커뮤니티에 게임 주소를 공유하고 구글 광고로 수익화하는 방향에 대한 의견이다. 기준선은 `README.md`의 Minton Web Game 플레이테스트와 위 운영 기록이다.
+- `Invoke-WebRequest`로 공개 주소 `https://badminton-web-game.vercel.app/`의 HTTP 200, 페이지 제목, 한국어 HTML을 확인했다. 이번 확인 범위는 첫 페이지 응답이다. 현재 Vercel 플랜, 유입 규모와 재방문율은 미확인이다.
+- [Vercel 공정 이용 지침](https://vercel.com/docs/limits/fair-use-guidelines)은 AdSense를 상업적 이용으로 명시한다. [Google H5 게임 광고 안내](https://support.google.com/adsense/answer/1705831?hl=ko)는 승인된 AdSense 계정과 별도 이용 신청을 안내한다.
+- 제안은 국내의 홍보 허용 커뮤니티에서 짧은 경기 영상과 플레이 링크로 소규모 테스트를 시작하고, 방문 대비 경기 시작·완주·재방문을 확인한 뒤 영어권 테스트와 광고 도입을 검토하는 것이다. 첫 실행 후보는 공개 테스트용 짧은 경기 영상과 소개 문구 준비다. 실행과 광고 도입은 미승인 상태다.
+- 이번 변경 파일과 writer는 `docs/motion-lab-task.md`와 Codex다. 게임 코드, 배포, 외부 게시, 광고 신청은 수행하지 않았다.
+
+## 2026-12-07 · Codex · 국내 홍보 게시처와 플레이 영상
+
+- 사용자 요청은 국내 게시처 조사, 게시글 작성, 실제 플레이를 활용한 광고 영상 제작이다. 기준선은 `README.md`, 공개 플레이테스트 주소, 현재 `game/rules/simulation.js`와 `game/render/court.js`다.
+- 루리웹 홍보 전용 게시판의 최근 무료 웹게임 사례와 인벤 AI 팟벤 공모 요건을 확인했다. 네이버 카페 배드민턴매니아의 외부 링크 허용 여부는 미확인이다. `docs/marketing/국내-홍보-게시처와-게시글.md`에 게시처, 근거 링크, 루리웹·인벤·동호회 문안을 작성했다.
+- `docs/marketing/minton-gameplay-trailer-kr.mp4`는 현재 게임 엔진에서 AI로 돌린 경기 장면을 16.6초 가로형 영상으로 편집한 결과다. 원본 게임 타구음과 영상용 배경음을 넣었다. `ffprobe`에서 H.264 1280×720 30 fps 498프레임과 AAC 스테레오 확인, `ffmpeg -xerror` 전체 디코드 통과, 장면별 출력 프레임 5장 육안 검사, 플레이 13.2초 구간에서 0.4초 이상 멈춤 미검출.
+- 실제 변경은 이 기록과 위 산출물 두 개다. 게시용 파일은 현재 저장소의 추적 제외 규칙에 따라 작업 폴더에 있다. Writer는 Codex다. 게시·출품은 수행하지 않았다. 외부 게시를 별도로 요청받으면 루리웹 `[게임]` 게시가 첫 후보다.
+
+## 2026-12-07 · Claude · 최신 빌드 기능 소개 영상 (Codex 작업 인계)
+
+- 인계 상태: Codex가 주간 한도로 멈춤. 공원·대회 신청서·경기 장면 일부만 촬영(`%TEMP%/minton-feature-20261207`), 레슨장·상점 미촬영, 편집 전. 요청은 "최근 업데이트 기준으로 공원·대회 신청·레슨·상점을 어필하는 기능 소개 영상".
+- 결과: `docs/marketing/minton-feature-trailer-kr.mp4` 30.1초, 1280×720 30 fps H.264 904프레임 + AAC 스테레오, 약 17 MB. 순서: 레슨 스매시 훅 → 01 겨울 공원 → 02 대회 신청서(복식·멀티 플레이·친구 대전/대회 출전) → 03 AI 파트너와 복식(네트 앞 공방 → 내 스매시 득점, W/Q/E 3버튼 자막) → 04 레슨장 접수·헌볼 레슨(레슨 완료 PERFECT 3) → 05 상점(라켓·유니폼·비니 착용 미리보기) → 엔딩(공원·대회·레슨·상점·친구 대전, 플레이 주소). 이전 16.6초 영상은 그대로 둠.
+- 촬영 방식: 로컬 dev 서버(5189)를 ego 브라우저 1280×720으로 녹화. UI 장면은 페이지 시계(rAF·performance.now·타이머·CSS 애니메이션)를 1/3로 늦춰 초당 ~11장 캡처를 ~33 fps로 환원. 경기·레슨은 경기 iframe의 rAF·타이머를 잠그고 캡처 1장마다 1/30 s씩 진행(락스텝)해 정상 속도 30 fps. 경기 시작 시 뷰포트 설정이 풀려 1920×914가 되므로 시작 뒤 다시 1280×720 적용 필요. 선수 0은 시뮬레이션 계획을 읽는 자동 입력(Codex pilot 로직 재사용). 게임 코드는 변경하지 않음.
+- 검증: `ffprobe`(H.264 1280×720 30/1 904프레임, AAC 2ch, 30.13 s), `ffmpeg -xerror` 전체 디코드 통과, `freezedetect` 0.4 s 이상 정지는 신청서·레슨 결과·엔딩의 읽기용 정지(0.4~0.7 s)뿐, 음량 max −1.6 dB / mean −22.9 dB. 장면별 프레임 육안 검사.
+- 변경 파일: `docs/marketing/minton-feature-trailer-kr.mp4`(신규), `docs/marketing/국내-홍보-게시처와-게시글.md`(영상 설명 3곳을 새 영상 기준으로 수정; 두 파일 모두 추적 제외), 이 기록. 촬영·편집 스크립트는 `%TEMP%/minton-feature-20261207/claude-tools/`. 커밋·배포·외부 게시 안 함. writer: Claude.
+- 다음 한 단계(제안, 미승인): 쇼츠·릴스용 세로 9:16 버전, 또는 루리웹 `[게임]` 게시.
+
+## 2026-12-07 · Claude · 공개 주소를 셔틀파크로 (사용자 요청)
+
+- 사용자 결정: 상호 후보를 민턴파크 → 콕파크 → **셔틀파크**로 바꿈(영문 cock의 해외 속어 문제 안내 후 사용자 선택). 범위는 **주소만**(게임 안 이름 'Minton Web Game'과 로고는 그대로).
+- 상표 확인(KIPRIS 상표명칭 검색, 12-07): 셔틀파크·셔틀*파크·SHUTTLEPARK·SHUTTLE*PARK 0건. 제9·41류 '셔틀' 29건·'SHUTTLE' 35건은 모두 다른 이름(게임셔틀·셔틀나우 등). 참고: 민턴파크는 세진스포츠 제35류 등록(40-1632239), 콕파크·COCKPARK·KOKPARK 0건.
+- 변경: Vercel 프로젝트(badminton-web-game)에 `shuttlepark.vercel.app` 프로덕션 도메인 추가(예전 `badminton-web-game.vercel.app` 유지, 둘 다 200). Worker `ALLOWED_ORIGINS`에 새 주소 추가 후 배포(mwg-server 버전 43dc0a7c-ae76-4898-89d1-d8c0aecf4a8d, 서버 코드는 9276d38 배포본과 동일). README·DEVELOPER_GUIDE 주소, GitHub 저장소 이름 `shuttlepark`. 추적 제외 파일: 홍보글 주소, 기능 소개 영상 엔딩 주소 재렌더(30.15 s, 디코드 통과).
+- 검증: npm test 129/129(이 작업 폴더에 `npm ci` 후), build-playtest 통과, wrangler --dry-run. `/ws/park` Origin 검사: shuttlepark·badminton-web-game → 401(티켓 없음, Origin 통과), 임의 주소 → 403. `/api/account/me` 새 주소 경유 200.
+- writer: Claude. 다음: 게임 안 이름·로고를 셔틀파크로 바꿀지는 미결(사용자가 이번엔 주소만 지정).

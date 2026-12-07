@@ -119,7 +119,7 @@ flowchart LR
 
 | 무엇 | 어디 | 방법 |
 |---|---|---|
-| 정적 사이트 | Vercel `badminton-web-game.vercel.app` | `vercel.json`: 빌드 `node tools/build-playtest.mjs`, 출력 `.cache/playtest-public` |
+| 정적 사이트 | Vercel `shuttlepark.vercel.app` (예전 주소 `badminton-web-game.vercel.app`도 같은 배포로 연결) | `vercel.json`: 빌드 `node tools/build-playtest.mjs`, 출력 `.cache/playtest-public` |
 | API 프록시 | Vercel rewrite | `/api/:path*` → `https://mwg-server.mwg-server.workers.dev/api/:path*` |
 | Worker | Cloudflare `mwg-server` | `cd server && npx wrangler deploy` |
 | DB | Cloudflare D1 `mwg` | `cd server && npm run db:remote` (새 마이그레이션이 있을 때 **배포 전에**) |
