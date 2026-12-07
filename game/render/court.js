@@ -314,7 +314,9 @@ export async function createCourt(canvas,settings){
     f.groundShade.scale.setScalar(1+height*.4);f.groundShade.material.opacity=.74/(1+height*3);
    }
   seeShuttle(b);
+  if(gpuTimer)gpuTimer.begin();
   gl.render(scene,cam);adaptQuality(renderStart);
+  if(gpuTimer)gpuTimer.end();
  }
  // Fixed lens and downward pitch. Widen the shot by moving back along its
  // optical axis: the court lines keep their orientation throughout the rally.
@@ -568,6 +570,17 @@ export async function createCourt(canvas,settings){
 
  }
  new ResizeObserver(()=>{const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){gl.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}}).observe(canvas);
+ // ?gputime=1 (diagnostics): GPU time of each frame's draw via EXT_disjoint_timer_query_webgl2, kept for glStats().
+ const gpuTimer=(()=>{
+  if(!new URLSearchParams(location.search).has('gputime'))return null;
+  const g=gl.getContext(),ext=g.getExtension('EXT_disjoint_timer_query_webgl2');if(!ext)return null;
+  const pending=[],done=[],slow=[];let q=null;
+  return {begin(){q=g.createQuery();q.at=performance.now();g.beginQuery(ext.TIME_ELAPSED_EXT,q);},
+   end(){g.endQuery(ext.TIME_ELAPSED_EXT);pending.push(q);
+    while(pending.length&&g.getQueryParameter(pending[0],g.QUERY_RESULT_AVAILABLE)){const r=pending.shift();if(!g.getParameter(ext.GPU_DISJOINT_EXT)){const ms=+(g.getQueryParameter(r,g.QUERY_RESULT)/1e6).toFixed(2);done.push(ms);if(ms>6)slow.push({at:Math.round(r.at),ms});}g.deleteQuery(r);}
+    if(done.length>240)done.splice(0,done.length-240);if(slow.length>200)slow.splice(0,slow.length-200);},
+   get recent(){return done.slice(-12);},get slow(){return slow.slice();}};
+ })();
  // 12-07 (slow-PC tests): automatic quality. Averaged over 2 s, frames slower than 21 ms (under ~48 fps) step the
  // drawing resolution down (1.5x -> 1.25x -> 1x -> 0.8x of CSS pixels); clearly fast frames (under 12.5 ms) for 8 s step
  // it back up. Pauses and tab switches (gaps over 100 ms) are ignored. ?quality=low|high pins it for testing.
@@ -610,6 +623,7 @@ export async function createCourt(canvas,settings){
   gl.render(scene,cam);
  }catch(e){console.warn('shader warm-up skipped:',e.message);}
  return {
+  glStats:()=>({gpu:gpuTimer?.recent,gpuSlow:gpuTimer?.slow,programs:gl.info.programs?.length??0,textures:gl.info.memory.textures,geometries:gl.info.memory.geometries,calls:gl.info.render.calls,triangles:gl.info.render.triangles}),
   render,actorCount:actors.length,quality:()=>QUALITY[quality.level],
   // A dash just started (match.js): x right, y forward relative to the body. Backward keeps the dash stride.
   dash(x,y){const a=Math.atan2(x,y);dashStep=Math.abs(a)>=Math.PI*.75?null:{kind:Math.abs(a)<=Math.PI/4+1e-6?'lunge':'side',x,y,start:null};},

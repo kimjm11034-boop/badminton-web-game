@@ -841,6 +841,7 @@ function mountCourt(config, onlineMode){
   if(config.mode==='practice')Object.assign(options,{mode:'practice',mate:config.tier});
   if(config.mode==='lesson')Object.assign(options,{mode:'tutorial',shot:config.shots[0],shots:config.shots.join(',')});
   for(const [key,value] of Object.entries(options))url.searchParams.set(key,value);
+  for(const k of ['gputime','quality'])if(incoming.has(k))url.searchParams.set(k,incoming.get(k));   // diagnostics passed to the court
   courtFrame=document.createElement('iframe');courtFrame.title='배드민턴 경기';courtFrame.allow='autoplay; fullscreen';courtFrame.src=url.href;
   $('court-host').replaceChildren(courtFrame);
 }
