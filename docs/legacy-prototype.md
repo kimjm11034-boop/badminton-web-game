@@ -1,6 +1,6 @@
 # SHUTTLE LAB · 3인칭 프로토타입 기록
 
-> 이 문서는 Minton Web Game 이전의 3인칭 단식 프로토타입(SHUTTLE LAB) 설명을 보존한 기록입니다. 현재 게임 설명은 [README](../README.md)를 보세요. 아래 경로와 실행 방법은 당시 기준입니다.
+> 이 문서는 Shuttle Park(당시 이름 Minton Web Game) 이전의 3인칭 단식 프로토타입(SHUTTLE LAB) 설명을 보존한 기록입니다. 현재 게임 설명은 [README](../README.md)를 보세요. 아래 경로와 실행 방법은 당시 기준입니다.
 
 마우스 제스처로 플레이하는 배드민턴 라이브 개발 프로토타입입니다.
 

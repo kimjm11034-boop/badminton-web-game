@@ -2451,3 +2451,15 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 검사: 움직이는 장면(4등분·경기·계절·상점) 반복 프레임 0~1, 레슨 2(PERFECT 히트스톱). 가을 공원은 낙엽이 적어 변화가 작을 뿐 실제 반복 프레임 0(픽셀 단위 확인), 1/5 속도로 다시 찍은 장면 사용.
 - 결과: `docs/marketing/shuttlepark-trailer-kr.mp4` 47.5초, 약 22 MB. 제작 도구 사본 `%TEMP%/shuttlepark-trailer-20261207/claude-tools/`.
 - writer: Claude.
+
+## 2026-12-08 · Claude · 셔틀파크 기준 전체 정리 (GitHub·배포·문서, 사용자 요청)
+
+- 사용자 요청: 셔틀파크에 맞춰 GitHub·배포·글 정리를 최근 업데이트 기준으로 고치고 업데이트.
+- GitHub: 저장소 홈페이지 `https://shuttlepark.vercel.app`(예전 badminton-web-game), 소개 문구에 Shuttle Park(셔틀파크)·사계절 공원, 토픽 `shuttlepark` 추가.
+- Vercel: 프로젝트 이름 `badminton-web-game` → `shuttlepark`(대시보드). 도메인 shuttlepark.vercel.app·badminton-web-game.vercel.app 둘 다 그대로 연결 확인, 두 주소·`/m/`·`/api/account/me` 정상. 같은 팀에 따로 있는 `badminton-web-game-cica` 프로젝트는 손대지 않음.
+- README: 테스트 배지 109→129, 맨 위 이미지를 사계절 공원 4등분으로, 소개표에 사계절 공원·선수 카드, 스크린샷 전부 최신 화면으로 교체(대회 신청서·경기·헌볼 레슨·상점·선수 카드 앞/뒤·경기 시작 이름표·조작법·모바일 세로 공원; 새 파일 arena.jpg·profile.jpg·profile-back.jpg), 게임 모드 표의 중복 머리글 제거, 등급 예시 이름, 에셋 출처에 공원 계절 원화(SegFormer 다시 칠하기), 로드맵.
+- 문서: DEVELOPER_GUIDE 공원 행에 사계절(`park-season.js`, `?season=`, `destArt`)·로고 파일, 정적 사이트 행에 Vercel 프로젝트 이름, 변경 이력 12-07·12-08. SYSTEMS 로비 행에 `park-season.js`. legacy-prototype 이름 표기. server 주석(index.js·wrangler.toml) 이름 — 동작 변화 없음이라 Worker 재배포 안 함.
+- 게임 안 글: 개인정보 처리방침의 로그인 유지 기간 '7일' → 실제 서버 값 '30일, 접속할 때마다 연장'(server/src/accounts.js `month`).
+- 홍보 문서(.gitignore 대상): 제목·게시글 3개의 게임 이름을 셔틀파크(Shuttle Park)로, 기준일 12-08, 영상 설명(47초·사계절), 인벤 글에 계절 원화 제작 방식(SegFormer) 공개.
+- 검증: npm test 129/129, build-playtest 통과.
+- writer: Claude.

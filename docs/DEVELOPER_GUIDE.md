@@ -119,7 +119,7 @@ flowchart LR
 
 | 무엇 | 어디 | 방법 |
 |---|---|---|
-| 정적 사이트 | Vercel `shuttlepark.vercel.app` (예전 주소 `badminton-web-game.vercel.app`도 같은 배포로 연결) | `vercel.json`: 빌드 `node tools/build-playtest.mjs`, 출력 `.cache/playtest-public` |
+| 정적 사이트 | Vercel 프로젝트 `shuttlepark`(12-08 `badminton-web-game`에서 이름 변경), 주소 `shuttlepark.vercel.app` (예전 주소 `badminton-web-game.vercel.app`도 같은 배포로 연결) | `vercel.json`: 빌드 `node tools/build-playtest.mjs`, 출력 `.cache/playtest-public` |
 | API 프록시 | Vercel rewrite | `/api/:path*` → `https://mwg-server.mwg-server.workers.dev/api/:path*` |
 | Worker | Cloudflare `mwg-server` | `cd server && npx wrangler deploy` |
 | DB | Cloudflare D1 `mwg` | `cd server && npm run db:remote` (새 마이그레이션이 있을 때 **배포 전에**) |
@@ -146,7 +146,7 @@ flowchart TD
 
 | 단계 | 파일 | 요점 |
 |---|---|---|
-| 공원 | `index.html`, `lobby/park.js`·`park.css` | 데스크톱은 1568×1100 원화(`park-riverside-v2.webp`), 휴대폰 세로는 `park-mobile.webp`(cover). 간판 좌표는 원화 기준 % |
+| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile.webp`·`park-mobile-<계절>.webp`(cover). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름. 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
 | 신청서 | `park.js` `arenaBoard`·`lessonBoard` | 종목(단식/복식) → 방식(싱글/멀티) → 멀티 방식(친구/대회). 제출 시 도장 → 입장 영상 |
 | 경기 | `park.js` `mountCourt` → iframe `play/`(PC) 또는 `m/`(모바일) → `game/screen/match.js` | 공원이 iframe에 `park-start`를 보내면 시작. 코트는 신청 단계에서 미리 띄워 둔다 |
 | HUD·결과 | `match.js` `notifyPark` → `park.js` `message` 이벤트 | `{type:'minton-court', event:'ready'|'room'|'started'|'hud'|'result'|'exit'|…}` |
@@ -535,6 +535,8 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-08 | Claude | 게임 이름을 Shuttle Park로: 탭 제목·앱 이름(manifest)·공원 로고(`shuttlepark-logo.png`, 캐시 때문에 새 파일 이름)·모바일/복식 상단·경기장 광고판·'SHUTTLE PARK ARENA/OPEN'·선수 카드 뒷면·README. 저장 키(`minton-*`)·Worker 이름(`mwg-server`)·아이콘 파일명은 기록·주소 보존을 위해 유지, 레슨장 '민턴 아카데미'는 그림 간판과 맞춰 유지(사용자 결정). 개인정보 처리방침의 로그인 유지 기간을 실제 서버 값(30일, 접속 때 연장)으로 고침. README 스크린샷 교체, GitHub 저장소 소개·홈페이지 주소, Vercel 프로젝트 이름 `shuttlepark` |
+| 2026-12-07 | Claude | 공개 주소 `shuttlepark.vercel.app` 추가(예전 주소 유지), Worker `ALLOWED_ORIGINS`에 새 주소, GitHub 저장소 이름 `shuttlepark`. 실험실 `motion-lab/`은 GitHub에서 제외(로컬 전용) |
 | 2026-12-07 | Claude | 공원 선수 카드(메달) 등장 애니메이션을 감쇠 진자로(구간마다 끝에서 부드럽게 멈춤, 같은 변형 함수 구성, `will-change`), 로그인·가입 성공 시 프로필 창 대신 창을 닫고 공원으로, 프로필의 최근 로그인 기록은 3개만 표시(서버 저장은 20건 그대로) |
 | 2026-12-07 | Claude | 공원: 로그인·로그아웃(이름·급수가 바뀔 때) 라이브 공원에 바로 다시 접속해 내 캐릭터가 계정 닉네임·급수로 바뀜(`parkLive.rejoin`), 내 이름표는 "나 · " 없이 닉네임만 |
 | 2026-12-07 | Claude | 로그인 창 비밀번호 최소 길이를 아이디별 규칙(`minPassword`)으로 - 마스터 4자 비밀번호가 브라우저 검사에서 막히던 문제 |

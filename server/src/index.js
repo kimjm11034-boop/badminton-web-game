@@ -1,4 +1,4 @@
-// Minton Web Game server (Cloudflare Worker, 12-02).
+// Shuttle Park game server (Cloudflare Worker, 12-02; the game was called Minton Web Game until 12-08).
 //   /api/account/*        accounts and saved player data (D1); GET /api/account/nickname?name= checks a nickname
 //   POST /api/room/create  {target}  -> {code, ticket, ws}
 //   POST /api/room/join    {code}    -> {code, ticket, ws}

@@ -1,4 +1,4 @@
-# Minton Web Game server on Cloudflare (user decision 2026-12-02: option B).
+# Shuttle Park game server on Cloudflare (user decision 2026-12-02: option B; named mwg-server from the old title).
 #   accounts  - Worker + D1 (SQLite)            /api/account/*
 #   rooms     - Durable Object per room code    /api/room/*, /ws/room/:code
 #   queue     - one Durable Object for quick match  /api/match/quick, /ws/queue

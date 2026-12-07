@@ -12,9 +12,10 @@
 ![Three.js](https://img.shields.io/badge/Three.js-r187-000000?style=flat-square&logo=threedotjs)
 ![Node](https://img.shields.io/badge/Node.js-22.5+-5fa04e?style=flat-square&logo=nodedotjs&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/online-Cloudflare_Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-109_passing-ddff58?style=flat-square&labelColor=2b4552)
+![Tests](https://img.shields.io/badge/tests-129_passing-ddff58?style=flat-square&labelColor=2b4552)
 
-<img src="docs/images/lobby.jpg" alt="Shuttle Park 로비 화면" width="100%">
+<img src="docs/images/lobby.jpg" alt="Shuttle Park 공원 로비 - 봄·여름·가을·겨울" width="100%">
+<sub>계절마다 바뀌는 배드민턴 공원 · 봄 | 여름 | 가을 | 겨울</sub>
 
 </div>
 
@@ -60,31 +61,35 @@ Shuttle Park(셔틀파크)는 **가볍게 즐기는 배드민턴 웹 게임**입
 | 🔌 **재접속** | 경기 중 연결이 끊기거나 새로고침·탭을 닫아도 60초 안에 돌아오면 같은 자리에서 이어집니다(그동안은 AI가 대신). 로그인하면 다른 기기에서도 이어서 할 수 있습니다. |
 | 🔐 **로그인 유지** | 한 번 로그인하면 30일 동안 유지되고, 들어올 때마다 다시 30일로 늘어납니다. |
 | 🏞️ **라이브 공원** | 접속한 사람들이 웹·모바일 구분 없이 공원을 3D 아바타로 돌아다닙니다. 마우스를 올리면 프로필, 누르면 대화·대결 신청·프로필 보기. |
+| 🌸 **사계절 공원** | 지금 달에 맞춰 봄(벚꽃)·여름·가을(단풍·낙엽)·겨울(눈) 풍경과 날씨가 바뀝니다. 체육관·아카데미·상점 외관과 문 열림 장면도 계절을 따릅니다. |
+| 🪪 **선수 카드** | 프로필은 줄에 걸린 홀로그램 선수증입니다. 닉네임과 등급이 앞면에, 뒤집으면 전적·승급 포인트·최근 경기가 나옵니다. |
 
 ## 📸 스크린샷
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/match.jpg" alt="경기 화면"><br><sub><b>경기 화면</b> · 위 가운데 점수, 아래 안내, 오른쪽 파워 게이지</sub></td>
-    <td width="50%"><img src="docs/images/lesson.jpg" alt="레슨"><br><sub><b>레슨</b> · 샷을 골라 코치와 연습, 왼쪽 위에서 레슨 방식 변경</sub></td>
+    <td width="50%"><img src="docs/images/arena.jpg" alt="대회 참가 신청서"><br><sub><b>대회 신청</b> · 단식/복식, 싱글 플레이 또는 멀티(친구 대전 · 대회 출전)</sub></td>
+    <td width="50%"><img src="docs/images/match.jpg" alt="경기 화면"><br><sub><b>경기 화면</b> · AI 파트너와 복식, 왼쪽 위 점수, 아래 샷 안내</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/controls.jpg" alt="조작법"><br><sub><b>조작법</b> · 샷 키 3개, 타이밍 5단계, 상대 위치를 보는 코스</sub></td>
-    <td width="50%"><img src="docs/images/shop.jpg" alt="상점"><br><sub><b>상점</b> · 라켓·신발 능력치, 유니폼, 그립, 코스튬</sub></td>
+    <td width="50%"><img src="docs/images/lesson.jpg" alt="헌볼 레슨"><br><sub><b>헌볼 레슨</b> · 고른 샷을 코치가 띄워 주는 공으로 연습</sub></td>
+    <td width="50%"><img src="docs/images/shop.jpg" alt="상점"><br><sub><b>상점</b> · 라켓·옷·신발·모자를 캐릭터에 입혀 보는 미리보기</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/profile.jpg" alt="선수 카드 앞면"><br><sub><b>선수 카드</b> · 닉네임과 등급이 적힌 홀로그램 선수증</sub></td>
+    <td width="50%"><img src="docs/images/profile-back.jpg" alt="선수 카드 뒷면"><br><sub><b>카드 뒷면</b> · 전적·승률·승급 포인트·장비</sub></td>
   </tr>
 </table>
 <table>
   <tr>
-    <td width="33%"><img src="docs/images/match-intro.jpg" alt="경기 준비"><br><sub><b>경기 준비</b> · 단식/복식, 난이도</sub></td>
-    <td width="33%"><img src="docs/images/mobile.jpg" alt="모바일"><br><sub><b>모바일</b> · 고정 조이스틱과 샷 버튼</sub></td>
-    <td width="33%"><img src="docs/images/follow-through.jpg" alt="팔로스루"><br><sub><b>팔로스루</b> · 드라이브 뒤 반대쪽으로 뻗는 라켓</sub></td>
+    <td width="40%"><img src="docs/images/match-intro.jpg" alt="경기 시작"><br><sub><b>경기 시작</b> · 선수 이름표와 등급</sub></td>
+    <td width="40%"><img src="docs/images/controls.jpg" alt="조작법"><br><sub><b>조작법</b> · 샷 키 3개와 이동·대시·점프</sub></td>
+    <td width="20%"><img src="docs/images/mobile.jpg" alt="모바일 공원"><br><sub><b>모바일</b> · 세로 화면 공원</sub></td>
   </tr>
 </table>
 
 ## 🕹️ 게임 모드
 
-| 모드 | 설명 |
-|---|---|
 모든 모드는 **라이브 공원 로비**에서 간판을 눌러 들어갑니다(대회 신청 · 레슨장 · 상점).
 
 | 모드 | 설명 |
@@ -152,7 +157,7 @@ Shuttle Park(셔틀파크)는 **가볍게 즐기는 배드민턴 웹 게임**입
 | 08 | 국가대표 | 거의 모든 공을 받아내는 최상위 상대 |
 
 - 싱글 플레이에서는 **내 등급부터 초심까지** 고를 수 있습니다. 낮은 등급과의 경기는 승급에 집계되지 않습니다.
-- 로그인하면 등급이 계정에 저장되고 이름 옆에 표시됩니다 (예: `민턴러 B조`). 게스트는 이 브라우저에만 저장됩니다.
+- 로그인하면 등급이 계정에 저장되고 이름 옆에 표시됩니다 (예: `셔틀러버 B조`). 게스트는 이 브라우저에만 저장됩니다.
 
 ## 🛍️ 상점과 장비
 
@@ -259,6 +264,7 @@ shuttlepark/
 | 선수 모션 | 공개 배드민턴 전신 센서 기록과 경기 영상의 관절 추정을 바탕으로 Blender에서 67개 동작 제작 · [자세히](court-studio/SOURCES.md) · [라이선스 고지](court-studio/build/ATTRIBUTION.txt) |
 | 라켓 | 내 라켓은 참고 디자인 시트를 바탕으로 코드로 만든 모델(`game/render/racket-model.js`), 다른 선수 라켓은 Blender 작업장에서 제작 (`court-studio/Astra-Court.blend`) |
 | 타구음 | Joseph Sardin, [BigSoundBank #0537](https://bigsoundbank.com/badminton-volant-sur-raquette-s0537.html) · [편집 기록](game/assets/audio/SOURCE.txt) |
+| 공원 · 시설 풍경 | 사용자가 고른 봄 원화. 여름·가을·겨울은 같은 원화를 SegFormer(ADE20K)로 하늘·나무·잔디·물 등으로 나눠 계절별로 다시 칠함 |
 | 로비 배경 | 게임 경기장 3D 렌더 |
 | 로비 선수 일러스트 | 사용자 제작 3D 피규어 |
 | 아이콘 | Lucide (ISC License) · 라켓 아이콘은 같은 선 스타일로 자체 제작 |
@@ -276,6 +282,8 @@ shuttlepark/
 - [x] 경기 중 재접속 (새로고침·탭 다시 열기, 로그인 시 다른 기기), 로그인 30일 유지
 - [x] 레슨(튜토리얼)
 - [x] 장비 능력치(라켓·신발), 유니폼·그립·코스튬
+- [x] 사계절 공원(지금 달에 맞춘 풍경·날씨), 홀로그램 선수 카드
+- [x] 이름을 Shuttle Park(셔틀파크)로, 주소 shuttlepark.vercel.app
 - [ ] 코인 획득과 장비 구매
 - [ ] 등급 보상으로 프로필 꾸미기
 - [ ] 친구 목록과 알림
