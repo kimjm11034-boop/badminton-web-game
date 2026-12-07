@@ -126,7 +126,7 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
   font-weight:800;font-size:clamp(18px,1.8vw,28px);letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.8),0 0 2px #000;opacity:0;transition:opacity .6s}
 .dest-title small{display:block;font-size:.5em;font-weight:600;color:var(--cream);letter-spacing:.2em;margin-bottom:4px}
 .dest-title.on{opacity:1}
-.toast{position:absolute;left:50%;bottom:clamp(18px,4vh,40px);transform:translate(-50%,20px);z-index:30;padding:12px 20px;border-radius:99px;background:rgba(14,18,30,.86);
+.toast{position:fixed;left:50%;bottom:clamp(18px,4vh,40px);transform:translate(-50%,20px);z-index:90;padding:12px 20px;border-radius:99px;background:rgba(14,18,30,.86);
   border:1px solid rgba(255,207,115,.5);font-weight:700;opacity:0;transition:.4s var(--ease-out);pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 

@@ -75,7 +75,6 @@ l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;do
     <div class="stage3d"><canvas id="avatar"></canvas><div class="stage-cap"><b data-bind="name">게스트</b><span>드래그해서 돌려 보기</span></div></div>
     <div class="shop-panel" id="shop-panel"></div>
   </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </section>
 
 <!-- ───────────── 3. 경기 화면 ───────────── -->
@@ -155,6 +154,8 @@ l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;do
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l4.8 4.8L19.5 6.8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+<!-- 12-08: the toast sits outside every scene so park, facility and match notices all show (it was inside #dest, invisible in the park). -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/lobby/park.js"></script>
 </body>
 </html>

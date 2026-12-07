@@ -39,14 +39,17 @@
 | 전체 화면 | `MainActivity.hideSystemBars` | 상태 표시줄·내비게이션 바를 숨기고, 화면 끝을 쓸어내리면 잠깐 보인다. 노치 여백은 Capacitor `SystemBars`가 `safe-area-inset`으로 넘긴다 |
 | 세로·가로 | `AndroidManifest.xml` `screenOrientation="fullUser"` | 폰을 돌리는 대로 바뀐다(폰의 자동 회전 잠금을 따른다). 공원·경기 화면은 웹에서 이미 세로·가로 배치를 따로 가진다 |
 | 뒤로가기 | `lobby/park.js` `nativeApp` 블록, `game/screen/match.js` `park-back` | 열린 창 닫기 → 결과 화면·시설에서 공원으로 → 경기 중이면 일시정지 메뉴(하위 메뉴는 한 단계씩, 일시정지 메뉴에서는 경기 계속), 경기 시작 전이면 공원으로 → 공원에서는 2초 안에 한 번 더 누르면 앱 종료. 매치 로딩(VS) 중에는 무시 |
-| 진동 | `game/screen/match.js` `buzz` | 내가 친 타구마다 짧게(LIGHT), PERFECT면 강하게(HEAVY). `@capacitor/haptics` |
-| 오프라인 안내 | `app/www/offline.html` | 처음 열 때 연결이 없거나 서버 오류면 이 화면(앱 안에 들어 있음). 연결되면 자동 재시도. 사용 중 끊기면 공원에 안내 문구 |
+| 진동 | `game/screen/match.js` `buzz` | 내가 친 타구마다 짧게(LIGHT), PERFECT면 강하게(HEAVY, 서브는 항상 LIGHT). `@capacitor/haptics`. 경기 화면은 공원의 iframe 안이고, iframe의 Capacitor는 앱까지 닿지 않아 **최상위 창(`window.top`)의 Capacitor**를 쓴다(에뮬레이터에서 확인) |
+| 오프라인 안내 | `app/www/offline.html` | 처음 열 때 연결이 없거나 서버 오류면 이 화면(앱 안에 들어 있음). 4초마다 서버가 응답하는지 확인해 자동으로 다시 연다(http PC 서버는 확인할 수 없어 '다시 시도'). 사용 중 끊기면 공원에 안내 문구 |
 | 화면 꺼짐 방지 | `MainActivity` `FLAG_KEEP_SCREEN_ON` | 앱이 앞에 있는 동안 |
 | 글자 크기 고정 | `MainActivity` `setTextZoom(100)` | 폰의 큰 글꼴 설정이 경기 화면 배치를 깨지 않게 |
 | 시작 화면 | `res/values/styles.xml` | 공원과 같은 어두운 색(#10171D)에 앱 아이콘 |
 | 아이콘 | `app/scripts/icons.py` | 웹 아이콘(`lobby/icons/mwg-512.png`)으로 두 앱 아이콘을 만든다(테스트 앱은 TEST 띠) |
 
 웹 쪽 코드는 모두 `window.Capacitor`가 있을 때만 돈다. 브라우저에서는 아무 동작도 하지 않는다.
+
+- 앱 안의 로컬 페이지(`offline.html`, 주소 `https://localhost/offline.html`)에는 Capacitor가 연결 코드를 넣지 않는다. 그래서 이 페이지는 `window.ShuttleNative`(MainActivity의 `WebMessageListener`, `https://localhost`에서만 열림)로 앱과 대화한다: `{type:'info'}` → 앱 종류·서버 주소, `{type:'setServer', url}`(테스트 앱만, `''`=기본), `{type:'reload'}`.
+- 공원의 안내 문구(`#toast`)는 12-08부터 모든 화면 밖(`index.html` 맨 아래)에 있다. 시설 화면(`#dest`) 안에 있어 공원에서는 보이지 않던 문제를 앱 확인 중 발견해 고쳤다(웹에도 적용).
 
 ## 4. 빌드
 
@@ -72,6 +75,14 @@ cd android
 
 - APK 파일을 폰으로 옮겨 열고 "출처를 알 수 없는 앱" 설치를 허용한다. 또는 USB 디버깅을 켜고 `adb install -r <apk>`를 실행한다.
 - 테스트 앱과 정식 앱은 id가 달라서 같이 설치된다.
+
+### 에뮬레이터로 확인 (12-08, 이 PC에 설치됨)
+
+- 가상 폰 `shuttle`(Pixel 7, Android 16 API 36 기본 이미지, WebView 133, 데이터 2 GB): `%LOCALAPPDATA%/Android/Sdk/emulator/emulator.exe -avd shuttle`
+- 설치·실행: `adb install -r <apk>`, `adb shell am start -n com.shuttlepark.app.test/com.shuttlepark.app.MainActivity`
+- 에뮬레이터 안에서 PC는 `10.0.2.2`다. 테스트 앱 서버 메뉴에 `10.0.2.2:5173`을 넣으면 PC 개발 서버가 열린다. 서버 메뉴는 `adb shell am start -a com.shuttlepark.app.SERVER_MENU -n com.shuttlepark.app.test/com.shuttlepark.app.MainActivity`로도 연다.
+- 페이지 디버깅: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>` 후 `http://localhost:9333/json`(디버그 빌드만). PC Chrome의 `chrome://inspect`에서도 보인다.
+- 회전: `adb shell settings put system accelerometer_rotation 0` 다음 `user_rotation 1`(가로) / `0`(세로).
 
 ## 5. 출시 (Google Play)
 

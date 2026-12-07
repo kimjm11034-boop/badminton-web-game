@@ -50,19 +50,38 @@ section .row button{width:auto;white-space:nowrap}
   </section>
 </main>
 <script>
-const cap = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor : null;
-const call = (method, options = {}) => cap ? cap.nativePromise('ShuttleApp', method, options) : Promise.reject(new Error('no app'));
+// window.ShuttleNative: message channel to MainActivity (only this local page may use it). Capacitor serves this page
+// without its bridge, so window.Capacitor is not available here.
+const native = window.ShuttleNative || null;
+const send = message => native && native.postMessage(JSON.stringify(message));
 const $ = id => document.getElementById(id);
 let info = {server: 'https://shuttlepark.vercel.app', testApp: false, menu: false};
+if (native) native.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.type === 'info') showInfo(m);
+  if (m.type === 'error') $('error').textContent = m.message || '바꿀 수 없습니다.';
+};
 
 function open() {
   $('wait').textContent = '연결하는 중…';
   location.replace(info.server);
 }
 $('retry').onclick = open;
-addEventListener('online', () => { if (!info.menu) open(); });
+// Reconnect on our own: the 'online' event arrives before the network really carries traffic, so check that the
+// server answers first (every 4 s), then open it. An http PC server cannot be checked from this https page - use 다시 시도.
+let probing = false;
+async function probe() {
+  if (info.menu || probing || !navigator.onLine) return;
+  probing = true;
+  try { await fetch(info.server + '/manifest.webmanifest', {mode: 'no-cors', cache: 'no-store'}); open(); }
+  catch {}
+  probing = false;
+}
+addEventListener('online', probe);
+setInterval(probe, 4000);
 
-call('info').then(r => {
+send({type: 'info'});
+function showInfo(r) {
   info = r;
   if (!r.testApp) return;
   $('dev').hidden = false;
@@ -73,11 +92,11 @@ call('info').then(r => {
     $('note').textContent = '테스트 앱이 열 서버를 고르세요. 휴대폰과 PC가 같은 와이파이에 있어야 PC 서버를 열 수 있습니다.';
     $('retry').textContent = '지금 서버로 계속';
   }
-}).catch(() => {});
+}
 
 function choose(url) {
   $('error').textContent = '';
-  call('setServer', {url}).catch(e => { $('error').textContent = e.message || '바꿀 수 없습니다.'; });
+  send({type: 'setServer', url});
 }
 $('staging').onclick = () => choose('');
 $('usePc').onclick = () => {

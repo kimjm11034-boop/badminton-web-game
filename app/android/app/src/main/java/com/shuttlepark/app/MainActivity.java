@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.WindowManager;
 import android.webkit.WebView;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -14,6 +16,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import org.json.JSONObject;
 
 /**
@@ -27,6 +30,9 @@ import org.json.JSONObject;
  *   override it (a PC dev server on the home Wi-Fi) through {@link ShuttleAppPlugin}; the override is kept in
  *   SharedPreferences and written into a copy of capacitor.config.json before the bridge starts.
  * - Test app: the icon's long-press shortcut "서버 바꾸기" opens the server menu (www/offline.html in menu mode).
+ * - The local page talks to this activity through window.ShuttleNative (a WebMessageListener limited to the app's own
+ *   local origin https://localhost, so the game site cannot reach it). Capacitor serves its error page without the
+ *   Capacitor bridge, hence this small channel.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -47,7 +53,6 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(ShuttleAppPlugin.class);
         CapConfig flavoured = flavouredConfig();
         if (flavoured != null) config = flavoured;
         super.onCreate(savedInstanceState);
@@ -56,6 +61,7 @@ public class MainActivity extends BridgeActivity {
         if (bridge != null) {
             WebView web = bridge.getWebView();
             web.getSettings().setTextZoom(100);
+            listenToLocalPage(web);
         }
         hideSystemBars();
         if (ACTION_SERVER_MENU.equals(getIntent().getAction())) {
@@ -72,6 +78,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        // after recreate() (server change) or a return from another app the window may not report a focus change;
+        // hide the bars once the decor view is attached
+        getWindow().getDecorView().post(this::hideSystemBars);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemBars();
@@ -81,6 +95,44 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    /**
+     * Messages from www/offline.html: {type:"info"} -> replies {type:"info", testApp, server, defaultServer, version, menu};
+     * {type:"setServer", url} (test app only; "" = default) and {type:"reload"} restart the activity on the new address.
+     */
+    private void listenToLocalPage(WebView web) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        String local = bridge.getScheme() + "://" + bridge.getHost();
+        WebViewCompat.addWebMessageListener(web, "ShuttleNative", Collections.singleton(local), (view, message, origin, mainFrame, reply) -> {
+            try {
+                JSONObject in = new JSONObject(message.getData() == null ? "{}" : message.getData());
+                String type = in.optString("type");
+                JSONObject out = new JSONObject();
+                if ("info".equals(type)) {
+                    out.put("type", "info");
+                    out.put("testApp", BuildConfig.TEST_APP);
+                    out.put("server", serverUrl(this));
+                    out.put("defaultServer", BuildConfig.SERVER_URL);
+                    out.put("version", BuildConfig.VERSION_NAME);
+                    out.put("menu", serverMenu);
+                    serverMenu = false; // a later offline notice is a plain notice again
+                    reply.postMessage(out.toString());
+                } else if ("setServer".equals(type)) {
+                    String url = in.optString("url", "").trim().replaceAll("/+$", "");
+                    if (!BuildConfig.TEST_APP) throw new IllegalStateException("정식 앱에서는 서버를 바꿀 수 없습니다.");
+                    if (!url.isEmpty() && !url.matches("^https?://[^\\s/]+(:\\d+)?$")) throw new IllegalArgumentException("주소 형식을 확인해 주세요. 예: http://192.168.0.10:5173");
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_SERVER, url).apply();
+                    recreate();
+                } else if ("reload".equals(type)) {
+                    recreate();
+                }
+            } catch (Exception e) {
+                try {
+                    reply.postMessage(new JSONObject().put("type", "error").put("message", e.getMessage()).toString());
+                } catch (Exception ignored) {}
+            }
+        });
     }
 
     /** Test app only: show the local server menu (the same page as the offline notice). */

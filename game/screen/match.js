@@ -669,12 +669,15 @@ function shotTag(){
 // PERFECT / GOOD keep the simulation's grade; a BAD contact is EARLY or LATE by the timing error sign.
 // Five grades (12-04): EARLY · GOOD · PERFECT · BAD · LATE - the simulation's own grade when the shot carries one.
 function qualityLabel(error,shot=null){return shot?.grade??gradeFive(error);}
-// Android app (12-08): a short buzz on my own hits, a heavy one on a PERFECT. The court runs inside the park's iframe,
-// so the native bridge may sit on the parent page. Browsers have no Capacitor and skip it.
-const nativeApp=(()=>{try{for(const w of [window,parent])if(w.Capacitor?.isNativePlatform?.())return w.Capacitor;}catch{}return null;})();
+// Android app (12-08): a short buzz on my own hits, a heavy one on a PERFECT. The court runs inside the park's iframe;
+// Capacitor injects a bridge there too, but only the top page's bridge reaches the app (calls from the iframe never
+// arrive - checked on the emulator), so the top window comes first. Browsers have no Capacitor and skip it.
+const nativeApp=(()=>{try{for(const w of [window.top,window])if(w.Capacitor?.isNativePlatform?.())return w.Capacitor;}catch{}return null;})();
 function buzz(shot){
  if(!nativeApp||shot?.id!==0)return;
- nativeApp.nativePromise('Haptics','impact',{style:qualityLabel(shot.error,shot)==='PERFECT'?'HEAVY':'LIGHT'}).catch(()=>{});
+ // serves carry no timing grade worth feeling (they read as PERFECT), so they stay light
+ const perfect=!['short','long'].includes(shot.type)&&qualityLabel(shot.error,shot)==='PERFECT';
+ nativeApp.nativePromise('Haptics','impact',{style:perfect?'HEAVY':'LIGHT'}).catch(()=>{});
 }
 // Lessons (user 12-04, replaces the sensitivity tutorial): pick a shot and the coach - who never misses - keeps
 // feeding it. 12-06 (user): only smash, clear and drop are a rally (the coach goes and plays the player's shot back);
