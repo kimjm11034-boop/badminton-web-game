@@ -292,6 +292,27 @@ function backOne() {
   if (scene === 'dest') return toPark();
 }
 
+// Android app (12-08, app/): the phone's back button steps back like Escape. During a match it asks the court for
+// its pause menu instead of leaving, in the bare park a second press within 2 s closes the app, and a lost connection
+// is announced. Browsers have no window.Capacitor, so none of this runs on the web.
+const nativeApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
+if (nativeApp) {
+  let exitArmed = 0;
+  nativeApp.addListener('App', 'backButton', () => {
+    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dialog) return dialog.requestClose ? dialog.requestClose() : dialog.close();
+    if ($('vs') && !$('vs').hidden) return;
+    if (!$('result').hidden) return toPark();
+    if (closeOverlays()) return;
+    if (scene === 'match' && courtFrame) return courtFrame.contentWindow.postMessage({type: 'park-back'}, location.origin);
+    if (scene !== 'lobby') return toPark();
+    if (Date.now() - exitArmed < 2000) return nativeApp.nativeCallback('App', 'exitApp', {});
+    exitArmed = Date.now(); toast('한 번 더 누르면 앱을 닫습니다.', 2000);
+  });
+  addEventListener('offline', () => toast('인터넷 연결이 끊겼습니다. 다시 연결되면 이어서 할 수 있어요.', 4000));
+  addEventListener('online', () => toast('인터넷에 다시 연결되었습니다.', 1800));
+}
+
 /* 신청서 공통 */
 const typeState = {token: 0};
 async function typeInto(el, html) {

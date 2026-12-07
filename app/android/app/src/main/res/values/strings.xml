@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- app_name and title_activity_main come from the product flavours in build.gradle (prod / staging). -->
+    <string name="package_name">com.shuttlepark.app</string>
+    <string name="custom_url_scheme">com.shuttlepark.app</string>
+</resources>

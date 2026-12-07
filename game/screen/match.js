@@ -129,6 +129,9 @@ if(embeddedPark){
    else if(returnToPause)panel('pause');else dismiss(false);
    return;
   }
+  // Android app back button (12-08): a sub-menu steps back to the pause menu, the pause menu resumes play, a running
+  // match pauses, and the start screen returns to the park.
+  if(e.data?.type==='park-back'){if(menu.open)dismiss(false);else if(active())panel('pause');else notifyPark('exit');return;}
   if(e.data?.type!=='park-start' || parkAccepted)return;
   parkAccepted=true;if(!(online&&matchId))begin(true);
  });
@@ -666,6 +669,13 @@ function shotTag(){
 // PERFECT / GOOD keep the simulation's grade; a BAD contact is EARLY or LATE by the timing error sign.
 // Five grades (12-04): EARLY · GOOD · PERFECT · BAD · LATE - the simulation's own grade when the shot carries one.
 function qualityLabel(error,shot=null){return shot?.grade??gradeFive(error);}
+// Android app (12-08): a short buzz on my own hits, a heavy one on a PERFECT. The court runs inside the park's iframe,
+// so the native bridge may sit on the parent page. Browsers have no Capacitor and skip it.
+const nativeApp=(()=>{try{for(const w of [window,parent])if(w.Capacitor?.isNativePlatform?.())return w.Capacitor;}catch{}return null;})();
+function buzz(shot){
+ if(!nativeApp||shot?.id!==0)return;
+ nativeApp.nativePromise('Haptics','impact',{style:qualityLabel(shot.error,shot)==='PERFECT'?'HEAVY':'LIGHT'}).catch(()=>{});
+}
 // Lessons (user 12-04, replaces the sensitivity tutorial): pick a shot and the coach - who never misses - keeps
 // feeding it. 12-06 (user): only smash, clear and drop are a rally (the coach goes and plays the player's shot back);
 // cut, drive, hairpin, underarm and defence are hand-fed - the coach never chases the player's shot, it just sends a
@@ -1065,7 +1075,7 @@ function hud(){
  // One sound per stroke (12-04): online snapshots replace s.lastShot with a fresh copy 40 times a second, so the
  // stroke is recognised by its number (seq), not by object identity.
  const shotKey=s.lastShot?(s.lastShot.seq??s.lastShot.id+'@'+s.lastShot.at):null;
- if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);}
+ if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);}
 
 }
 // Metres from the player's line of sight (the screen centre in first person) to the shuttle (Infinity when behind).

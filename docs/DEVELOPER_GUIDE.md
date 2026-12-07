@@ -126,6 +126,17 @@ flowchart LR
 
 배포 전 확인: `npm test`, `node tools/build-playtest.mjs`, `cd server && npx wrangler deploy --dry-run`.
 
+### Android 앱 (2026-12-08)
+
+자세한 빌드·설치·출시 방법은 [`APP.md`](APP.md)에 있다.
+
+- `app/`: Capacitor 8 Android 껍데기. 앱은 웹 주소를 그대로 열어서 **서버·계정·DB·방·공원이 웹과 하나**다. 웹을 배포하면 앱도 바로 바뀐다.
+- 정식 앱 `com.shuttlepark.app`(flavor `prod`)는 `https://shuttlepark.vercel.app`을 연다.
+- 테스트 앱 `com.shuttlepark.app.test`(flavor `staging`, 이름 "셔틀파크 테스트")는 `https://shuttlepark-staging.vercel.app`(Vercel `staging` 브랜치)을 연다. 아이콘을 길게 눌러 PC 개발 서버로 바꿀 수 있다.
+- 앱 전용 기능: 전체 화면, 세로·가로 자동 회전, 뒤로가기(경기 중엔 일시정지 메뉴), 내 타구 진동, 오프라인 안내(`app/www/offline.html`), 화면 꺼짐 방지, 글자 크기 고정.
+- 웹 코드의 앱 연결은 `window.Capacitor`가 있을 때만 돈다: `lobby/park.js` `nativeApp`(뒤로가기·연결 끊김 안내), `game/screen/match.js` `buzz`(진동)·`park-back`(뒤로가기). 앱이 쓰는 네이티브 호출은 `Capacitor.addListener('App','backButton')`, `Capacitor.nativePromise('Haptics','impact')`, `Capacitor.nativePromise('ShuttleApp', info|setServer|reload)`(`ShuttleAppPlugin.java`)이다.
+- 앱의 요청도 출처가 웹 주소와 같아서 Worker 설정을 따로 바꿀 필요가 없다. staging 주소는 `ALLOWED_ORIGINS`에 추가했다.
+
 ---
 
 ## 4. 화면 흐름
@@ -535,6 +546,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-08 | Claude | Android 앱(`app/`, Capacitor 8): 웹 주소를 여는 방식(서버·계정 통일), 정식·테스트 앱 두 개(flavor `prod`/`staging`, 테스트 앱은 PC 개발 서버 전환), 전체 화면·세로/가로 자동 회전·뒤로가기·진동·오프라인 안내·화면 꺼짐 방지·글자 크기 고정. 웹은 `park.js` `nativeApp`, `match.js` `buzz`·`park-back`만 추가(브라우저에서는 동작 없음). Worker `ALLOWED_ORIGINS`에 staging 주소. 문서 `docs/APP.md` |
 | 2026-12-08 | Claude | 게임 이름을 Shuttle Park로: 탭 제목·앱 이름(manifest)·공원 로고(`shuttlepark-logo.png`, 캐시 때문에 새 파일 이름)·모바일/복식 상단·경기장 광고판·'SHUTTLE PARK ARENA/OPEN'·선수 카드 뒷면·README. 저장 키(`minton-*`)·Worker 이름(`mwg-server`)·아이콘 파일명은 기록·주소 보존을 위해 유지, 레슨장 '민턴 아카데미'는 그림 간판과 맞춰 유지(사용자 결정). 개인정보 처리방침의 로그인 유지 기간을 실제 서버 값(30일, 접속 때 연장)으로 고침. README 스크린샷 교체, GitHub 저장소 소개·홈페이지 주소, Vercel 프로젝트 이름 `shuttlepark` |
 | 2026-12-07 | Claude | 공개 주소 `shuttlepark.vercel.app` 추가(예전 주소 유지), Worker `ALLOWED_ORIGINS`에 새 주소, GitHub 저장소 이름 `shuttlepark`. 실험실 `motion-lab/`은 GitHub에서 제외(로컬 전용) |
 | 2026-12-07 | Claude | 공원 선수 카드(메달) 등장 애니메이션을 감쇠 진자로(구간마다 끝에서 부드럽게 멈춤, 같은 변형 함수 구성, `will-change`), 로그인·가입 성공 시 프로필 창 대신 창을 닫고 공원으로, 프로필의 최근 로그인 기록은 3개만 표시(서버 저장은 20건 그대로) |

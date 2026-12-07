@@ -30,6 +30,7 @@
 | 로비 | `lobby/` | `park.js` · `park.css` · `park-season.js`(사계절 원화·날씨) · `park-avatar.js` · `park-live.js` · `park/` · `home.js` · `sync.js` · `accounts.mjs` | 강변 공원(라이브 공원 아바타·대화·대결 신청은 park-live.js), 입장 영상과 신청서, 상점 피팅·장착, 선수증, 경기 HUD와 결과 카드. 계정·도움말 대화상자는 home.js | `lobby`, `ranks` |
 | 페이지 진입점 | `index.html` · `play/` · `m/` | | 공원 로비. PC·모바일 경기 주소는 `game/screen/entry.js`에서 공원으로 연결하고 공원 내부 프레임에서 실제 코트를 시작 | |
 | 멀티 서버 | `server/` | `src/*.js`, `migrations/*.sql`, `wrangler.toml` | Cloudflare Worker(계정·등급 기록·방·대기열·라이브 공원 `park.js`). `game/rules/`를 그대로 가져다 쓴다. DB 변경은 `wrangler d1 migrations apply mwg --remote` | `multiplayer`, `tour-rank` |
+| Android 앱 | `app/` | `android/app/src/main/java/.../MainActivity.java` · `ShuttleAppPlugin.java` · `www/offline.html` · `capacitor.config.json` | 웹 주소를 여는 Capacitor 앱(정식·테스트), 전체 화면·회전·뒤로가기·진동·오프라인 안내. 설명은 `docs/APP.md` | |
 | 개발·배포 | 루트 · `tools/` | `dev-server.mjs` · `tools/build-playtest.mjs` · `vercel.json` | 로컬 서버(5173) · 배포 빌드 · Vercel 설정. `game/` 아래 런타임 파일은 **자동 허용·자동 배포** | |
 | 제작 도구 | `tools/` | 모델·모션 제작 스크립트 | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
 | 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음. `motion-lab/`은 12-07부터 로컬 전용(GitHub에 올리지 않음) | |

@@ -2463,3 +2463,16 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 홍보 문서(.gitignore 대상): 제목·게시글 3개의 게임 이름을 셔틀파크(Shuttle Park)로, 기준일 12-08, 영상 설명(47초·사계절), 인벤 글에 계절 원화 제작 방식(SegFormer) 공개.
 - 검증: npm test 129/129, build-playtest 통과.
 - writer: Claude.
+
+## 2026-12-08 · Claude · Android 앱 만들기 (사용자 요청)
+
+- 사용자 요청: 모바일 웹을 바탕으로 앱을 만들어 운영하고, 테스트 앱을 따로 쓰면서 고친 뒤 출시. 앱과 웹 서버 통일. 결정(사용자): 방식 1번(Capacitor가 웹 주소를 염), 테스트 앱은 staging 주소 + PC 개발 서버 전환, 작업은 Claude. 앱 기능: 전체 화면·뒤로가기·진동·오프라인 안내, 가로 고정 대신 **세로·가로 둘 다**.
+- 시작 전 `git pull`(origin 8개 커밋: 셔틀파크 이름·주소·트레일러 정리)로 최신화.
+- 만든 것: `app/`(Capacitor 8.6.3 - 9는 Node 24 필요, PC는 Node 22), flavor `prod`(com.shuttlepark.app, Shuttle Park) / `staging`(com.shuttlepark.app.test, 셔틀파크 테스트, TEST 띠 아이콘). `MainActivity`(전체 화면·화면 켜둠·글자 100%·서버 주소를 설정 복사본에 넣기·테스트 앱 서버 메뉴), `ShuttleAppPlugin`(info/setServer/reload), `www/offline.html`(오프라인 안내 겸 테스트 앱 서버 선택), 바로가기 "서버 바꾸기", `scripts/icons.py`, 어두운 시작 화면. `screenOrientation="fullUser"`.
+- 웹: `lobby/park.js` `nativeApp`(뒤로가기 단계, 공원에서 두 번 눌러 종료, 연결 끊김 안내), `game/screen/match.js` `buzz`(내 타구 진동, PERFECT 강하게)·`park-back`(경기 중 일시정지 메뉴). 모두 `window.Capacitor`가 있을 때만.
+- 서버: `server/wrangler.toml` `ALLOWED_ORIGINS`에 `https://shuttlepark-staging.vercel.app` 추가(**배포 안 함**).
+- 문서: `docs/APP.md` 새로, DEVELOPER_GUIDE 3절 "Android 앱"·변경 이력, SYSTEMS 표에 Android 앱 행. `.gitignore`에 `app/` 허용(빌드 결과·SDK 경로·서명 키 제외).
+- 검증: `npm test` 129/129, `node --check` park.js·match.js, `gradlew assembleStagingDebug assembleProdDebug` 성공(APK 각 약 4.7 MB). Capacitor 소스로 HTML만 프록시되는 것(나머지는 WebView 캐시)과 `nativePromise`/`addListener` 사용 가능 확인.
+- 확인 못 한 것: PC에 에뮬레이터·연결된 폰이 없어 **실제 기기 실행은 아직 안 함**(뒤로가기·진동·회전·노치 여백은 폰에서 확인 필요). staging 브랜치·Vercel 도메인·보호 해제·Worker 배포는 소유자 결정 대기.
+- 다음 한 단계: 사용자가 테스트 앱 APK를 폰에 설치해 PC 개발 서버로 확인 → staging 준비 → Play Console 계정.
+- writer: Claude. 커밋·푸시 안 함.
