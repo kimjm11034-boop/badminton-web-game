@@ -2529,3 +2529,12 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 점검했지만 그대로: 경기 소켓(`online.js`)은 이미 무응답 3.5 s 감지·키로 60 s 재접속·online/visibility 재시도가 있음. 대기열 소켓은 끊기면 안내 후 다시 누르는 방식 유지.
 - 검증: `npm test` 130/130, build-playtest 통과, staging 배포 후 위 측정.
 - writer: Claude.
+
+## 2026-12-08 운영 배포 (Claude, 사용자 지시 "진행해")
+
+- 확인: `npm test` 130/130, build-playtest 통과, `wrangler deploy --dry-run` 통과.
+- Worker `mwg-server` 배포: Version `cc368937-f69e-4848-9b0e-cb81fcdef689`. 바뀐 것은 `Park.sweep`(90초 무응답 소켓 정리)뿐, D1 마이그레이션 없음.
+- main: `staging`을 fast-forward로 push(`8d27207..d8896b4`). Vercel 약 10초 뒤 반영(`lobby/home.js` 새 코드 확인).
+- 운영 확인(헤드리스 Chrome, 임시 프로필): PC 1280×800, 휴대폰 390×844 모두 실패 요청·HTTP 오류·콘솔 오류 0. 휴대폰은 `park-mobile-full-winter.webp`를 받음.
+- 다음: 사용자가 앱으로 직접 쓰면서 버그를 찾고 피드백 → 수정(staging에서 확인 후 배포).
+- writer: Claude.
