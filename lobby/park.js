@@ -738,14 +738,35 @@ let rebinding = null, keyNote = '';
 function openSettings() {
   closeOverlays(); $('settings').hidden = false; renderSettings();
 }
+// 12-08 (user): the touch controls in settings are shown as small looping pictures - which control (left) and what
+// it does (right). Buttons sit where game/screen/touch-layout.js puts them: attack bottom right, lift above it, place
+// to its left, jump between. Pure SVG + CSS (park.css .touch-help), still when the phone asks for less motion.
+const TOUCH_HELP = [['move', '이동', '왼쪽 아래 원을 밀어 움직여요'], ['dash', '대시', '같은 방향으로 두 번 빠르게'],
+  ['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더 · 롱 서브'],
+  ['place', '놓기', '드롭 · 커트 · 헤어핀 · 숏 서브'], ['jump', '점프', '높은 콕을 잡을 때']];
+function touchArt(k) {
+  const pad = k === 'move' || k === 'dash'
+    ? `<circle class="base" cx="30" cy="30" r="20"/><circle class="knob" cx="30" cy="30" r="8.5"/>${k === 'dash' ? '<path class="arrow" d="M52 30h10m-4-4 4 4-4 4"/>' : ''}`
+    : [['attack', 44, 43, 12], ['place', 19, 44, 10], ['lift', 44, 15, 10], ['jump', 21, 20, 8]]
+      .map(([b, x, y, r]) => `<circle class="btn${b === k ? ' on' : ''}" cx="${x}" cy="${y}" r="${r}"/>${b === k ? `<circle class="ring" cx="${x}" cy="${y}" r="${r}"/>` : ''}`).join('');
+  const floor = '<path class="floor" d="M4 52h72M40 52V37"/>';
+  const scene = {
+    move: '<path class="floor" d="M4 52h72"/><g class="runner"><circle cx="40" cy="36" r="5"/><path d="M40 41v7"/></g>',
+    dash: '<path class="floor" d="M4 52h72"/><g class="dasher"><path class="speed" d="M14 34h10M10 40h12M14 46h10"/><circle cx="36" cy="36" r="5"/><path d="M36 41v7"/></g>',
+    attack: floor + '<path class="trail" pathLength="1" d="M10 8L66 46"/><circle class="bird" r="3" style="offset-path:path(\'M10 8L66 46\')"/>',
+    lift: floor + '<path class="trail" pathLength="1" d="M10 44Q40 -16 70 44"/><circle class="bird" r="3" style="offset-path:path(\'M10 44Q40 -16 70 44\')"/>',
+    place: floor + '<path class="trail" pathLength="1" d="M10 16Q38 22 48 50"/><circle class="bird" r="3" style="offset-path:path(\'M10 16Q38 22 48 50\')"/>',
+    jump: '<path class="floor" d="M4 52h72"/><g class="jumper"><circle cx="40" cy="38" r="5"/><path d="M40 43v8M40 32l8-10"/><circle class="birdy" cx="51" cy="18" r="3"/></g>',
+  }[k];
+  return `<span class="tc-art" aria-hidden="true"><svg class="tc-pad" viewBox="0 0 60 60">${pad}</svg><svg class="tc-scene" viewBox="0 0 80 60">${scene}</svg></span>`;
+}
 function renderSettings() {
   const st = readSettings(), k = keymap(), acts = KEY_ACTIONS;
   const range = (name, label, min, max, def, fmt) => { const v = st[name] ?? def; return `<label class="range"><span>${label}</span><input type="range" min="${min}" max="${max}" step=".05" value="${v}" data-range="${name}" data-fmt="${fmt}"><output>${fmt === 'x' ? Number(v).toFixed(2) + '×' : Math.round(v * 100) + '%'}</output></label>`; };
   // 12-08 (user): phones and the app have no keyboard - instead of the key list they get the touch controls explained
   // and the button layout editor; the storage line is said in plain words.
   const touchSec = `<section class="set-sec touch-sec"><h3>터치 조작<small>버튼 위치는 직접 옮길 수 있어요</small></h3>
-      <ul class="touch-help"><li><b>이동</b>왼쪽 아래 원을 밀어 움직입니다. 같은 방향으로 두 번 밀면 대시.</li>
-      <li><b>공격</b>스매시 · 드라이브 · 푸시</li><li><b>올리기</b>클리어 · 언더 · 롱 서브</li><li><b>놓기</b>드롭 · 커트 · 헤어핀 · 숏 서브</li><li><b>점프</b>높은 콕을 잡을 때</li></ul>
+      <ul class="touch-help">${TOUCH_HELP.map(([k, name, text]) => `<li class="tc-${k}">${touchArt(k)}<b>${name}</b><span>${text}</span></li>`).join('')}</ul>
       <button type="button" class="touch-edit" data-touch-edit>터치 버튼 위치 설정</button></section>`;
   $('set-body').innerHTML = touchCourt ? `${touchSec}
     <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>

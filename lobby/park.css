@@ -750,7 +750,8 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 .portrait-park{display:none}
 @media (orientation:portrait) and (max-width:1024px){
  #park-view{display:none}
- .portrait-park{display:block;position:absolute;inset:0;background:#283c46 var(--park-mobile,url('/lobby/park/park-mobile.webp')) center / cover no-repeat}
+ /* 12-08 (user "상점 문 짤림"): the whole park width, fixed to the bottom; the continued sky (and its top colour) fills above. */
+ .portrait-park{display:block;position:absolute;inset:0;background:var(--sky-top,#203d93) var(--park-mobile,url('/lobby/park/park-mobile-full.webp')) center bottom / 100% auto no-repeat}
  .portrait-park button{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;gap:.35em;padding:.44em .75em;border:2px solid #ffe3a5;background:linear-gradient(#365850,#173432);border-radius:99px;box-shadow:0 0 0 2px #af8857,0 3px 8px #192c3a99;color:ivory;font:800 clamp(15px,4vw,25px)/1.2 var(--font);min-height:44px;white-space:nowrap}
  #lobby .logo{width:clamp(76px,23vw,130px)}
 }
@@ -770,11 +771,12 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 .move-control{position:absolute;transform:translate(-50%,-50%);border:2px solid #91cbbb;border-radius:50%;background:#234f57;color:#fff;touch-action:none;font-weight:800;cursor:grab}
 
 @media (orientation:portrait) and (max-width:1024px){
- .portrait-park button{left:clamp(65px,calc(50% + var(--map-x) * max(1vw,.66667dvh)),calc(100% - 65px));top:calc(50% + var(--map-y) * max(1.5vw,1dvh))}
- /* 12-06 (user sketch): signs on the buildings - arena on its glass hall, lesson on the gym roof, shop on its roof. */
- .portrait-park [data-go=arena]{--map-x:-8;--map-y:-6}
- .portrait-park [data-go=lesson]{--map-x:30;--map-y:-23}
- .portrait-park [data-go=shop]{--map-x:28;--map-y:5}
+ /* 12-06 (user sketch): signs on the buildings - arena on its glass hall, lesson on the gym roof, shop on its roof.
+    12-08: placed by their spot on the 1024×1536 art (--fx, --fy) now that the art spans the width at the bottom. */
+ .portrait-park button{left:clamp(60px,calc(var(--fx) * 100%),calc(100% - 60px));top:calc(100% - (1 - var(--fy)) * 150vw)}
+ .portrait-park [data-go=arena]{--fx:.42;--fy:.44}
+ .portrait-park [data-go=lesson]{--fx:.80;--fy:.27}
+ .portrait-park [data-go=shop]{--fx:.78;--fy:.55}
 }
 
 .nametag.long-rank:not(.rank-only) b{left:27%;width:29%}
@@ -1004,10 +1006,47 @@ html[data-device=touch] .id-card .lanyard::after{transform:rotate(-13deg);filter
   html[data-device=touch] .board-wrap{top:calc(150px + env(safe-area-inset-top));bottom:auto;max-height:none}
   html[data-device=touch] .paper{max-height:calc(100svh - 150px - env(safe-area-inset-top) - 98px)}
 }
+/* 가로로 눕힌 폰: 신청서를 오른쪽으로 붙여 왼쪽 위 시설 제목과 겹치지 않게 */
+@media (orientation:landscape){
+  html[data-device=touch] .board-wrap{left:auto;right:max(12px,env(safe-area-inset-right));transform:translateY(-50%);width:min(580px,calc(100vw - 270px - env(safe-area-inset-left)))}
+}
 /* 도장: 종이 안쪽에 찍히게 (종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였다) */
 html[data-device=touch] .stamp{right:36px;top:62px;padding:7px 12px;border-width:3px;font-size:24px}
-/* 설정: 터치 조작 안내 */
-.touch-help{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
-.touch-help li{display:flex;gap:10px;align-items:baseline;padding:9px 12px;border-radius:10px;background:#ffffff0d;font-size:13px;color:#c9d4e4;line-height:1.45}
-.touch-help b{flex:none;width:44px;color:#d7f65a;font-weight:800}
+/* 설정: 터치 조작 안내 - 칸마다 움직이는 그림 (왼쪽: 누르는 곳, 오른쪽: 하는 일) */
+.touch-help{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.touch-help li{display:grid;gap:2px;padding:8px 10px 10px;border-radius:12px;background:#ffffff0d;font-size:12px;color:#b9c6d8;line-height:1.4}
+.touch-help b{color:#d7f65a;font-size:14px;font-weight:800}
+.tc-art{display:flex;align-items:center;gap:4px;margin-bottom:4px;padding:4px;border-radius:9px;background:#0b141bb3}
+.tc-art svg{display:block;height:52px;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tc-art .tc-pad{width:52px;flex:none}.tc-art .tc-scene{flex:1;min-width:0}
+.tc-art .base{fill:#ffffff10;stroke:#ffffff4d;stroke-width:1.5}
+.tc-art .knob{fill:#d7f65a;transform-box:fill-box;transform-origin:center}
+.tc-art .arrow{stroke:#d7f65a;stroke-width:2}
+.tc-art .btn{fill:#ffffff14;stroke:#ffffff40;stroke-width:1.3}
+.tc-art .btn.on{fill:#d7f65a;stroke:#d7f65a;animation:tc-press 1.8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.tc-art .ring{fill:none;stroke:#d7f65a;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:tc-ring 1.8s ease-out infinite}
+.tc-art .floor{stroke:#ffffff40;stroke-width:1.5}
+.tc-art .trail{stroke:#d7f65a;stroke-width:1.6;stroke-dasharray:1;stroke-dashoffset:1;animation:tc-trail 1.8s ease-in infinite;opacity:.7}
+.tc-art .bird{fill:#fff;offset-distance:0%;animation:tc-bird 1.8s ease-in infinite}
+.tc-art :is(.runner,.dasher,.jumper){stroke:#9fe3d0;stroke-width:2.2;fill:#9fe3d0}
+.tc-art :is(.runner,.dasher,.jumper) path{fill:none}
+.tc-art .speed{stroke:#d7f65a!important;stroke-width:1.6!important;opacity:0;animation:tc-speed 1.8s infinite}
+.tc-art .birdy{fill:#fff;stroke:none}
+.tc-move .knob{animation:tc-stick 2.4s linear infinite}.tc-move .runner{animation:tc-run 2.4s ease-in-out infinite}
+.tc-dash .knob{animation:tc-double 1.8s ease-out infinite}.tc-dash .dasher{animation:tc-dashing 1.8s ease-out infinite}
+.tc-jump .jumper{animation:tc-hop 1.8s ease-in-out infinite}
+@keyframes tc-press{0%,30%,100%{transform:scale(1)}12%{transform:scale(.82)}}
+@keyframes tc-ring{0%{transform:scale(1);opacity:.9}45%,100%{transform:scale(1.9);opacity:0}}
+@keyframes tc-trail{0%,12%{stroke-dashoffset:1}70%,100%{stroke-dashoffset:0}}
+@keyframes tc-bird{0%,12%{offset-distance:0%;opacity:1}70%{offset-distance:100%;opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes tc-stick{0%{transform:translate(9px,0)}25%{transform:translate(0,9px)}50%{transform:translate(-9px,0)}75%{transform:translate(0,-9px)}100%{transform:translate(9px,0)}}
+@keyframes tc-run{0%,100%{transform:translateX(14px)}50%{transform:translateX(-14px)}}
+@keyframes tc-double{0%,100%{transform:none}8%{transform:translateX(10px)}16%{transform:none}24%,60%{transform:translateX(10px)}72%{transform:none}}
+@keyframes tc-dashing{0%,20%{transform:translateX(-14px)}40%,70%{transform:translateX(18px)}100%{transform:translateX(-14px)}}
+@keyframes tc-speed{0%,22%{opacity:0}30%,55%{opacity:1}70%,100%{opacity:0}}
+@keyframes tc-hop{0%,25%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+@media (prefers-reduced-motion:reduce){.tc-art *{animation:none!important}.tc-art .trail{stroke-dashoffset:0}}
 #set-body .touch-edit{width:100%;margin:0;padding:12px 14px;border:1px solid #8ab5bb;border-radius:10px;background:#1b4553;color:#fff;font-weight:800}
+
+/* 12-08: top colour of each season's continued sky (park-mobile-full*.webp), shown above the art on very tall screens */
+html[data-season=spring]{--sky-top:#433e85}html[data-season=summer]{--sky-top:#034697}html[data-season=autumn]{--sky-top:#553a76}html[data-season=winter]{--sky-top:#203d93}

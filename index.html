@@ -13,7 +13,7 @@
    12-08: data-device="touch" marks phones and the app (same rule as touchCourt in park.js); the mobile-only CSS hangs off it. */
 {const q=new URLSearchParams(location.search).get('season'),m=new Date().getMonth()+1,S=['spring','summer','autumn','winter'],
 s=S.includes(q)?q:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter',d=document.documentElement,
-wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/'+(s==='spring'?'park-mobile':'park-mobile-'+s)+'.webp',
+wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/park-mobile-full'+(s==='spring'?'':'-'+s)+'.webp',
 portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
 d.dataset.season=s;d.dataset.device=new URLSearchParams(location.search).get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches?'touch':'pointer';d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
 l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;document.head.append(l);}</script>

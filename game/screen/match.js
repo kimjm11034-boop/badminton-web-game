@@ -842,7 +842,11 @@ function begin(fromPark = false){
 $('start').onclick=begin;$('restart').onclick=begin;
 document.addEventListener('pointerlockchange',()=>{if(!parkSettingsOpen&&!isLocked()&&active()&&!menu.open)panel('pause');});
 function blurPause(){clearInput();if(!parkSettingsOpen&&active()&&!menu.open)panel('pause');}
-window.addEventListener('blur',blurPause);document.addEventListener('visibilitychange',()=>{if(document.hidden)blurPause();});
+// 12-08 (app): as the match starts, the park takes focus for ~10 ms and hands it straight back to the court frame;
+// pausing on that blur opened the pause menu at every start. A blur now pauses only if focus is still away 300 ms later.
+let blurTimer=0;
+window.addEventListener('blur',()=>{clearInput();clearTimeout(blurTimer);blurTimer=setTimeout(()=>{if(!document.hasFocus())blurPause();},300);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)blurPause();});
 window.addEventListener('keydown',e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.code==='Escape'){if(active()){e.preventDefault();e.stopPropagation();panel('pause');}return;}

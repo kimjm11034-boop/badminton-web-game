@@ -166,14 +166,15 @@ export function startLive(hooks) {
   document.querySelector('.portrait-park').append(layers.touch);
   const portrait = matchMedia('(orientation:portrait) and (max-width:1024px)');
   const mode = () => portrait.matches ? 'touch' : 'web';
-  // Where the artwork sits in its layer: desktop - the image spans the park width; phone - background `cover`.
+  // Where the artwork sits in its layer: desktop - the image spans the park width; phone - the art spans the width,
+  // fixed to the bottom (12-08, park.css .portrait-park; the continued sky above is not part of the path graph).
   // Measured only when the window changes, never per frame.
   let view = null;
   function measure() {
     const m = mode(), g = GRAPHS[m], layer = layers[m];
     let w, h, s, ox = 0, oy = 0;
     if (m === 'web') { w = document.getElementById('park-cam').clientWidth; h = w * g.h / g.w; s = w / g.w; }
-    else { const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight; s = Math.max(w / g.w, h / g.h); ox = (w - g.w * s) / 2; oy = (h - g.h * s) / 2; }
+    else { const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight; s = w / g.w; oy = h - g.h * s; }
     view = {m, g, layer, w, h, s, ox, oy};
     if (!w || !h) return;
     layer.style.width = w + 'px'; layer.style.height = h + 'px';
