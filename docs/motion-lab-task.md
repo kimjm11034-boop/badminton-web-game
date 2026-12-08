@@ -2512,3 +2512,20 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 교체: 블러 판 `*-tall*` 30개 삭제, 새 `*-portrait*` 30개(캐시 하루라 새 이름). `park-season.js` `destArt`가 `-portrait`를 고름. `tools/make-tall-media.py` 삭제.
 - 검증: 에뮬레이터(겨울) 대회장·레슨장 신청서 뒤 배경(블러 없음), 레슨 접수 뒤 문 열림 영상, 상점 외관·실내. `npm test` 129/129.
 - writer: Claude(원화 생성은 Codex 작업자).
+
+## 2026-12-08 · Claude · PC 그대로 정리 + 서버 접속 최적화·안정화 검토 (사용자 요청)
+
+- 사용자 결정: 경기 창 blur 유예(2)와 공원 세로 원화(3)는 휴대폰만, 토스트 버그 수정(1)은 PC에도.
+  - `match.js`: `mobile`(/m/)일 때만 300 ms 유예, PC(/play/)는 예전처럼 즉시 일시정지.
+  - 공원: `index.html` 머리 스크립트·`park-season.js` `MOBILE`이 터치일 때만 `park-mobile-full*`, `park.css`는 기본 규칙을 예전(cover, `--map-x/y`)으로 되돌리고 전체 폭은 `html[data-device=touch]`, `park-live.js` `measure`도 터치만 아래 붙임. 헤드리스 Chrome 600×1000 PC 창에서 `park-mobile-winter.webp`(예전), 에뮬레이터에서 `park-mobile-full-winter.webp` 확인.
+- 점검 방법: 헤드리스 Chrome(임시 프로필, 사용자 브라우저와 분리) CDP 측정 스크립트 + 에뮬레이터 앱. staging 기준.
+  - 공원 첫 화면: PC 1.5 MB·DCL 0.65 s(캐시 없는 첫 측정은 3 s), 모바일 1.35 MB·DCL 0.6 s, 모바일 4G 흉내 DCL 0.7 s·load 2.3 s. 오류·실패 요청 없음.
+  - 경기(연습): PC 5.1 MB, 모바일 4.3 MB, 오류 없음. 글꼴 18~19개는 Pretendard·나눔펜 동적 부분 글꼴(보이는 글자 조각만, 이후 캐시)이라 그대로.
+- 찾은 문제와 수정:
+  1. 계정 확인(`/api/account/me`)이 응답 없이 멈추면 공원 스크립트의 `await ready` 뒤(라이브 공원, 재접속 확인, ?entry 바로가기, 프로필 복원)가 영원히 대기 - 헤드리스로 요청을 멈춰 재현(접속자 0, '—명'). `home.js` `ready`를 최대 6초로(요청은 계속, 늦게 오면 기존 'minton-account'로 갱신·공원 재입장). 수정 뒤 같은 조건에서 라이브 공원 연결 확인.
+  2. 서버 요청 시간 제한 없음 → `online.js` post 12 s, 공원 입장 10 s, 계정 데이터 받기 10 s, 진행 중 경기 확인 8 s(`AbortSignal.timeout`).
+  3. 라이브 공원: 앱을 내려도 소켓 유지(유령·배터리), 돌아와도 죽은 연결을 최대 60 s 기다림 → 30 s 숨김이면 나가고 복귀 즉시 재입장, 복귀 때 30 s 무소식 소켓은 교체. 에뮬레이터 앱 + 헤드리스 관찰자: 2명 → 앱 내림 → 1명 → 앱 열기 → 2명.
+  4. 서버 `Park`: 망을 잃은 폰이 close 없이 남음 → 입장 때 `sweep`(90 s 무응답 정리, 알람 없음), `tests/park-sweep.test.mjs`. **Worker 배포 안 함**(정식 서버 공용, 사용자 승인 대기).
+- 점검했지만 그대로: 경기 소켓(`online.js`)은 이미 무응답 3.5 s 감지·키로 60 s 재접속·online/visibility 재시도가 있음. 대기열 소켓은 끊기면 안내 후 다시 누르는 방식 유지.
+- 검증: `npm test` 130/130, build-playtest 통과, staging 배포 후 위 측정.
+- writer: Claude.

@@ -6,7 +6,7 @@
 // Names, tiers and records come from the account (index.js puts them on the request), never from the client.
 // Sockets use the hibernation API, so an idle park costs nothing; each person rides on their socket's attachment.
 
-const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200;
+const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200, STALE_MS = 90000;
 const clean = text => String(text ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, MAX_TEXT);
 const num = (v, lo, hi, d = 0) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
@@ -24,6 +24,7 @@ export class Park {
   async fetch(request) {
     if (request.headers.get('Upgrade') !== 'websocket') return Response.json({people: this.people().length});
     const [client, ws] = Object.values(new WebSocketPair());
+    this.sweep();
     const everyone = this.people();
     this.ctx.acceptWebSocket(ws);
     if (everyone.length >= MAX_PEOPLE) { ws.send(JSON.stringify({t: 'full'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
@@ -55,6 +56,16 @@ export class Park {
     ws.serializeAttachment(null); this.sent.delete(p.id); this.list = null;
     try { ws.close(1000, 'bye'); } catch {}
     this.broadcast({t: 'leave', id: p.id}, ws);
+  }
+  // 12-08 (stability): a phone that lost its network never closes its socket, so it stayed in everyone's park.
+  // Clients ping every 25 s (answered by the auto-response, which records the time); when someone joins, anyone
+  // silent for 90 s is let go. No alarm, so an idle park still costs nothing.
+  sweep(now = Date.now()) {
+    for (const {ws, p} of this.people()) {
+      if (now - p.since < STALE_MS) continue;
+      let last = null; try { last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null; } catch { continue; }
+      if (last === null || now - last > STALE_MS) this.leave(ws);
+    }
   }
   webSocketClose(ws) { this.leave(ws); }
   webSocketError(ws) { this.leave(ws); }
