@@ -110,8 +110,8 @@ __pycache__/
 !/vendor/jsm/
 !/vendor/jsm/**
 !/tools/build-playtest.mjs
-!/tools/make-tall-media.py
 !/tools/extend-park-sky.py
+!/tools/render-door-portrait.py
 !/tests/*.test.mjs
 
 # 12-07: player model with compressed animation (game/assets is already allowed) and its test

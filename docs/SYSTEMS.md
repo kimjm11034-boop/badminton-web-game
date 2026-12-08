@@ -32,7 +32,7 @@
 | 멀티 서버 | `server/` | `src/*.js`, `migrations/*.sql`, `wrangler.toml` | Cloudflare Worker(계정·등급 기록·방·대기열·라이브 공원 `park.js`). `game/rules/`를 그대로 가져다 쓴다. DB 변경은 `wrangler d1 migrations apply mwg --remote` | `multiplayer`, `tour-rank` |
 | Android 앱 | `app/` | `android/app/src/main/java/.../MainActivity.java` · `www/offline.html` · `capacitor.config.json` | 웹 주소를 여는 Capacitor 앱(정식·테스트), 전체 화면·회전·뒤로가기·진동·오프라인 안내. 설명은 `docs/APP.md` | |
 | 개발·배포 | 루트 · `tools/` | `dev-server.mjs` · `tools/build-playtest.mjs` · `vercel.json` | 로컬 서버(5173) · 배포 빌드 · Vercel 설정. `game/` 아래 런타임 파일은 **자동 허용·자동 배포** | |
-| 제작 도구 | `tools/` | 모델·모션 제작 스크립트 · `make-tall-media.py`(시설 영상·그림 휴대폰 세로판) · `extend-park-sky.py`(공원 세로 원화 하늘 잇기) | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
+| 제작 도구 | `tools/` | 모델·모션 제작 스크립트 · `render-door-portrait.py`(시설 세로 문 열림 영상) · `extend-park-sky.py`(공원 세로 원화 하늘 잇기) | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
 | 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음. `motion-lab/`은 12-07부터 로컬 전용(GitHub에 올리지 않음) | |
 | 보관 | `archive/` | | 1인칭 게임, 초기 프로토타입 (`archive/README.md`) | |
 

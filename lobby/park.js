@@ -286,7 +286,7 @@ function openDoor() {
     film.play().catch(onStall);
   });
 }
-// 12-08: turning a phone swaps the door/inside pictures between the upright (-tall) and the wide versions.
+// 12-08: turning a phone swaps the door/inside pictures between the upright (-portrait) and the wide versions.
 matchMedia('(orientation:portrait)').addEventListener?.('change', () => {
   if (scene !== 'dest' || !dest || document.documentElement.dataset.device !== 'touch') return;
   if (film.paused && !film.currentTime) prepareDoor(dest);

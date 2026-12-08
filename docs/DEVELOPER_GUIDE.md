@@ -157,7 +157,7 @@ flowchart TD
 
 | 단계 | 파일 | 요점 |
 |---|---|---|
-| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile-full[-<계절>].webp`(세로 원화 `park-mobile*.webp` 위로 하늘을 이어 그린 1024×2304, 화면 폭에 맞춰 아래에 붙여 건물이 잘리지 않음. 간판은 원화 위치 `--fx/--fy`, 공원 사람은 `park-live.js` `measure`가 같은 배치로 계산. 만들기 `tools/extend-park-sky.py`). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름(휴대폰 세로는 `-tall` 판, 아래 '휴대폰 화면'). 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
+| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile-full[-<계절>].webp`(세로 원화 `park-mobile*.webp` 위로 하늘을 이어 그린 1024×2304, 화면 폭에 맞춰 아래에 붙여 건물이 잘리지 않음. 간판은 원화 위치 `--fx/--fy`, 공원 사람은 `park-live.js` `measure`가 같은 배치로 계산. 만들기 `tools/extend-park-sky.py`). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름(휴대폰 세로는 `-portrait` 판, 아래 '휴대폰 화면'). 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
 | 신청서 | `park.js` `arenaBoard`·`lessonBoard` | 종목(단식/복식) → 방식(싱글/멀티) → 멀티 방식(친구/대회). 제출 시 도장 → 입장 영상 |
 | 경기 | `park.js` `mountCourt` → iframe `play/`(PC) 또는 `m/`(모바일) → `game/screen/match.js` | 공원이 iframe에 `park-start`를 보내면 시작. 코트는 신청 단계에서 미리 띄워 둔다 |
 | HUD·결과 | `match.js` `notifyPark` → `park.js` `message` 이벤트 | `{type:'minton-court', event:'ready'|'room'|'started'|'hud'|'result'|'exit'|…}` |
@@ -170,7 +170,7 @@ flowchart TD
 
 | 항목 | 휴대폰에서 | 어디 |
 |---|---|---|
-| 시설 그림·영상 | 세로로 들면 `-tall` 판(720×1600): 16:9 그림 전체를 화면 폭에 맞춰 높이 30% 자리에 두고, 위아래는 같은 그림을 흐리게 채움. 대회장·레슨장·상점 × 사계절의 문 열림 영상(`<곳>[-계절]-tall.mp4`), 외관(`-tall-0.jpg`), 실내(`-tall-in.jpg`) | `park-season.js` `tallArt`·`destArt`, 만들기 `tools/make-tall-media.py`(ffmpeg) |
+| 시설 그림·영상 | 세로로 들면 `-portrait` 판(720×1080): Codex가 만든 세로 원화(외관·실내, 봄, 건물은 가운데 66% 폭 안)를 공원과 같은 SegFormer 계절 칠하기로 여름·가을·겨울로 바꾸고, 문 열림 영상은 그 정지 그림 두 장에서 렌더. 블러 없음. 대회장·레슨장·상점 × 사계절의 영상(`<곳>[-계절]-portrait.mp4`), 외관(`-portrait-0.jpg`), 실내(`<곳>-portrait-in.jpg`, 레슨장만 계절별) | `park-season.js` `tallArt`·`destArt`, 영상 `tools/render-door-portrait.py`, 원화·계절 그림·계절 스크립트 `.cache/portrait-art/`(git 제외) |
 | 폰 돌리기 | 시설 안에서 세로↔가로가 바뀌면 그림을 맞는 판으로 바꿈 | `park.js` `matchMedia('(orientation:portrait)')` |
 | 신청서·레슨 접수 | 세로에서 제목 바로 아래(150px)부터, 아래는 LAB 버튼 자리를 비움. 가로로 눕히면 오른쪽에 붙여 왼쪽 위 시설 제목과 겹치지 않음 | `park.css` |
 | 도장 | 종이 안쪽에 작게(종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였음) | `park.css` `.stamp` |
@@ -563,6 +563,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-08 | Claude | 시설 세로 그림을 블러 판(`-tall`)에서 새 세로 원화 판(`-portrait`, Codex 원화 + 계절 칠하기 + 세로 문 열림 영상 12개)으로 교체, 캐시 때문에 새 이름. `tools/make-tall-media.py` 삭제, `tools/render-door-portrait.py` 추가 |
 | 2026-12-08 | Claude | 휴대폰 화면 2차: 공원 세로 원화를 하늘 이어 그린 판으로(건물 전부 보임, 간판·공원 사람 위치 다시 계산), 가로 폰 신청서를 오른쪽으로(제목 겹침), 설정 터치 조작을 움직이는 그림으로, 경기 시작 때 일시정지 메뉴가 열리던 문제(`match.js` 창 blur는 300 ms 뒤에도 포커스가 없을 때만 일시정지) |
 | 2026-12-08 | Claude | 휴대폰 화면(앱·모바일 웹 공통, PC 그대로): `html[data-device=touch]`, 시설 영상·그림 세로판 30개(`-tall`, `tools/make-tall-media.py`)와 회전 시 교체, 신청서·레슨 접수 위로, 도장 종이 안쪽, 키 안내 숨김, 선수증 버튼 한 줄·V자 메달 줄, 설정은 터치 조작 안내(키 설정 없음), 터치 문구, 경기 상단 아이콘(? · 톱니 · 일시정지). 4절 '휴대폰 화면' |
 | 2026-12-08 | Claude | Android 앱(`app/`, Capacitor 8): 웹 주소를 여는 방식(서버·계정 통일), 정식·테스트 앱 두 개(flavor `prod`/`staging`, 테스트 앱은 PC 개발 서버 전환), 전체 화면·세로/가로 자동 회전·뒤로가기·진동·오프라인 안내·화면 꺼짐 방지·글자 크기 고정. 웹은 `park.js` `nativeApp`, `match.js` `buzz`·`park-back`만 추가(브라우저에서는 동작 없음). Worker `ALLOWED_ORIGINS`에 staging 주소. 공원 안내 문구 `#toast`를 모든 화면 밖으로 옮김(시설 화면 안에 있어 공원에서 보이지 않던 문제). 에뮬레이터에서 실행·서버 전환·뒤로가기·회전·진동·오프라인 확인. 문서 `docs/APP.md` |
