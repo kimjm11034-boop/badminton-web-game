@@ -2550,3 +2550,10 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 검증: `npm test` 130/130.
 - writer: Claude.
 - 배포(사용자가 staging에서 확인 후 "배포해"): main `c5baca0` push → Vercel 약 10초 뒤 반영(`shuttlepark.vercel.app`, 예전 주소 `badminton-web-game.vercel.app` 모두 새 park.css). 서버 코드 변경 없어 Worker 재배포 없음. 운영 360×748 터치: 498 / 498, 실패 요청·콘솔 오류 0.
+
+## 2026-12-08 휴대폰 세로 경기 화면 파워 게이지 위치 (Claude, 사용자 요청)
+
+- 요청: 점수판 아래 가로 파워 게이지를 화면 오른쪽(사용자가 빨간 상자로 표시: 오른쪽 가장자리, 화면 높이 약 31~62%)으로.
+- 수정: `game/screen/court.css` 끝, `@media(orientation:portrait)` + `body.mobile #arena:not(.lobby)`만. 세로 10칸(18×14px, 아래 → 위로 참), 오른쪽 8px, top 31%, '파워 / 41%'(또는 '스매시 준비' 두 줄)는 게이지 아래. 가로 화면·PC(`/play/`) 그대로.
+- 확인(헤드리스 360×748 터치, 공원 → 레슨장 → AI 연습 시작 후 iframe 안 측정): 게이지 x 310 / y 231 / 42×206px(화면 31~58%, 글자까지 약 62%), 올리기 버튼(y 571) · 점프(y 599)와 겹치지 않음. `npm test` 130/130.
+- writer: Claude.

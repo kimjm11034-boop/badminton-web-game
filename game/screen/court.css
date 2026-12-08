@@ -458,3 +458,12 @@ body.mobile header nav button{width:46px;min-width:46px;height:46px;padding:0;bo
   box-shadow:0 4px 14px #0006;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 body.mobile header nav button .icon{width:22px;height:22px;stroke-width:2}
 body.mobile header nav button:active{background:#d7f65a;color:#10201a;border-color:#d7f65a}
+/* 12-08 (user): phone portrait - the power gauge is a column at the right edge, mid screen (between the stands and the
+   jump / lift buttons), filling bottom -> top like the web; its label sits under it. Landscape and PC unchanged. */
+@media(orientation:portrait){
+ body.mobile #arena:not(.lobby) #power-gauge{left:auto;right:max(8px,env(safe-area-inset-right));top:31%;flex-direction:column;align-items:center;gap:5px}
+ body.mobile #arena:not(.lobby) #power-gauge .pg-head{order:2;flex-direction:column;align-items:center;gap:3px;text-align:center}
+ body.mobile #arena:not(.lobby) #power-gauge .pg-head span{width:42px;white-space:normal;line-height:1.2;font-size:10.5px}
+ body.mobile #arena:not(.lobby) #power-gauge .pg-bar{flex-direction:column-reverse;gap:3px;padding:4px}
+ body.mobile #arena:not(.lobby) #power-gauge .pg-bar i{width:18px;height:14px}
+}
