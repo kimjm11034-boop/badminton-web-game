@@ -1129,7 +1129,7 @@ function startEntry(){
 // taken back straight away; a seat still playing on another device is only taken when the player says so here.
 async function checkActive(){
   if(!user)return false;
-  let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store'});if(r.ok)({game}=await r.json());}catch{}
+  let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store',signal:AbortSignal.timeout?.(8000)});if(r.ok)({game}=await r.json());}catch{}
   if(!game||!/^[A-Z0-9]{5}$/.test(game.code||'')||!game.key)return false;
   const rec={code:game.code,key:game.key,ws:game.ws,seat:game.seat,doubles:game.doubles,target:game.target,quick:game.quick,at:Date.now()};
   // Close any open court first: its mintonLeave clears the stored record, so write the new one after.

@@ -1,8 +1,9 @@
 // 공원 계절 (user 12-07): 지금 달로 공원 풍경과 날씨를 바꾼다.
 // 3~5월 봄(벚꽃, 원래 원화) · 6~8월 여름(화창한 낮, 뭉게구름, 햇살) · 9~11월 가을(단풍, 낙엽) · 12~2월 겨울(눈 덮인 공원, 눈 내림).
 // 풍경 원화는 lobby/park/park-<계절>.webp(PC)와 park-mobile-<계절>.webp(세로 화면), 봄은 기존 원화 그대로.
-// 12-08 (user): 세로 화면은 park-mobile-full[-계절].webp - 세로 원화 위로 하늘을 768px 이어 그린 판(tools/extend-park-sky.py).
+// 12-08 (user): 휴대폰 세로 화면은 park-mobile-full[-계절].webp - 세로 원화 위로 하늘을 768px 이어 그린 판(tools/extend-park-sky.py).
 // 화면 폭에 맞춰 아래에 붙이므로 건물이 하나도 잘리지 않는다(park.css .portrait-park, park-live.js measure).
+// PC 창을 세로로 좁힌 경우는 예전 그대로(park-mobile[-계절].webp, cover).
 // 미리보기: 주소에 ?season=spring|summer|autumn|winter 를 붙이면 그 계절로 보이고, 왼쪽 아래에 계절 고르기 칩이 나온다.
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 export const SEASON_NAMES = {spring: '봄', summer: '여름', autumn: '가을', winter: '겨울'};
@@ -11,7 +12,7 @@ export function seasonOf(date = new Date()) {
   return m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter';
 }
 const ART = s => s === 'spring' ? '/lobby/park/park-riverside-v2.webp' : `/lobby/park/park-${s}.webp`;
-const MOBILE = s => `/lobby/park/park-mobile-full${s === 'spring' ? '' : '-' + s}.webp`;
+const MOBILE = s => `/lobby/park/park-mobile${document.documentElement.dataset.device === 'touch' ? '-full' : ''}${s === 'spring' ? '' : '-' + s}.webp`;
 
 // 목적지(체육관·아카데미·상점) 외관 포스터·문 열림 영상·실내. 봄은 원래 파일, 다른 계절은 <곳>-<계절>.
 // 실내는 체육관·상점은 계절과 상관없이 같고, 아카데미만 창밖 나무가 바뀐다.

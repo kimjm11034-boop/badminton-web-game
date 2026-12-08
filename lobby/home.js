@@ -67,7 +67,11 @@ function currentStanding() {
   try { return career(localStorage); } catch { return {rank:0}; }
 }
 showAccount();
-const ready = accountRequest('me').catch(() => { authAvailable = false; });
+// 12-08 (stability): the park's start-up (live park, resume check, ?entry links) waits on this. A stalled account
+// server or a half-dead phone network left all of that waiting for good. Wait at most 6 s; the request keeps going,
+// and if the account arrives later 'minton-account' updates the profile and re-enters the live park with the name.
+const meRequest = accountRequest('me').catch(() => { authAvailable = false; });
+const ready = Promise.race([meRequest, new Promise(resolve => setTimeout(resolve, 6000))]);
 const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
   multi:'멀티 플레이', friend:'친구 초대', quick:'빠른 대전', view:'대회 참가 신청서', lesson:'레슨 접수', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = { unavailable:"브라우저의 WebGL과 하드웨어 가속을 확인한 후 다시 입장해 주세요.",

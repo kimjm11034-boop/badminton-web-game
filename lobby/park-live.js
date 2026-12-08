@@ -167,14 +167,19 @@ export function startLive(hooks) {
   const portrait = matchMedia('(orientation:portrait) and (max-width:1024px)');
   const mode = () => portrait.matches ? 'touch' : 'web';
   // Where the artwork sits in its layer: desktop - the image spans the park width; phone - the art spans the width,
-  // fixed to the bottom (12-08, park.css .portrait-park; the continued sky above is not part of the path graph).
+  // fixed to the bottom (12-08, park.css .portrait-park; the continued sky above is not part of the path graph);
+  // a PC window made narrow and upright keeps the older `cover` placement.
   // Measured only when the window changes, never per frame.
   let view = null;
   function measure() {
     const m = mode(), g = GRAPHS[m], layer = layers[m];
     let w, h, s, ox = 0, oy = 0;
     if (m === 'web') { w = document.getElementById('park-cam').clientWidth; h = w * g.h / g.w; s = w / g.w; }
-    else { const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight; s = w / g.w; oy = h - g.h * s; }
+    else {
+      const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight;
+      if (document.documentElement.dataset.device === 'touch') { s = w / g.w; oy = h - g.h * s; }
+      else { s = Math.max(w / g.w, h / g.h); ox = (w - g.w * s) / 2; oy = (h - g.h * s) / 2; }   // PC window made narrow: cover
+    }
     view = {m, g, layer, w, h, s, ox, oy};
     if (!w || !h) return;
     layer.style.width = w + 'px'; layer.style.height = h + 'px';
@@ -407,7 +412,8 @@ export function startLive(hooks) {
     connecting = true;
     try {
       const me = hooks.me();
-      const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name})});
+      // 12-08: a request that hangs (half-dead network) is given up after 10 s and retried with the back-off.
+      const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name}), signal: AbortSignal.timeout?.(10000)});
       if (!res.ok) throw Error(res.status);
       const info = await res.json();
       const q = new URLSearchParams({t: info.ticket, device: matchMedia('(pointer:coarse)').matches ? 'touch' : 'web', rank: me.tier, points: me.points, games: me.games || 0, wins: me.wins || 0});
@@ -437,7 +443,8 @@ export function startLive(hooks) {
       }
       if (m.t === 'slow') note('잠시 후 다시 보내 주세요.');
     };
-    ws.onclose = () => { clearInterval(ping); ws = null; if (redo) { redo = false; retry = 0; connect(); } else later(); };
+    ws.onclose = () => { clearInterval(ping); ws = null; if (redo) { redo = false; retry = 0; connect(); } else if (!away) later(); };
+    lastHeard = () => heard;
     // Asked to re-enter while this one was being opened: it still carries the old name.
     if (redo) ws.close();
   }
@@ -451,6 +458,20 @@ export function startLive(hooks) {
   // Back online or back to the tab while disconnected: reconnect now rather than at the end of the back-off.
   const hurry = () => { if (!ws && again && document.visibilityState !== 'hidden') { clearTimeout(again); again = null; retry = 0; connect(); } };
   addEventListener('online', hurry); document.addEventListener('visibilitychange', hurry);
+  // 12-08 (phones / app): hidden for 30 s (app in the background, screen off, another tab) - leave the park, so others
+  // do not see a walker who is not there and the phone keeps no socket open. Coming back enters again at once; a
+  // socket that went quiet while hidden (a phone that slept) is replaced rather than waited on for its 60 s ping.
+  let away = false, awayTimer = null, lastHeard = () => Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      clearTimeout(awayTimer);
+      awayTimer = setTimeout(() => { away = true; clearTimeout(again); again = null; if (ws) ws.close(); }, 30000);
+      return;
+    }
+    clearTimeout(awayTimer);
+    if (away) { away = false; retry = 0; if (!ws && !connecting) connect(); return; }
+    if (ws?.readyState === 1 && Date.now() - lastHeard() > 30000) ws.close();   // onclose reconnects with the back-off from 2 s
+  });
   addBots();
   connect();
 
