@@ -2579,3 +2579,4 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 반영(staging 작업 사본, 커밋 안 함): `lobby/park/shuttlepark-logo.png` 교체, `index.html` 55행 `?v=2`(1일 캐시 무효화). CSS(`.logo` 너비 고정, 높이 auto)는 그대로 - 비율 3.13 → 3.02라 높이만 약간 늘어남.
 - 확인: npm test 130/130, build-playtest 통과, 로컬 PC 1280×720 공원에서 좌상단 188×62로 선명하게 표시·콘솔 오류 0. 휴대폰 화면은 아직 안 봄.
 - 다음: 사용자가 localhost:5173에서 확인 → 커밋·staging/운영 배포는 사용자 지시 대기. writer: Claude.
+- 확인·배포(사용자: 에뮬레이터 테스트 앱(PC 서버 10.0.2.2:5173로 전환)에서 새 로고 확인 후 "배포해"): `b0714ff`를 staging과 main에 push(main은 문서 3커밋 포함 fast-forward). Vercel 반영 - shuttlepark-staging 약 20 s, shuttlepark 약 30 s, 예전 주소 badminton-web-game도 새 로고(737×244). 앱은 웹 주소를 여는 방식이라(prod `shuttlepark.vercel.app`, 테스트 `shuttlepark-staging.vercel.app`) 앱 업데이트 없이 반영. 에뮬레이터 테스트 앱 서버는 PC 서버로 바꿔 둔 상태. writer: Claude.
