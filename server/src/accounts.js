@@ -4,6 +4,7 @@
 import {tiers, replay, rankedRecord, legacyEvents} from '../../game/rules/ranks.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
+import {balance, ownedItems, settle, paySingle, buy, payRename} from './gold.js';
 
 // Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
 // Everyone else stays signed in for 30 days, renewed whenever they come back (user 12-06: "각 유저들 로그인 저장") -
@@ -38,13 +39,14 @@ export async function sessionAccount(env, request) {
   // `name` here is what other players see: the nickname.
   return row ? {id: row.id, name: displayName(row)} : null;
 }
-export async function career(env, account) {
+export async function career(env, account, until = Number.MAX_SAFE_INTEGER) {
   // Wins recorded before 12-04 (ranked_wins), then every ranked result in order (ranked_log) - see ranks.js replay.
+  // `until` (12-09, monthly salary): only results before that time.
   const wins = tiers.map(() => 0);
   // 12-06 (optimisation): the three reads go out together (one wait instead of three in a row).
   const [{results}, {results: log}, owner] = await Promise.all([
     env.DB.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account = ? GROUP BY rank').bind(account).all(),
-    env.DB.prepare('SELECT rank, won, margin FROM ranked_log WHERE account = ? ORDER BY at, rowid').bind(account).all(),
+    env.DB.prepare('SELECT rank, won, margin FROM ranked_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
   for (const r of results) if (tiers[r.rank]) wins[r.rank] = r.n;
   const events=[...legacyEvents(wins), ...log.map(e => ({rank: e.rank, won: !!e.won, margin: e.margin ?? undefined}))];
@@ -62,8 +64,11 @@ async function profile(env, account) {
     env.DB.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').bind(account).first(),
     career(env, account)]);
   const master = isMaster(user.name);
+  // 금화 (12-09): grants that are due (sign-up, promotions, last month's salary), then the balance and bought items.
+  if (!master) await settle(env.DB, account, standing.standing.rank, Date.now(), async to => (await career(env, account, to)).standing.rank);
+  const [gold, owned] = master ? [MASTER_COINS, []] : await Promise.all([balance(env.DB, account), ownedItems(env.DB, account)]);
   // name = login ID (keys the saved data), nickname = what everyone sees.
-  return {name: user.name, nickname: displayName(user), plays, master, coins: master ? MASTER_COINS : 0, logins: results.map(r => r.at), ...standing, online: {games: online.games, wins: online.wins}};
+  return {name: user.name, nickname: displayName(user), plays, master, coins: gold, owned, logins: results.map(r => r.at), ...standing, online: {games: online.games, wins: online.wins}};
 }
 async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
@@ -104,7 +109,7 @@ export async function handleAccount(request, env, action) {
       const taken = await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first();
       return json(200, taken ? {available: false, message: '이미 사용 중인 닉네임입니다.'} : {available: true, message: '사용할 수 있는 닉네임입니다.'});
     }
-    if (!['register', 'login', 'logout', 'result', 'data', 'play', 'nickname'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+    if (!['register', 'login', 'logout', 'result', 'data', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
     if (!['POST', 'PUT'].includes(request.method)) deny(405, '지원하지 않는 요청 방식입니다.');
     if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
     if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -136,19 +141,39 @@ export async function handleAccount(request, env, action) {
       // 12-04 points: the score margin decides how far the result moves the standing.
       const margin = Number.isInteger(r.margin) && r.margin >= 0 && r.margin <= 30 ? r.margin : null;
       if (!old) await env.DB.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').bind(session.account, r.match, r.rank, r.won ? 1 : 0, now, margin).run();
+      // 금화 (12-09): paid once per match, at the tier played (never above the player's tier before this result).
+      let gold = null;
+      const mine = r.score?.[0], theirs = r.score?.[1];
+      if (!old && [mine, theirs].every(v => Number.isInteger(v) && v >= 0 && v <= 30) && r.won === mine > theirs && Math.max(mine, theirs) >= 11) {
+        const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
+        if (!isMaster(owner?.name)) {
+          const {standing} = await career(env, session.account, now);
+          gold = await paySingle(env.DB, session.account, {match: r.match, won: r.won, mine, theirs, doubles: r.doubles === true, rank: Math.min(r.rank, standing.rank)}, now);
+        }
+      }
+      return json(200, {user: await profile(env, session.account), gold});
+    }
+    if (action === 'buy') {
+      // 상점 (12-09): one item for gold. Masters own everything already.
+      if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
+      const {item} = (await readJson(request)) ?? {};
+      const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
+      if (!isMaster(owner?.name)) await buy(env.DB, session.account, item, (await career(env, session.account)).standing.rank, now);
       return json(200, {user: await profile(env, session.account)});
     }
     if (action === 'nickname') {
-      // 닉네임 변경권 (shop, 12-06). Buying items is not open yet, so only master accounts (who own every item) can use it.
+      // 닉네임 변경권 (shop, 12-06). 12-09: paid with gold (1,000); masters change it for free.
       if (!session) deny(401, '로그인이 필요합니다.');
       const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
-      if (!isMaster(owner?.name)) deny(403, '닉네임 변경권이 필요합니다.');
+      const paying = !isMaster(owner?.name);
       const nickname = cleanNickname((await readJson(request))?.nickname);
       const back = nickname === MASTER_NICKNAME;   // a master may go back to 아우라
       if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
       const taken = back ? null : await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ? AND id <> ?').bind(nickname, session.account).first();
       if (taken) deny(409, '이미 사용 중인 닉네임입니다.');
-      await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run();
+      if (paying && back) deny(400, '사용할 수 없는 닉네임입니다.');
+      if (paying) await payRename(env.DB, session.account, nickname, now);
+      else await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run();
       return json(200, {user: await profile(env, session.account)});
     }
     throttle(request.headers.get('CF-Connecting-IP') || 'local');

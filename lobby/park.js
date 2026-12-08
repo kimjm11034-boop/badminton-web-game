@@ -5,6 +5,7 @@ import {initSeason, destArt} from './park-season.js';
 import {showMatchLoading, hideMatchLoading} from './park-vs.js';
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
+import {catalogItem, ownsItem} from '/game/rules/gold.js';
 import {tiers,pointsFor,localRecord,guestPlayCount} from '/game/rules/ranks.js';
 
 const $ = id => document.getElementById(id);
@@ -582,7 +583,7 @@ const svgCostume = id => ({
   goggles: '<rect x="16" y="38" width="68" height="24" rx="12" fill="#3fe0e0" stroke="#1c6d7a" stroke-width="4"/><path d="M50 40v20" stroke="#1c6d7a" stroke-width="3"/>',
 }[id] ?? '');
 // 상점 (12-04 2차): 왼쪽은 내 캐릭터 3D, 오른쪽은 라켓·옷·신발 칸. 고르면 캐릭터가 바로 바뀐다.
-let shopTab = 'racket', shopSub = 'racket', avatar = null, fitting = {};
+let shopTab = 'racket', shopSub = 'racket', avatar = null, fitting = {}, pendingBuy = null, buying = false;
 // 12-06 (user): a fourth tab, 기타 - banner looks, the nickname change ticket and profile card looks.
 const SHOP_TABS = [['racket', '라켓', [['racket', '라켓'], ['grip', '그립 색']]], ['wear', '옷', [['uniform', '유니폼'], ['costume', '모자 · 안경']]], ['shoes', '신발', [['shoes', '신발']]],
   ['etc', '기타', [['banner', '배너 꾸미기'], ['rename', '닉네임 변경권'], ['card', '프로필 꾸미기']]]];
@@ -602,53 +603,79 @@ async function openShop() {
   } else avatar.start();
   avatar.update(fitting); avatar.resize();
 }
-function closeShop() { $('shop-ui').hidden = true; $('dest').classList.remove('shopping'); avatar?.stop(); }
+function closeShop() { pendingBuy = null; $('shop-ui').hidden = true; $('dest').classList.remove('shopping'); avatar?.stop(); }
 function renderShop() {
   const panel = $('shop-panel'), tab = SHOP_TABS.find(t => t[0] === shopTab);
   if (!tab[2].some(x => x[0] === shopSub)) shopSub = tab[2][0][0];
   const statBars = (stats, defs) => `<div class="stats">${defs.map(([k, n]) => `<span class="stat">${n}<i style="--v:${stats[k]}%"></i></span>`).join('')}</div>`;
-  const price = it => `<span class="price">${user?.master || it.owned || !it.price ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
+  // 금화 (12-09): owned items (user.owned from the server, free starters, everything for a master) show 보유; the rest
+  // show their price, or the tier they need.
+  const owns = key => ownsItem(user?.owned, key, !!user?.master);
+  const price = (it, key) => `<span class="price">${key ? owns(key) ? '<em>보유</em>' : (it.minTier ?? 0) > me.tier ? '🔒 ' + tierName(it.minTier) + '부터' : '🪙 ' + it.price.toLocaleString() : user?.master ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
   const cur = RACKETS.find(r => r.id === me.equip.racket);
   let body = '';
-  if (shopSub === 'racket') body = `<div class="items">${RACKETS.map(r => `<button class="item${me.equip.racket === r.id ? ' equipped' : ''}" data-eq="racket:${r.id}"><span class="pic rk">${svgRacket(r.frame, r.accent, fitting.grip)}</span><strong>${r.name}</strong>${statBars(r.stats, RACKET_STATS)}${price(r)}</button>`).join('')}</div>`;
-  if (shopSub === 'grip') body = `<div class="swatches">${GRIP_COLORS.map(c => `<button style="background:${c}" aria-label="그립 ${c}" aria-pressed="${me.equip.grip === c}" data-grip="${c}"></button>`).join('')}</div><p class="shop-note">${cur.name}에 감는 그립 색입니다. 디자인만 바뀝니다.</p>`;
-  if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x)}</button>`).join('')}</div>`;
-  if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u)}</button>`).join('')}</div>`;
-  if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
-  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.webp" alt="" decoding="async"><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
+  if (shopSub === 'racket') body = `<div class="items">${RACKETS.map(r => `<button class="item${me.equip.racket === r.id ? ' equipped' : ''}" data-eq="racket:${r.id}"><span class="pic rk">${svgRacket(r.frame, r.accent, fitting.grip)}</span><strong>${r.name}</strong>${statBars(r.stats, RACKET_STATS)}${price(r, 'racket:' + r.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'grip') body = `<div class="swatches">${GRIP_COLORS.map(c => `<button style="background:${c}" aria-label="그립 ${c}" aria-pressed="${me.equip.grip === c}" data-grip="${c}"></button>`).join('')}</div><p class="shop-note">${cur.name}에 감는 그립 색입니다. 디자인만 바뀝니다. 첫 색은 무료, 다른 색은 🪙 ${catalogItem('grip:' + GRIP_COLORS[1]).price}입니다.</p>`;
+  if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x, 'shoes:' + x.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u, 'uniform:' + u.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b, 'banner:' + b.id)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
+  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.webp" alt="" decoding="async"><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c, 'card:' + c.id)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
   if (shopSub === 'rename') body = `<div class="items one"><button class="item" data-rename><span class="pic"><svg viewBox="0 0 120 80"><rect x="6" y="14" width="108" height="52" rx="10" fill="#ffe3a5" stroke="#b8871b" stroke-width="3"/><path d="M34 14v52" stroke="#b8871b" stroke-width="3" stroke-dasharray="5 4"/><text x="76" y="47" text-anchor="middle" font-size="18" font-weight="900" fill="#3a2508">NAME</text></svg></span><strong>${RENAME_TICKET.name}</strong><small>지금 닉네임: ${esc(me.name)}</small>${price(RENAME_TICKET)}</button></div>
     <form class="rename" id="rename-form" hidden><label>새 닉네임<input name="nickname" maxlength="12" autocomplete="off" placeholder="한글·영문·숫자·밑줄 2~12자"></label><button type="button" data-check>중복 확인</button><p class="rename-note" role="status"></p><button type="submit" disabled>닉네임 바꾸기</button></form>`;
-  if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c)}</button>`).join('')}</div>`;
+  if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c, c.slot + ':' + c.id)}</button>`).join('')}</div>`;
   panel.innerHTML = `<header><div><small>RACKET SHOP</small><h2>라켓 상점</h2></div><span class="coins">🪙 ${(user?.coins ?? 0).toLocaleString()}</span></header>
     <div class="shop-tabs" role="tablist">${SHOP_TABS.map(([k, n]) => `<button role="tab" aria-selected="${k === shopTab}" data-tab="${k}">${n}</button>`).join('')}</div>
-    ${tab[2].length > 1 ? `<div class="shop-sub">${tab[2].map(([k, n]) => `<button aria-pressed="${k === shopSub}" data-sub="${k}">${n}</button>`).join('')}</div>` : ''}${body}`;
+    ${tab[2].length > 1 ? `<div class="shop-sub">${tab[2].map(([k, n]) => `<button aria-pressed="${k === shopSub}" data-sub="${k}">${n}</button>`).join('')}</div>` : ''}${body}${buyBar()}`;
   for (const t of panel.querySelectorAll('[data-tab]')) t.onclick = () => { shopTab = t.dataset.tab; shopSub = ''; renderShop(); };
+  panel.querySelector('[data-buy]')?.addEventListener('click', () => user ? buyItem() : accountPanel('login'));
   for (const t of panel.querySelectorAll('[data-sub]')) t.onclick = () => { shopSub = t.dataset.sub; renderShop(); };
   function tryItem(slot,id,owned,label){
     const current=fitting[slot];
     fitting[slot]=(slot==='head'||slot==='face')&&current===id?null:id;
     if(owned){me.equip[slot]=fitting[slot];saveEquipment();}
+    // Not owned: it stays a preview, and the bar at the bottom offers it for gold.
+    pendingBuy=!owned&&fitting[slot]!==null?{slot,id,label,key:slot+':'+id}:null;
     const scroll=panel.querySelector('.items')?.scrollTop||0;
     renderShop();if(panel.querySelector('.items'))panel.querySelector('.items').scrollTop=scroll;
     avatar?.update(fitting);toast((owned?'장착 · ':'미리보기 · ')+label,1400);
   }
   for(const it of panel.querySelectorAll('[data-eq]')){
     const [slot,id]=it.dataset.eq.split(':');
-    const list=({racket:RACKETS,shoes:SHOES,uniform:UNIFORMS,banner:BANNER_LOOKS,card:PROFILE_LOOKS})[slot] || COSTUMES;
-    const owned=!!(user?.master || list.find(x=>x.id===id)?.owned);
+    const owned=owns(slot+':'+id);
     it.title=owned?'장착':'캐릭터에 미리보기';
     it.classList.toggle('equipped',fitting[slot]===id);
     it.onclick=()=>tryItem(slot,id,owned,it.querySelector('strong').textContent);
   }
   const ticket=panel.querySelector('[data-rename]');
   if(ticket)ticket.onclick=()=>{
-    if(!user?.master){toast(user?'닉네임 변경권은 상점 결제가 열리면 구매할 수 있습니다.':'로그인한 계정만 닉네임을 바꿀 수 있습니다.',2200);return;}
+    // 12-09: 1,000금화, charged when the new nickname is saved (masters free).
+    if(!user){toast('로그인한 계정만 닉네임을 바꿀 수 있습니다.',2200);return;}
+    if(!user.master&&(user.coins??0)<RENAME_TICKET.price){toast('금화가 부족합니다 · '+(RENAME_TICKET.price-(user.coins??0)).toLocaleString()+'금화 더 필요',2200);return;}
     const form=$('rename-form');form.hidden=false;form.nickname.focus();renameForm(form);
   };
   for(const g of panel.querySelectorAll('[data-grip]')){
     const color=g.dataset.grip;g.setAttribute('aria-pressed',String(color===fitting.grip));
-    g.onclick=()=>tryItem('grip',color,user?.master||color===GRIP_COLORS[0],color);
+    g.onclick=()=>tryItem('grip',color,owns('grip:'+color),'그립 '+color);
   }
+}
+// 금화 (12-09): the bar under the shelf for the item being previewed - buy, log in first, or why it cannot be bought yet.
+function buyBar(){
+  if(!pendingBuy)return '';
+  const it=catalogItem(pendingBuy.key);if(!it||ownsItem(user?.owned,it.item,!!user?.master)){pendingBuy=null;return '';}
+  const coins=user?.coins??0,short=it.price-coins,locked=it.minTier>me.tier;
+  const label=!user?'로그인 후 구매':locked?tierName(it.minTier)+'부터 구매':short>0?short.toLocaleString()+'금화 부족':buying?'구매 중…':'구매';
+  return `<div class="buy-bar"><span><b>${esc(pendingBuy.label)}</b><small>🪙 ${it.price.toLocaleString()} · 지금 미리보기 중</small></span><button type="button" data-buy ${user&&(locked||short>0||buying)?'disabled':''}>${label}</button></div>`;
+}
+async function buyItem(){
+  const want=pendingBuy;if(!want||buying)return;buying=true;renderShop();
+  try{
+    const res=await fetch('/api/account/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:want.key})});
+    const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||'구매하지 못했습니다.');
+    await refreshStanding();
+    if(fitting[want.slot]===want.id){me.equip[want.slot]=want.id;saveEquipment();}
+    pendingBuy=null;toast('구매 완료 · '+want.label+' 장착',1800);
+  }catch(err){toast(err.message,2400);}
+  finally{buying=false;if(!$('shop-ui').hidden)renderShop();}
 }
 
 // 닉네임 변경권 (12-06): same 중복 확인 as sign-up, then POST /api/account/nickname.
@@ -669,7 +696,7 @@ function renameForm(form){
     try{
       const res=await fetch('/api/account/nickname',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nickname:checked})});
       const data=await res.json();if(!res.ok)throw Error(data.error||'바꾸지 못했습니다.');
-      await refreshStanding();restoreProfile();renderShop();toast('닉네임을 '+me.name+'(으)로 바꿨습니다.',2000);
+      await refreshStanding();restoreProfile();renderShop();toast('닉네임을 '+me.name+'(으)로 바꿨습니다.'+(user?.master?'':' · '+RENAME_TICKET.price.toLocaleString()+'금화 사용'),2000);
     }catch(err){say(err.message,false);go.disabled=false;}
   };
 }
@@ -1060,8 +1087,17 @@ function showResult(m){
     setTimeout(()=>{if(live())ghost.style.width=Math.max(0,end-m.before.points)+'%';},totalAt+150);
     setTimeout(()=>{if(live()){bar.style.width=end+'%';ghost.style.left=end+'%';ghost.style.width='0%';}},totalAt+1100);
   }
+  showGold(m.gold);
   r.hidden=false;document.body.classList.remove('match-paused');$('result').querySelector('button').focus();
   if(ranked){if(user)user.standing=m.after;me.points=m.after.points;me.tier=m.after.rank;bind();refreshStanding().catch(()=>{});}
+  else if(m.gold&&!m.gold.guest)refreshStanding().catch(()=>{});
+}
+// 금화 (12-09): single play comes with the result; a tournament game's arrives a moment later as its own 'gold' event.
+function showGold(g){
+  const box=$('res-gold');box.hidden=!g;if(!g)return;
+  box.classList.toggle('guest',!!g.guest);
+  $('res-coin').textContent=g.guest?'로그인하면 '+g.total.toLocaleString()+'금화':'+'+g.total.toLocaleString();
+  $('res-coin-parts').textContent=g.guest?'로그인한 계정만 금화를 받습니다.':g.parts.map(([label,v])=>label+' '+(v<0?'−':'+')+Math.abs(v).toLocaleString()).join(' · ');
 }
 addEventListener('message',e=>{
   if(e.origin!==location.origin || !courtFrame || e.source!==courtFrame.contentWindow || e.data?.type!=='minton-court')return;
@@ -1081,6 +1117,7 @@ addEventListener('message',e=>{
   }
   if(m.event==='hud' && scene==='match' && $('result').hidden)renderScore(m);
   if(m.event==='result')showResult(m);
+  if(m.event==='gold'){if(!$('result').hidden)showGold(m);refreshStanding().catch(()=>{});}
   if(m.event==='exit')toPark();
   if(m.event==='failed'){toPark();accountPanel('unavailable');}
 });

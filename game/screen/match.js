@@ -12,6 +12,7 @@ import {gearEffect} from '../rules/simulation.js';
 import {createSwing} from '../racket/swing.js';
 import {CONFIG} from '../racket/config.js';
 import {thirdGuide,strokeArt} from '../guide/guide.js';
+import {singleGold,tourGold} from '../rules/gold.js';
 // Mobile page /m/ (user 2026-11-30): third person only, touch controls, its own saved settings and a court
 // a little narrower than the desktop default so it fits a phone screen.
 // Third person plays a little slower (user 2026-11-30, 4th round: game speed 0.75 -> 0.66) and keeps its own
@@ -224,15 +225,19 @@ keyPanel();
 let progress={rank:0,wins:0},matchId=null,playedRank=0,account=null,saveFailed=false;
 try{progress=career(localStorage);}catch{}
 // Signed-in players keep their tier on the account; guests keep it in this browser.
-async function accountCall(action,body){
+async function accountCall(action,body,full=false){
  const r=await fetch('/api/account/'+action,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
  if(!r.headers.get('Content-Type')?.includes('application/json'))throw Error('offline');
- const data=await r.json();if(!r.ok)throw Error(data.error||'계정 요청 실패');return data.user;
+ const data=await r.json();if(!r.ok)throw Error(data.error||'계정 요청 실패');return full?data:data.user;
 }
 // 12-04 points: the game's score margin goes with the result.
-async function saveResult(id,rank,won,margin){
- if(!account){try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
- try{account=await accountCall('result',{match:id,rank,won,margin});return account.standing;}
+// 금화 (12-09): the score goes too; the server pays and answers with the breakdown. A guest sees what a signed-in
+// player would have got (game/rules/gold.js), marked guest.
+let earned=null;
+async function saveResult(id,rank,won,margin,score){
+ earned=null;const doubles=!settings.singles,[mine,theirs]=score;
+ if(!account){earned={...singleGold({won,mine,theirs,doubles,tier:Math.min(rank,progress.rank)}),guest:true};try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
+ try{const data=await accountCall('result',{match:id,rank,won,margin,score,doubles},true);account=data.user;earned=data.gold??null;return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -353,6 +358,7 @@ if(online){
    if(performance.now()-lastResumeSave>2000){lastResumeSave=performance.now();saveResume();}
   },
   over(m){onlineOver(m);},
+  gold(m){notifyPark('gold',{total:m.total,parts:m.parts});},
   left(m){
    // 12-06 (user): in doubles the one who left is replaced by the AI at the room's average tier; the game goes on.
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
@@ -400,7 +406,9 @@ function onlineOver(m){
   const before={...progress},margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
   let after=applyResult(before,before.rank,m.won,margin);
   if(!account){try{after=recordResult(localStorage,'tour:'+(net?.code??Date.now()),before.rank,m.won,margin);}catch{}}
-  progress=after;notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after});
+  // 금화 (12-09): a signed-in player's comes from the room as {t:'gold'} (handlers.gold); a guest sees the would-be amount.
+  const gold=account||m.forfeit&&!m.won?null:{...tourGold({won:m.won,mine:m.score[0],theirs:m.score[1],tier:before.rank,forfeit:m.forfeit}),guest:true};
+  progress=after;notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after,gold});
  }else notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit});
  matchId=null;onlineStarted=false;clearInput();if(isLocked())document.exitPointerLock();if(net)net.ended=true;
  $('arena').classList.add('lobby');$('match-hud').hidden=true;$('intro').hidden=false;
@@ -1068,8 +1076,8 @@ function hud(){
   const summary=s.score.join(' : ')+' · '+(practice?'AI 연습 '+(settings.target??21)+'점':tiers[rank].name);
   $('intro').querySelector('p').textContent=summary;
   // AI practice never touches the tier record.
-  (practice?Promise.resolve(progress):saveResult(finished,rank,won,Math.abs(s.score[0]-s.score[1]))).then(next=>{
-   notifyPark('result',{score:[...s.score],won,before,after:practice||saveFailed||rank!==previousRank?null:next});
+  (practice?Promise.resolve(progress):saveResult(finished,rank,won,Math.abs(s.score[0]-s.score[1]),s.score)).then(next=>{
+   notifyPark('result',{score:[...s.score],won,before,after:practice||saveFailed||rank!==previousRank?null:next,gold:practice?null:earned});
    progress=next;const promoted=progress.rank>previousRank,demoted=progress.rank<previousRank;
    // 12-04: points moved by the score margin (+ win / - loss), promotion at 100, demotion below 0.
    const moved=Number.isFinite(progress.last)&&rank===previousRank?(progress.last>0?' · +':' · ')+Math.round(progress.last)+'P':'';

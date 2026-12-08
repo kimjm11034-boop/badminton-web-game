@@ -108,9 +108,10 @@ test('nicknames: checked before sign-up, never shared, masters show 아우라 at
   assert.equal((await send('register', { name: 'player_two', password: 'abcdefgh', nickname: '스매시왕' })).status, 409);
   await send('register', { name: 'player_three', password: 'abcdefgh', nickname: 'Smash' });
   assert.equal((await send('register', { name: 'player_four', password: 'abcdefgh', nickname: 'SMASH' })).status, 409);
-  // Only the master can use the rename ticket for now; masters are 아우라, 국가대표, 9999 coins, a year-long session.
+  // 12-09: the rename ticket costs 1,000 금화 - the 500 sign-up gift is not enough (402). Masters rename for free and
+  // are 아우라, 국가대표, 9999 coins, a year-long session.
   const plain = made.headers.get('set-cookie').split(';')[0];
-  assert.equal((await send('nickname', { nickname: '새이름' }, plain)).status, 403);
+  assert.equal((await send('nickname', { nickname: '새이름' }, plain)).status, 402);
   const master = await send('register', { name: 'kimjaemin', password: 'abcd', nickname: '무시됨' });
   assert.match(master.headers.get('set-cookie'), /Max-Age=31536000/);
   const mu = (await master.json()).user;

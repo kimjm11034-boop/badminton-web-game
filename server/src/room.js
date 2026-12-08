@@ -19,7 +19,10 @@
 //   /seat?account= for that account's seat key (GET /api/match/active) so the player can take the seat on any device.
 import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
+import {ownsItem} from '../../game/rules/gold.js';
+import {isMaster} from '../../game/rules/masters.js';
 import {career} from './accounts.js';
+import {payTour} from './gold.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
 // 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
@@ -70,6 +73,10 @@ export class Room {
     const player = {ws, key: crypto.randomUUID(), seen: Date.now(), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
       ready: this.cfg.quick && url.searchParams.get('ready')!=='manual', input: {x: 0, y: 0, boost: 1}};
     player.rank=Number(request.headers.get('X-Player-Rank'))||0;this.seats.set(seat, player);
+    // 금화 상점 (12-09): what this account bought, so a racket or shoes it does not own cannot be brought into the game.
+    if (player.account && this.env.DB) player.owned = Promise.all([
+      this.env.DB.prepare('SELECT item FROM owned_items WHERE account = ?').bind(player.account).all().then(r => r.results.map(x => x.item)),
+      this.env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(player.account).first().then(r => isMaster(r?.name))]).catch(() => [[], false]);
     this.listen(seat, ws);
     ws.send(JSON.stringify({t: 'hello', seat, resume: player.key, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick}));
     this.broadcast({t: 'lobby', ...this.info()});
@@ -141,7 +148,13 @@ export class Room {
       if(!p.account&&!this.game&&Number.isInteger(m.guestRank)&&m.guestRank>=0&&m.guestRank<8&&p.rank!==m.guestRank){
         p.rank=m.guestRank;this.broadcast({t:'lobby',...this.info()});
       }
-      this.gears ??= {}; this.gears[seat] = gearStats({racket: String(m.racket ?? ''), shoes: String(m.shoes ?? '')}); if (this.settings) this.settings.gears = this.gears; return; }
+      // Only items the player owns (12-09); anything else plays as the starter racket / basic shoes.
+      const want = {racket: String(m.racket ?? ''), shoes: String(m.shoes ?? '')};
+      Promise.resolve(p.owned ?? [[], false]).then(([owned, master]) => {
+        const kit = Object.fromEntries(Object.entries(want).map(([k, id]) => [k, ownsItem(owned, k + ':' + id, master) ? id : '']));
+        this.gears ??= {}; this.gears[seat] = gearStats(kit); if (this.settings) this.settings.gears = this.gears;
+      });
+      return; }
     if (m.t === 'ready') { p.ready = true; this.broadcast({t: 'lobby', ...this.info()}); this.maybeStart(); return; }
     if (!this.game || this.over) return;
     const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
@@ -261,6 +274,24 @@ export class Room {
       }
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
+    if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now);
+  }
+  // 금화 (12-09): tournament games pay each signed-in player who stayed (the one who left gets nothing). The tier gap is
+  // the other team's average tier minus their own team's (an AI seat counts at the room's AI tier). Each player gets
+  // their own breakdown as {t:'gold'} after 'over'.
+  async payGold(score, winnerTeam, leftSeat, now) {
+    const ai = this.averageRank(), id = this.ctx.id.toString();
+    const teamRank = t => { const seats = this.cfg.doubles ? [t * 2, t * 2 + 1] : [t * 2];
+      return seats.reduce((sum, x) => sum + (this.seats.has(x) ? Number(this.seats.get(x).rank) || 0 : ai), 0) / seats.length; };
+    for (const [seat, p] of this.seats) {
+      if (!p?.account || seat === leftSeat) continue;
+      const team = seat >> 1;
+      try {
+        const gold = await payTour(this.env.DB, p.account, {room: id, won: team === winnerTeam, mine: score[team], theirs: score[1 - team],
+          rank: Number(p.rank) || 0, gap: teamRank(1 - team) - teamRank(team), forfeit: leftSeat != null}, now);
+        if (gold && p.ws) try { p.ws.send(JSON.stringify({t: 'gold', ...gold})); } catch {}
+      } catch (e) { console.error('tour gold:', e.message); }
+    }
   }
   // D1 active_games: which room each signed-in player is in (another device finds it there).
   listActive() {

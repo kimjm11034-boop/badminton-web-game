@@ -487,6 +487,7 @@ sequenceDiagram
 | 장비 | `astra-equipment` | `player_data` |
 | 플레이 횟수(신청서 번호) | 브라우저 기록 | D1 `play_entries` |
 | 온라인 전적 | 없음 | D1 `online_results` |
+| 금화 · 산 품목 (12-09) | 없음(경기 뒤 "로그인하면 ○○금화"만 표시) | D1 `gold_log`(잔액 = 합계), `owned_items` |
 
 - 로그인 세션: 쿠키 `astra_session`(30일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
 - **로그인 유지** (12-06, 사용자 "각 유저들 로그인 저장"): 로비가 열릴 때마다 부르는 `GET /api/account/me`가 세션 기한을 다시 30일(마스터 1년)로 늘리고 쿠키를 새로 보낸다(하루 한 번까지). 한 달에 한 번 이상 들어오는 사람은 그 기기에서 다시 로그인할 일이 없다. 로그인 기록은 계정마다 최근 20회가 `logins`에 남는다. 만료된 세션은 로그인할 때마다 지운다(`sessions(expires)` 색인, 0006).
@@ -494,9 +495,9 @@ sequenceDiagram
   - 규칙(`game/rules/nickname.js`): 한글·영문·숫자·밑줄 2~12자, 대소문자 구분 없이 **중복 불가**(DB 유일 인덱스). `게스트…`, `코치님`, `파트너`, `아우라` 같은 게임이 쓰는 말은 금지.
   - 가입: 아이디·닉네임·비밀번호 입력 → **중복 확인**(`GET /api/account/nickname?name=`) 통과한 닉네임 그대로여야 가입 버튼이 켜진다. 서버가 가입 때 한 번 더 확인한다(409).
   - 화면 이름: `/api/account/me`의 `nickname`. 방·대기열·공원 티켓 이름도 서버가 닉네임으로 넣는다(`sessionAccount`). 게스트가 보낸 이름도 닉네임 규칙을 따라야 한다.
-  - 닉네임 변경권(상점 기타): `POST /api/account/nickname {nickname}`. 상점 결제가 아직 없어 지금은 마스터만 쓸 수 있다(나머지 403).
+  - 닉네임 변경권(상점 기타): `POST /api/account/nickname {nickname}`. 12-09부터 **1,000금화**를 바꾸는 순간 낸다(마스터 무료). 금화가 모자라면 402, 바뀌지 않는다.
 - 개발자 마스터 계정 `game/rules/masters.js`(kimjaemin, kimjaemin1):
-  - 닉네임 **아우라**(DB `nickname`이 NULL이면 아우라, 변경권으로 바꿀 수 있고 `아우라`를 넣으면 되돌림), 등급 **국가대표 100P 고정**(`career`), 코인 **9,999**, 모든 상점 품목 보유.
+  - 닉네임 **아우라**(DB `nickname`이 NULL이면 아우라, 변경권으로 바꿀 수 있고 `아우라`를 넣으면 되돌림), 등급 **국가대표 100P 고정**(`career`), 금화 **9,999**(장부에 쓰지 않는 표시값), 모든 상점 품목 보유.
   - 자동 로그인: 한 기기에서 한 번 로그인하면 세션이 1년 유지되어 다음부터 자동으로 들어간다. 비밀번호 없이 마스터로 들어가는 길은 만들지 않았다(누구나 마스터가 될 수 있기 때문).
   - 비밀번호 최소 길이는 아이디에 따라 다르다(`minPassword`: 마스터 4자, 그 외 8자). 서버(`server/src/accounts.js`)와 로비 로그인 창(`lobby/home.js`, 아이디를 입력하는 동안 `minLength` 갱신)이 같은 규칙을 쓴다. 4자는 `MASTER_ACCOUNTS`의 두 아이디로 로그인할 때만 허용되고, 새 계정 만들기 창은 항상 8자다. 12-07 전에는 로그인 창이 항상 8자를 요구해 마스터가 브라우저에서 막혔다.
 
@@ -510,9 +511,9 @@ sequenceDiagram
 
 장착값은 장비와 같이 `astra-equipment`의 `banner`, `card`에 저장되고 계정이면 `player_data`로 동기화된다. 상점 단축키 1~4.
 
-### 금화 (2026-12-09 사용자 확정 설계, 구현 전)
+### 금화 (2026-12-09 사용자 확정 설계, 같은 날 구현)
 
-화면 이름은 **금화**(지금 화면의 '코인'을 바꾼다). PC 웹·모바일 웹·앱 모두 같은 규칙이다. 금화와 구매는 서버(D1)가 처리한다.
+화면 이름은 **금화**. PC 웹·모바일 웹·앱 모두 같은 규칙이다. 금화와 구매는 서버(D1)가 처리한다.
 
 **버는 곳**: 싱글 정규전(AI) 단식·복식, 대회 출전(자동 매칭) 단식·복식. 친구 대전·AI 연습·헌볼 레슨은 없음. 로그인하지 않은 손님은 금화 없음(경기 후 "로그인하면 ○○금화" 안내). 가입 축하금 500.
 
@@ -543,6 +544,28 @@ sequenceDiagram
 - 시그니처 배너·카드: 자강조 이상만 살 수 있음(자강 2,000 · 실업 3,000 · 국가대표 4,000). 산 뒤에는 강등돼도 계속 쓴다. 디자인은 UI/UX 작업공간 Claude 담당(12-09 사용자 지시).
 - 보류: 경기 입장 연출, 공원 존재감(상위 선수 게시판 등) - 나중에 함께 제작.
 
+**구현 (12-09)**
+
+| 파일 | 하는 일 |
+|---|---|
+| `game/rules/gold.js` | 금액 계산(`singleGold`, `capSingle`, `tourGold`), 상수(배율·축하금·월급), 한국 시간 하루·한 달 경계, 상점 품목 가격표(`catalogItem`: `racket:` `shoes:` `uniform:` `banner:` `card:` `head:` `face:` `grip:<색>`, `rename`), `ownsItem`. 서버·로컬 서버·화면이 같이 쓴다 |
+| `server/src/gold.js` | 장부(`gold_log`). `balance`, `settle`(가입·승급·월급 지급), `paySingle`, `payTour`, `buy`, `payRename` |
+| `server/src/accounts.js` | `me`·모든 응답의 `user`에 `coins`(잔액), `owned`(산 품목) 추가. `result`가 금화 지급, `buy` 추가, `nickname`이 금화 결제 |
+| `server/src/room.js` | 대회 출전 경기가 끝나면(`finish` → `payGold`) 남아 있던 로그인 선수마다 지급하고 `{t:'gold', total, parts}`를 보낸다. 상점 장비는 산 것만 경기에 반영(안 산 라켓·신발은 기본으로) |
+| `lobby/accounts.mjs` | 로컬 서버도 같은 `server/src/gold.js`를 쓴다(node:sqlite를 D1 모양으로 감싼 어댑터) |
+| `game/screen/match.js` | 싱글 정규전 결과에 `score`·`doubles`를 같이 보내고 받은 `gold`를 결과로 넘김. 대회 출전은 `gold` 메시지를 공원에 전달. 손님은 받을 금액을 계산만 해서 `guest: true`로 넘김 |
+| `lobby/park.js`, `index.html`, `lobby/park.css` | 결과 카드 아래 금화 줄(합계 + 항목), 상점 보유·가격·급수 잠금 표시, 미리보기 중인 품목의 구매 바, 닉네임 변경권 금화 결제 |
+
+- **한 번만 지급**: `gold_log`는 `UNIQUE(account, ref)`. ref는 `signup`, `promote:<급수>`, `salary:<YYYY-MM>`, `single:<경기 id>`, `tour:<방 id>`, `buy:<품목>`, `rename:<시각>`. 같은 경기 결과를 두 번 보내도 한 번만 들어간다.
+- **잔액** = `gold_log` 합계. 구매·닉네임 변경은 "잔액이 가격 이상일 때만 쓰는" 조건부 INSERT와 품목 기록을 한 트랜잭션(`db.batch`)으로 처리해 두 번 눌러도 마이너스가 되지 않는다. 오류: 없는 품목 400, 급수 부족 403, 이미 보유 409, 금화 부족 402.
+- **늦게 지급(정산)**: 가입 축하금, 승급 축하금(지금 급수까지 아직 안 받은 것 전부), 지난달 월급은 `me`를 부를 때(`settle`) 빠진 것을 넣는다. 월급의 "4판"은 지난달 `gold_log`의 `tour-win`·`tour-loss` 행 수, 급수는 지난달 말까지의 `ranked_log`로 계산한 급수다.
+- **싱글 결과 검사**: `score = [내 점수, 상대 점수]`가 0~30 정수, 큰 쪽이 11 이상, `won`과 맞아야 지급한다. 급수 배율은 `min(경기한 급수, 지금 급수)`.
+- **대회 출전**: 급수는 입장 때의 급수, 급수 차는 상대 팀 평균 − 우리 팀 평균(AI 자리는 방의 AI 급수). 오늘의 첫 승은 오늘 `tour-win`이 없을 때, 연승은 최근 대회 행을 거꾸로 센다. 나간 사람은 금화 없음(대회 행도 안 남아 월급 판수에도 안 들어감).
+- **반올림**: 항목마다 반올림하고 합계는 항목의 합(화면의 항목을 더하면 합계와 같다).
+- **상점 화면**: 산 품목·무료 기본 품목은 '보유', 나머지는 가격, `minTier`가 있는 품목은 급수가 모자라면 '🔒 ○○부터'. 안 산 품목을 누르면 캐릭터에 입혀 보고 아래 구매 바가 뜬다(손님: 로그인 후 구매, 모자람: ○○금화 부족). 사면 바로 장착. 그립 색은 첫 색 무료, 나머지 200.
+- **아직 안 한 것**: 급수 보상 7개(`lobby/catalog.js`) 열기, 시그니처 배너·카드 품목(UI/UX 작업공간 Claude 작업 중 - `gear.js` 품목에 `minTier`를 넣으면 가격표·잠금·구매가 그대로 동작).
+- 시험: `tests/gold.test.mjs`(금액 표, 하루 한도, 가격표, 한국 시간, 로컬 장부: 가입 500·한 번만 지급·구매·402/409/400·닉네임 결제·승급 축하금, 월급).
+
 ---
 
 ## 11. 서버 API·소켓·DB 레퍼런스
@@ -552,11 +575,12 @@ sequenceDiagram
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트 |
-| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
+| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
-| `POST /api/account/nickname` | `{nickname}` | 닉네임 변경(현재 마스터만), `{user}` |
-| `POST /api/account/result` | `{match, rank, won, margin}` | 싱글 정규전 결과 → `ranked_log`, `standing` |
+| `POST /api/account/nickname` | `{nickname}` | 닉네임 변경, 1,000금화(마스터 무료, 모자라면 402), `{user}` |
+| `POST /api/account/result` | `{match, rank, won, margin, score:[내, 상대], doubles}` | 싱글 정규전 결과 → `ranked_log`, `standing`. 금화 지급 → `{user, gold:{total, parts}}`(이미 받았거나 점수가 안 맞으면 `gold: null`) |
+| `POST /api/account/buy` | `{item}` 예: `racket:thunder`, `grip:#e23b3b` | 금화로 품목 구매 → `{user}`. 400 없는 품목 · 401 손님 · 403 급수 부족 · 409 이미 보유 · 402 금화 부족 |
 | `GET/POST /api/account/data` | JSON(최대 32KB) | 설정·장비 저장 |
 | `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
 | `POST /api/room/create` | `{target, doubles, name}` | `{code, ticket, ws}` |
@@ -571,7 +595,7 @@ sequenceDiagram
 
 | 경로 | 받는 곳 | 클라이언트 → 서버 | 서버 → 클라이언트 |
 |---|---|---|---|
-| `/ws/room/:code?t=` · `?resume=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping`, `bye` | `hello`(`resume` 키, 재접속이면 `resumed`), `lobby`, `start`, `state`, `over`, `left`, `away`, `back`, `error`, `pong` |
+| `/ws/room/:code?t=` · `?resume=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping`, `bye` | `hello`(`resume` 키, 재접속이면 `resumed`), `lobby`, `start`, `state`, `over`, `gold`(대회 출전, 그 선수의 금화 `{total, parts}`), `left`, `away`, `back`, `error`, `pong` |
 | `/ws/queue?mode=&target=&t=` | Queue DO(`global`/`park-15`) | `"ping"` | `matched {code, ticket, ws}`, 대기 상태 |
 | `/ws/park?t=&device=&rank=&points=` | Park DO(`main`) | `chat`, `challenge`, `reply`, `"ping"` | `welcome`, `join`, `leave`, `chat`, `challenge`, `reply`, `slow`, `full`, `"pong"` |
 
@@ -598,6 +622,8 @@ sequenceDiagram
 | `ranked_log` | account, match, rank, won, at, margin | 등급 기록(싱글 정규전 `match`=경기 id, 대회 출전 `tour:<room id>`) | 0002, 0003 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
 | `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
+| `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, buy, rename | 0008 |
+| `owned_items` | account, item, at | 금화로 산 품목 | 0008 |
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
@@ -607,6 +633,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-09 | Claude | 금화 구현: `game/rules/gold.js`, `server/src/gold.js`, D1 0008(`gold_log`, `owned_items`), `/api/account/buy`, 결과 카드 금화 줄, 상점 구매 바, 닉네임 변경권 1,000금화, 대회 `gold` 메시지. 운영 반영 전 `npm run db:remote` 필요 |
 | 2026-12-09 | Claude | 금화 설계 확정(사용자): 10절 '금화' - 버는 곳, 한 판 금액, 급수 배율, 급수 차이 보정, 싱글 하루 한도(초과분 절반), 승급 축하금·월급·시그니처 배너·카드. 구현 전 |
 | 2026-12-08 | Claude | 배포(사용자 지시): main `1616b1b`(휴대폰 세로 파워 게이지 오른쪽 위). Worker 변경 없음. 운영 360×748에서 위치 y 127~333 확인 |
 | 2026-12-08 | Claude | 휴대폰 세로 경기 화면: 파워 게이지를 왼쪽 위 가로 줄에서 오른쪽 가운데 세로 게이지로(사용자가 표시한 자리). 가로 화면·PC 그대로 |

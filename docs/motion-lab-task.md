@@ -2590,3 +2590,17 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 구현하지 않음. writer: Claude.
 - 사용자 확정(12-09): 금액 표 그대로, 급수 차이 보정 4줄 모두 채택, 싱글 하루 한도 (나) 3,000 초과분 절반, 싱글 복식 80%·손님 금화 없음·가입 축하금 500, 시그니처 배너·카드는 강등돼도 계속 사용(가격 자강 2,000·실업 3,000·국가대표 4,000), 이름 '금화'. 설계 전체는 DEVELOPER_GUIDE 10절 '금화'.
 - 사용자 지시: 시그니처 배너·카드 디자인은 UI/UX 작업공간(albacore, 브랜치 `kimjm11034-boop/ui-ux-3d-redesign`) Claude에게 맡김 → SendMessage로 전달(아래 담당 구분). 금화 로직(서버·DB·구매·지급)은 이 작업공간 Claude.
+
+## 2026-12-09 금화 구현 (Claude, 사용자 지시 "금화 기능 구현 진행해")
+
+- 기준선: DEVELOPER_GUIDE 10절 '금화'(사용자 확정 설계). 구현 내용은 같은 절 '구현 (12-09)'.
+- 새 파일: `game/rules/gold.js`(금액·가격표), `server/src/gold.js`(장부·구매), `server/migrations/0008_gold.sql`(`gold_log`, `owned_items`), `tests/gold.test.mjs`.
+- 수정: `server/src/accounts.js`(me에 coins·owned, result 금화, buy, 닉네임 1,000금화), `server/src/room.js`(대회 `payGold`, 산 장비만 반영), `lobby/accounts.mjs`(로컬 서버 같은 장부), `game/screen/match.js`(점수·복식 전송, gold 전달, 손님 미리 계산), `lobby/park.js`·`index.html`·`lobby/park.css`(결과 카드 금화 줄, 상점 보유·가격·잠금·구매 바, 닉네임 결제), `tests/lobby.test.mjs`(닉네임 변경 403 → 402), 문서 DEVELOPER_GUIDE·SYSTEMS.
+- 검증:
+  - `npm test` 136/136, `wrangler deploy --dry-run` 번들 통과, `tools/build-playtest.mjs` 통과(gold.js 포함).
+  - 로컬 Worker(8787, 로컬 D1에 0008 적용) + dev 서버 5174: 가입 500 → 싱글 복식 15:9 승 +104 → 유니폼 구매 → 썬더 1,800 402 → 닉네임 402 확인.
+  - 대회 출전 두 계정 자동 매칭 → 한 명 나감: 남은 쪽 `gold` 메시지 `기권승 기본 150`, 나간 쪽 0.
+  - 헤드리스(임시 프로필) 화면: 상점 구매 바(PC·360×748), 실제 구매 1,800 차감 후 '보유', 결과 카드 금화 줄(로그인 +156 항목, 손님 "로그인하면 46금화").
+- 안 한 것: 급수 보상 7개(`lobby/catalog.js`) 열기, 시그니처 배너·카드(UI/UX Claude 작업 중), 끝까지 친 대회 경기 지급(점수 계산은 단위 시험으로만 확인).
+- 운영 반영 순서(사용자 승인 필요): 원격 D1 `npm run db:remote`(0008) → Worker 배포 → main. 순서가 바뀌면 운영 Worker가 없는 테이블을 읽어 계정 화면이 실패한다.
+- 로컬 5173 dev 서버는 2시간 제한으로 꺼짐(운영 Worker 연결). 5174(로컬 Worker 연결)는 실행 중. writer: Claude.

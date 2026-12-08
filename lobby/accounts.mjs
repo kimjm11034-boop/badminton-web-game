@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { tiers, replay, rankedRecord, legacyEvents } from '../game/rules/ranks.js';
 import { isMaster, minPassword } from '../game/rules/masters.js';
 import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '../game/rules/nickname.js';
+import { balance, ownedItems, settle, paySingle, buy, payRename } from '../server/src/gold.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -49,6 +50,28 @@ export function createAccounts(file) {
   } catch {}
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_nickname ON accounts(nickname)');
   db.exec("INSERT OR IGNORE INTO play_entries SELECT account,match FROM ranked_wins UNION SELECT account,match FROM ranked_log;");
+  // 금화 (12-09, same as server/migrations/0008_gold.sql).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gold_log (
+      id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), amount INTEGER NOT NULL,
+      reason TEXT NOT NULL, ref TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(account, ref)
+    );
+    CREATE INDEX IF NOT EXISTS gold_owner ON gold_log(account, reason, at);
+    CREATE TABLE IF NOT EXISTS owned_items (
+      account INTEGER NOT NULL REFERENCES accounts(id), item TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, item)
+    );
+  `);
+  // The gold ledger (server/src/gold.js) speaks the D1 API; this gives node:sqlite the same shape.
+  const d1 = {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => st.run(...a), now: () => st.run(...a) }) };
+    },
+    async batch(list) {
+      db.exec('BEGIN IMMEDIATE');
+      try { const out = list.map(q => q.now()); db.exec('COMMIT'); return out; } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+  };
   const attempts = new Map();
   function throttle(ip) {
     const now = Date.now();
@@ -57,24 +80,26 @@ export function createAccounts(file) {
     attempts.set(ip, usage);
     if (++usage.count > 25) deny(429, '잠시 후 다시 시도해 주세요.');
   }
-  function career(account) {
+  function career(account, until = Number.MAX_SAFE_INTEGER) {
     const wins = tiers.map(() => 0);
     for (const row of db.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account=? GROUP BY rank').all(account))
       if (tiers[row.rank]) wins[row.rank] = row.n;
-    const log = db.prepare('SELECT rank, won, margin FROM ranked_log WHERE account=? ORDER BY at, rowid').all(account);
+    const log = db.prepare('SELECT rank, won, margin FROM ranked_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until);
     const events=[...legacyEvents(wins), ...log.map(e => ({ rank: e.rank, won: !!e.won, margin: e.margin ?? undefined }))];
     const standing = replay(events);
     if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(standing, { rank: tiers.length - 1, points: 100 });
     return {standing,record:rankedRecord(events)};
   }
-  function profile(account) {
+  async function profile(account) {
     const row = db.prepare('SELECT name, nickname FROM accounts WHERE id=?').get(account);
     const user = { name: row.name, nickname: displayName(row) };
     user.logins = db.prepare('SELECT at FROM logins WHERE account=? ORDER BY id DESC LIMIT 5').all(account).map(row => row.at);
     Object.assign(user,career(account));
     user.plays = db.prepare('SELECT count(*) AS n FROM play_entries WHERE account=?').get(account).n;
     user.master = isMaster(user.name);
-    user.coins = user.master ? MASTER_COINS : 0;
+    if (!user.master) await settle(d1, account, user.standing.rank, Date.now(), async to => career(account, to).standing.rank);
+    user.coins = user.master ? MASTER_COINS : await balance(d1, account);
+    user.owned = user.master ? [] : await ownedItems(d1, account);
     return user;
   }
   async function readJson(req) {
@@ -98,14 +123,14 @@ export function createAccounts(file) {
       const tokenHash = digest(token);
       const now = Date.now();
       const session = db.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').get(tokenHash, now);
-      if (req.method === 'GET' && action === 'me') return reply(200, { user: session ? profile(session.account) : null });
+      if (req.method === 'GET' && action === 'me') return reply(200, { user: session ? await profile(session.account) : null });
       if (req.method === 'GET' && action === 'nickname') {
         const nickname = cleanNickname(url.searchParams.get('name')), problem = nicknameProblem(nickname);
         if (problem) return reply(200, { available: false, message: problem });
         const taken = db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname);
         return reply(200, taken ? { available: false, message: '이미 사용 중인 닉네임입니다.' } : { available: true, message: '사용할 수 있는 닉네임입니다.' });
       }
-      if (!['register', 'login', 'logout', 'result', 'play', 'nickname'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+      if (!['register', 'login', 'logout', 'result', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
       if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
       if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -132,16 +157,31 @@ export function createAccounts(file) {
         const old = db.prepare('SELECT 1 FROM ranked_wins WHERE account=? AND match=?').get(session.account, result.match);
         const margin = Number.isInteger(result.margin) && result.margin >= 0 && result.margin <= 30 ? result.margin : null;
         if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now, margin);
-        return reply(200, { user: profile(session.account) });
+        // 금화 (12-09): same rule as server/src/accounts.js.
+        let gold = null;
+        const mine = result.score?.[0], theirs = result.score?.[1];
+        if (!old && [mine, theirs].every(v => Number.isInteger(v) && v >= 0 && v <= 30) && result.won === mine > theirs && Math.max(mine, theirs) >= 11
+          && !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name))
+          gold = await paySingle(d1, session.account, { match: result.match, won: result.won, mine, theirs, doubles: result.doubles === true, rank: Math.min(result.rank, career(session.account, now).standing.rank) }, now);
+        return reply(200, { user: await profile(session.account), gold });
+      }
+      if (action === 'buy') {
+        if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
+        const { item } = (await readJson(req)) ?? {};
+        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) await buy(d1, session.account, item, career(session.account).standing.rank, now);
+        return reply(200, { user: await profile(session.account) });
       }
       if (action === 'nickname') {
+        // 12-09: paid with gold (1,000); masters change it for free.
         if (!session) deny(401, '로그인이 필요합니다.');
-        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) deny(403, '닉네임 변경권이 필요합니다.');
+        const paying = !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name);
         const nickname = cleanNickname((await readJson(req))?.nickname), back = nickname === MASTER_NICKNAME;
         if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
         if (!back && db.prepare('SELECT 1 FROM accounts WHERE nickname=? AND id<>?').get(nickname, session.account)) deny(409, '이미 사용 중인 닉네임입니다.');
-        db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account);
-        return reply(200, { user: profile(session.account) });
+        if (paying && back) deny(400, '사용할 수 없는 닉네임입니다.');
+        if (paying) await payRename(d1, session.account, nickname, now);
+        else db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account);
+        return reply(200, { user: await profile(session.account) });
       }
       throttle(req.socket.remoteAddress);
       const data = await readJson(req);
@@ -174,7 +214,7 @@ export function createAccounts(file) {
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
       cookie(fresh, age);
-      reply(registering ? 201 : 200, { user: profile(account.id) });
+      reply(registering ? 201 : 200, { user: await profile(account.id) });
     } catch (error) {
       if (!error.status) console.error('Account service:', error.message);
       reply(error.status || 500, { error: error.status ? error.message : '계정 요청을 처리하지 못했습니다.' });
