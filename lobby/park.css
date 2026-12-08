@@ -1010,7 +1010,7 @@ html[data-device=touch] .id-card .lanyard::after{transform:rotate(-13deg);filter
 }
 /* 가로로 눕힌 폰: 신청서를 오른쪽으로 붙여 왼쪽 위 시설 제목과 겹치지 않게 */
 @media (orientation:landscape){
-  html[data-device=touch] .board-wrap{left:auto;right:max(12px,env(safe-area-inset-right));transform:translateY(-50%);width:min(580px,calc(100vw - 270px - env(safe-area-inset-left)))}
+  html[data-device=touch] .board-wrap{left:auto;right:max(12px,env(safe-area-inset-right));top:50%;bottom:auto;transform:translateY(-50%);width:min(580px,calc(100vw - 270px - env(safe-area-inset-left)))}
 }
 /* 도장: 종이 안쪽에 찍히게 (종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였다) */
 html[data-device=touch] .stamp{right:36px;top:62px;padding:7px 12px;border-width:3px;font-size:24px}
@@ -1052,3 +1052,27 @@ html[data-device=touch] .stamp{right:36px;top:62px;padding:7px 12px;border-width
 
 /* 12-08: top colour of each season's continued sky (park-mobile-full*.webp), shown above the art on very tall screens */
 html[data-season=spring]{--sky-top:#433e85}html[data-season=summer]{--sky-top:#034697}html[data-season=autumn]{--sky-top:#553a76}html[data-season=winter]{--sky-top:#203d93}
+
+/* 12-08 (user): 휴대폰·앱 레슨 접수 AI 연습 - 한 화면에 보이게, 고르기 쉽게. PC는 그대로.
+   종목은 단식|복식 한 줄 토글 + '15점 고정' 표시, 조는 4칸 × 2줄 버튼, 조 설명은 아래 요약 한 곳에서. */
+html[data-device=touch] .lesson-board .paper-head{gap:10px;padding-bottom:8px}
+html[data-device=touch] .lesson-board .paper-head .emblem{width:34px;height:34px}
+html[data-device=touch] .lesson-board .paper-head .emblem .ico{width:18px;height:18px}
+html[data-device=touch] .lesson-board .paper-head h2{font-size:17px}
+html[data-device=touch] .lesson-board .field:has(.detail.open)>.opts>.opt{min-height:0;padding:8px 12px}
+html[data-device=touch] .lesson-board .field:has(.detail.open)>.opts>.opt small{display:none}
+html[data-device=touch] .lesson-board .detail-inner{padding:10px}
+html[data-device=touch] .fmt-row{display:flex;align-items:center;gap:8px}
+html[data-device=touch] .fmt-row .opt{flex:1;min-height:0;padding:9px 6px;align-items:center;justify-content:center}
+html[data-device=touch] .fmt-row .opt strong{font-size:16px}
+html[data-device=touch] .fmt-row .fixed-pill{flex:none;flex-direction:column;gap:1px;padding:5px 10px!important;line-height:1.1;white-space:nowrap}
+html[data-device=touch] .fmt-row .fixed-pill b{font-size:16px!important}
+html[data-device=touch] .fmt-row .fixed-pill .lock{margin:0;font-size:14px}
+html[data-device=touch] .lesson-board .tiers{grid-template-columns:repeat(4,1fr);gap:12px 5px;margin-top:12px}
+html[data-device=touch] .lesson-board .tiers .opt{padding:8px 2px 7px;gap:1px}
+html[data-device=touch] .lesson-board .tiers .opt strong{font-size:13.5px;letter-spacing:-.04em;white-space:nowrap}
+html[data-device=touch] .lesson-board .tiers .opt small{font-size:10.5px}
+html[data-device=touch] .lesson-board :is(.tiers,.fmt-row) .opt[aria-checked=true]::after{display:none}
+html[data-device=touch] .lesson-board .tier-blurb{display:none}
+html[data-device=touch] .lesson-board .summary{margin-top:8px;font-size:12.5px}
+html[data-device=touch] .lesson-board .tiers .opt.mine::before{white-space:nowrap;top:-9px;padding:0 6px;font-size:9.5px;line-height:15px}

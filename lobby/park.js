@@ -470,7 +470,7 @@ const LESSON_SHOTS = [['smash', '스매시', 'attack', '높은 공을 내리꽂�
 const lesson = {kind: null, fmt: 'singles', tier: 1, shots: []};
 function lessonBoard() {
   Object.assign(lesson, {kind: null, fmt: 'singles', tier: me.tier, shots: []});
-  $('board-wrap').innerHTML = `<div class="board" id="board"><div class="clip"></div><div class="paper">
+  $('board-wrap').innerHTML = `<div class="board lesson-board" id="board"><div class="clip"></div><div class="paper">
     ${paperHead('레슨 접수', 'MINTON ACADEMY', '오늘의 레슨')}
     <div class="field"><h3><i>1</i>레슨 방식</h3><div class="opts" role="radiogroup" aria-label="레슨 방식">
       ${optHtml({key: 'kind', val: 'ai', title: 'AI 연습', sub: '조를 골라 AI와 실전처럼 연습하세요!', kbd: '1'})}
@@ -509,7 +509,7 @@ function renderLessonDetail() {
   const box = $('detail-in'), K = shotKeys();
   if (lesson.kind === 'ai') {
     box.innerHTML = `<div class="detail-inner">
-      <div class="opts" role="radiogroup" aria-label="종목" style="--n:3">${optHtml({key: 'fmt', val: 'singles', title: '단식', kbd: '3'})}${optHtml({key: 'fmt', val: 'doubles', title: '복식', kbd: '4'})}
+      <div class="opts fmt-row" role="radiogroup" aria-label="종목" style="--n:3">${optHtml({key: 'fmt', val: 'singles', title: '단식', kbd: '3'})}${optHtml({key: 'fmt', val: 'doubles', title: '복식', kbd: '4'})}
         <div class="fixed-pill" style="padding:8px 12px"><b style="font-size:18px">15점</b><span class="lock">고정</span></div></div>
       <div class="tiers" role="radiogroup" aria-label="AI 난이도">${tiers.map((t, i) => `<button class="opt${i === me.tier ? ' mine' : ''}" role="radio" aria-checked="false" data-k="tier" data-v="${i}"><strong>${t.name}</strong><small>${['입문', '기초', '중급', '중상', '상급', '최상급', '프로', '최강'][i]}</small></button>`).join('')}</div>
       <p class="tier-blurb" id="tier-blurb">${tiers[lesson.tier].blurb}</p></div>`;
