@@ -2573,3 +2573,9 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
   - 5번 `05-profile.png` 선수증(메달 카드). 문구는 실제 기능만: 승급 보상(엠블럼·테두리)은 아직 잠긴 미리보기라 쓰지 않음.
   - 그래픽 이미지 `feature-1024x500.png`: 데스크톱 공원 원화 + 로고 + "공원에서 시작하는 모바일 배드민턴" + AI 연습·친구 대전·온라인 대회.
   - 로컬 dev 서버가 꺼져 있어 다시 켬(MWG_WORKER = 운영 Worker). 게임 코드 변경 없음.
+
+## 2026-12-09 Shuttle Park 로고 B안 통합 (Claude, 다른 세션 핸드오프)
+- 받은 것: bonefish 워크트리(`kimjm11034-boop/improve-shuttlecock-graphic`, 미커밋)의 새 로고 - 실제 셔틀콕 비율·비행 궤적 리본 2가닥·크림 골드 글자, 737×244 투명 PNG(79 KB, 이전 464×148 39 KB). 사용자 확정 B안(핸드오프 기록 기준).
+- 반영(staging 작업 사본, 커밋 안 함): `lobby/park/shuttlepark-logo.png` 교체, `index.html` 55행 `?v=2`(1일 캐시 무효화). CSS(`.logo` 너비 고정, 높이 auto)는 그대로 - 비율 3.13 → 3.02라 높이만 약간 늘어남.
+- 확인: npm test 130/130, build-playtest 통과, 로컬 PC 1280×720 공원에서 좌상단 188×62로 선명하게 표시·콘솔 오류 0. 휴대폰 화면은 아직 안 봄.
+- 다음: 사용자가 localhost:5173에서 확인 → 커밋·staging/운영 배포는 사용자 지시 대기. writer: Claude.
