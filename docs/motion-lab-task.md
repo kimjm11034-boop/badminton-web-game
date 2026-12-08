@@ -2549,3 +2549,4 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - PC 1280×800 레슨 접수 화면 예전과 같음 확인(`data-device=pointer`).
 - 검증: `npm test` 130/130.
 - writer: Claude.
+- 배포(사용자가 staging에서 확인 후 "배포해"): main `c5baca0` push → Vercel 약 10초 뒤 반영(`shuttlepark.vercel.app`, 예전 주소 `badminton-web-game.vercel.app` 모두 새 park.css). 서버 코드 변경 없어 Worker 재배포 없음. 운영 360×748 터치: 498 / 498, 실패 요청·콘솔 오류 0.
