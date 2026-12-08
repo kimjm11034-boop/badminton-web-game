@@ -13,9 +13,12 @@ const MOBILE = s => s === 'spring' ? '/lobby/park/park-mobile.webp' : `/lobby/pa
 
 // 목적지(체육관·아카데미·상점) 외관 포스터·문 열림 영상·실내. 봄은 원래 파일, 다른 계절은 <곳>-<계절>.
 // 실내는 체육관·상점은 계절과 상관없이 같고, 아카데미만 창밖 나무가 바뀐다.
-export function destArt(k, s = document.documentElement.dataset.season || seasonOf()) {
-  const tag = s === 'spring' ? '' : '-' + s, base = '/lobby/park/' + k + tag;
-  return {poster: base + '-0.jpg', film: base + '.mp4', inside: '/lobby/park/' + k + (k === 'lesson' ? tag : '') + '-in.jpg'};
+// 12-08 (user): a phone held upright gets the -tall versions (720 × 1600): the whole 16:9 picture at 30% of the height,
+// the rest filled with the same picture blurred, so nothing is cut off. Made by tools/make-tall-media.py.
+export const tallArt = () => document.documentElement.dataset.device === 'touch' && matchMedia('(orientation:portrait)').matches;
+export function destArt(k, s = document.documentElement.dataset.season || seasonOf(), tall = tallArt()) {
+  const tag = s === 'spring' ? '' : '-' + s, base = '/lobby/park/' + k + tag, t = tall ? '-tall' : '';
+  return {poster: base + t + '-0.jpg', film: base + t + '.mp4', inside: '/lobby/park/' + k + (k === 'lesson' ? tag : '') + t + '-in.jpg'};
 }
 export function initSeason({lobby, img}) {
   const asked = new URLSearchParams(location.search).get('season');

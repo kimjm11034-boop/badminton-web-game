@@ -451,3 +451,10 @@ dialog :focus-visible{outline-color:#ffe3a5}
    colour (--c), so it is filled with that one colour. (match.js also draws the full gauge once while loading.) */
 #power-gauge .pg-bar s{background:var(--c)!important;background-size:auto!important}
 #power-gauge.ready .pg-bar s{background:#ff3a30!important}
+/* 12-08 (user): phone/app match header - help (?) · settings (gear) · pause as three round touch buttons, big enough
+   for a thumb, instead of the desktop keyboard / sliders icons. */
+body.mobile header nav{gap:8px}
+body.mobile header nav button{width:46px;min-width:46px;height:46px;padding:0;border-radius:50%;background:#0d1820b8;border:1px solid #ffffff2e;
+  box-shadow:0 4px 14px #0006;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+body.mobile header nav button .icon{width:22px;height:22px;stroke-width:2}
+body.mobile header nav button:active{background:#d7f65a;color:#10201a;border-color:#d7f65a}

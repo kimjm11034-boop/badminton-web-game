@@ -986,3 +986,28 @@ body:has(#match.is-on) :is(#lobby,#dest){display:none}
 .paper{max-height:calc(100svh - 84px)}
 .board-wrap{max-height:calc(100svh - 24px)}
 @media (max-width:820px),(max-aspect-ratio:1/1){.paper{max-height:74svh}}
+
+/* ───────── 12-08 (user): 휴대폰·앱 화면 (html[data-device=touch], index.html 머리 스크립트가 붙임). PC 웹은 그대로. ───────── */
+/* 키보드 안내(Esc · Enter · 숫자 키)는 숨긴다. 휴대폰은 화면의 뒤로 버튼과 휴대폰 뒤로가기 버튼으로 돌아간다. */
+html[data-device=touch] kbd{display:none}
+/* 선수증 아래 버튼: 세 개를 한 줄로, 글자가 세로로 꺾이지 않게 */
+html[data-device=touch] .profile-actions{width:min(440px,calc(100vw - 24px));bottom:max(18px,env(safe-area-inset-bottom));gap:8px}
+html[data-device=touch] .profile-actions button{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;padding:13px 8px;font-size:14px}
+/* 메달 줄: 한 줄 대신 두 줄이 목에서 내려와 고리 한 점에서 만난다 (V자) */
+html[data-device=touch] .id-card .lanyard{background:none;box-shadow:none}
+html[data-device=touch] .id-card .lanyard::before,html[data-device=touch] .id-card .lanyard::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:100%;
+  transform-origin:50% 100%;background:url(/lobby/park/ribbon.png) top/100% auto repeat-y;box-shadow:inset 6px 0 10px rgba(0,0,0,.35),inset -6px 0 10px rgba(0,0,0,.35)}
+html[data-device=touch] .id-card .lanyard::before{transform:rotate(13deg)}
+html[data-device=touch] .id-card .lanyard::after{transform:rotate(-13deg);filter:brightness(.86)}
+/* 신청서·레슨 접수: 제목 바로 아래부터, 아래쪽은 LAB 버튼 자리를 비운다 */
+@media (orientation:portrait){
+  html[data-device=touch] .board-wrap{top:calc(150px + env(safe-area-inset-top));bottom:auto;max-height:none}
+  html[data-device=touch] .paper{max-height:calc(100svh - 150px - env(safe-area-inset-top) - 98px)}
+}
+/* 도장: 종이 안쪽에 찍히게 (종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였다) */
+html[data-device=touch] .stamp{right:36px;top:62px;padding:7px 12px;border-width:3px;font-size:24px}
+/* 설정: 터치 조작 안내 */
+.touch-help{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
+.touch-help li{display:flex;gap:10px;align-items:baseline;padding:9px 12px;border-radius:10px;background:#ffffff0d;font-size:13px;color:#c9d4e4;line-height:1.45}
+.touch-help b{flex:none;width:44px;color:#d7f65a;font-weight:800}
+#set-body .touch-edit{width:100%;margin:0;padding:12px 14px;border:1px solid #8ab5bb;border-radius:10px;background:#1b4553;color:#fff;font-weight:800}

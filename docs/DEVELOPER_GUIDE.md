@@ -157,12 +157,28 @@ flowchart TD
 
 | 단계 | 파일 | 요점 |
 |---|---|---|
-| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile.webp`·`park-mobile-<계절>.webp`(cover). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름. 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
+| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile.webp`·`park-mobile-<계절>.webp`(cover). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름(휴대폰 세로는 `-tall` 판, 아래 '휴대폰 화면'). 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
 | 신청서 | `park.js` `arenaBoard`·`lessonBoard` | 종목(단식/복식) → 방식(싱글/멀티) → 멀티 방식(친구/대회). 제출 시 도장 → 입장 영상 |
 | 경기 | `park.js` `mountCourt` → iframe `play/`(PC) 또는 `m/`(모바일) → `game/screen/match.js` | 공원이 iframe에 `park-start`를 보내면 시작. 코트는 신청 단계에서 미리 띄워 둔다 |
 | HUD·결과 | `match.js` `notifyPark` → `park.js` `message` 이벤트 | `{type:'minton-court', event:'ready'|'room'|'started'|'hud'|'result'|'exit'|…}` |
 | 선수 배너 | `match.js` `placeParkLabels` → `park.js` `park-player-anchors` | 아래 참고 |
 | 매치 로딩 | `lobby/park-vs.js` `showMatchLoading`, `park.js` `matchLoading` | 아래 참고 |
+
+### 휴대폰 화면 (2026-12-08, 앱과 모바일 웹 공통)
+
+사용자 결정(12-08): **앱과 모바일 웹은 같은 화면, PC 웹은 그대로**. 공원 페이지(`index.html`)는 머리 스크립트가 `<html data-device="touch">`를 붙이고(규칙은 `park.js` `touchCourt`와 같음: `?device=touch` 또는 `(pointer:coarse) and (hover:none)`), 휴대폰 전용 CSS는 모두 `html[data-device=touch]` 아래(`park.css` 맨 끝 블록)에 있다. 경기 화면 `m/`은 원래 휴대폰 전용이라 그대로 고친다.
+
+| 항목 | 휴대폰에서 | 어디 |
+|---|---|---|
+| 시설 그림·영상 | 세로로 들면 `-tall` 판(720×1600): 16:9 그림 전체를 화면 폭에 맞춰 높이 30% 자리에 두고, 위아래는 같은 그림을 흐리게 채움. 대회장·레슨장·상점 × 사계절의 문 열림 영상(`<곳>[-계절]-tall.mp4`), 외관(`-tall-0.jpg`), 실내(`-tall-in.jpg`) | `park-season.js` `tallArt`·`destArt`, 만들기 `tools/make-tall-media.py`(ffmpeg) |
+| 폰 돌리기 | 시설 안에서 세로↔가로가 바뀌면 그림을 맞는 판으로 바꿈 | `park.js` `matchMedia('(orientation:portrait)')` |
+| 신청서·레슨 접수 | 세로에서 제목 바로 아래(150px)부터, 아래는 LAB 버튼 자리를 비움 | `park.css` |
+| 도장 | 종이 안쪽에 작게(종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였음) | `park.css` `.stamp` |
+| 키 안내 | `kbd`(Esc·Enter·숫자·샷 키) 숨김. 돌아가기는 화면의 뒤로 버튼·폰 뒤로가기 | `park.css` |
+| 선수증 | 아래 버튼 세 개 한 줄, 메달 줄은 두 줄이 고리 한 점에서 만나는 V자 | `park.css` `.lanyard::before/::after` |
+| 설정 | 키 설정·'기본 키로 되돌리기' 대신 터치 조작 안내 + 버튼 위치 설정, 저장 안내는 쉬운 말로. 경기 중 설정도 같은 창 | `park.js` `renderSettings` |
+| 안내 문구 | LAB 노트의 '마우스·드래그' 문구, 상점 '드래그해서 돌려 보기'를 터치 말로 | `park.js` |
+| 경기 상단 버튼 | 조작법 `circle-help`(?) · 설정 `settings`(톱니) · 일시정지, 46px 둥근 버튼 | `m/index.html`, `court.css`, `vendor/lucide/court.svg` |
 
 ### 매치 로딩 화면 (2026-12-06)
 
@@ -267,7 +283,7 @@ PC는 **키보드만** 쓴다. 마우스 조작은 2026-12-06 사용자 지시�
 | 메뉴 | Esc | Ⅱ 버튼 |
 
 - 키 바꾸기: 설정 → 키 설정 (`settings.keys`, 로그인 시 계정에도 저장).
-- 모바일 버튼 위치: 설정 → 버튼 위치 편집 (`game/screen/touch-layout.js`).
+- 모바일 버튼 위치: 설정 → 터치 버튼 위치 설정 (`game/screen/touch-layout.js`). 휴대폰 설정 창에는 키 설정 대신 터치 조작 안내가 나온다(12-08).
 - 대시 곡선: 0.3초 동안 사인 곡선으로 최대 2.1배(`match.js` `dashInput`). 키보드·터치·온라인 공통.
 - 조작 안내 창: `game/guide/guide.js` `thirdGuide`. 상세 규칙: [`docs/keyboard-controls.md`](keyboard-controls.md).
 
@@ -546,6 +562,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-08 | Claude | 휴대폰 화면(앱·모바일 웹 공통, PC 그대로): `html[data-device=touch]`, 시설 영상·그림 세로판 30개(`-tall`, `tools/make-tall-media.py`)와 회전 시 교체, 신청서·레슨 접수 위로, 도장 종이 안쪽, 키 안내 숨김, 선수증 버튼 한 줄·V자 메달 줄, 설정은 터치 조작 안내(키 설정 없음), 터치 문구, 경기 상단 아이콘(? · 톱니 · 일시정지). 4절 '휴대폰 화면' |
 | 2026-12-08 | Claude | Android 앱(`app/`, Capacitor 8): 웹 주소를 여는 방식(서버·계정 통일), 정식·테스트 앱 두 개(flavor `prod`/`staging`, 테스트 앱은 PC 개발 서버 전환), 전체 화면·세로/가로 자동 회전·뒤로가기·진동·오프라인 안내·화면 꺼짐 방지·글자 크기 고정. 웹은 `park.js` `nativeApp`, `match.js` `buzz`·`park-back`만 추가(브라우저에서는 동작 없음). Worker `ALLOWED_ORIGINS`에 staging 주소. 공원 안내 문구 `#toast`를 모든 화면 밖으로 옮김(시설 화면 안에 있어 공원에서 보이지 않던 문제). 에뮬레이터에서 실행·서버 전환·뒤로가기·회전·진동·오프라인 확인. 문서 `docs/APP.md` |
 | 2026-12-08 | Claude | 게임 이름을 Shuttle Park로: 탭 제목·앱 이름(manifest)·공원 로고(`shuttlepark-logo.png`, 캐시 때문에 새 파일 이름)·모바일/복식 상단·경기장 광고판·'SHUTTLE PARK ARENA/OPEN'·선수 카드 뒷면·README. 저장 키(`minton-*`)·Worker 이름(`mwg-server`)·아이콘 파일명은 기록·주소 보존을 위해 유지, 레슨장 '민턴 아카데미'는 그림 간판과 맞춰 유지(사용자 결정). 개인정보 처리방침의 로그인 유지 기간을 실제 서버 값(30일, 접속 때 연장)으로 고침. README 스크린샷 교체, GitHub 저장소 소개·홈페이지 주소, Vercel 프로젝트 이름 `shuttlepark` |
 | 2026-12-07 | Claude | 공개 주소 `shuttlepark.vercel.app` 추가(예전 주소 유지), Worker `ALLOWED_ORIGINS`에 새 주소, GitHub 저장소 이름 `shuttlepark`. 실험실 `motion-lab/`은 GitHub에서 제외(로컬 전용) |

@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
 <link rel="stylesheet" href="/lobby/park.css">
-<script>/* 12-07: pick this month's park art before anything loads, so only that season is downloaded (lobby/park-season.js keeps it in step). */
+<script>/* 12-07: pick this month's park art before anything loads, so only that season is downloaded (lobby/park-season.js keeps it in step).
+   12-08: data-device="touch" marks phones and the app (same rule as touchCourt in park.js); the mobile-only CSS hangs off it. */
 {const q=new URLSearchParams(location.search).get('season'),m=new Date().getMonth()+1,S=['spring','summer','autumn','winter'],
 s=S.includes(q)?q:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter',d=document.documentElement,
 wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/'+(s==='spring'?'park-mobile':'park-mobile-'+s)+'.webp',
 portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
-d.dataset.season=s;d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
+d.dataset.season=s;d.dataset.device=new URLSearchParams(location.search).get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches?'touch':'pointer';d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
 l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;document.head.append(l);}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/lobby/home.css"></head>
 <body>

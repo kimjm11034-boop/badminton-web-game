@@ -61,10 +61,11 @@ function saveEquipment(){localStorage.setItem('astra-equipment',JSON.stringify(m
 $('lab-fab').onclick=()=>{
   const notes=$('lab-notes');notes.hidden=!notes.hidden;$('lab-fab').setAttribute('aria-expanded',String(!notes.hidden));
   const entries={
-    lobby:['배드민턴 공원','간판을 눌러 입장하세요. 프로필에 마우스를 올리면 대회 현황을 보고, 선수증을 뒤집으면 최근 다섯 경기 기록을 확인할 수 있습니다.'],
+    // 12-08 (user): phones and the app get touch wording (no mouse, no keys; the back button steps back).
+    lobby:['배드민턴 공원',touchCourt?'간판을 눌러 입장하세요. 프로필을 누르면 선수증과 대회 현황이 열리고, 선수증을 눌러 뒤집으면 최근 다섯 경기 기록을 볼 수 있습니다. 뒤로가기 버튼으로 한 단계씩 돌아갑니다.':'간판을 눌러 입장하세요. 프로필에 마우스를 올리면 대회 현황을 보고, 선수증을 뒤집으면 최근 다섯 경기 기록을 확인할 수 있습니다.'],
     arena:['대회 신청','단식과 복식 모두 15점 단판입니다. 내 등급 정규전, 친구 방 코드, 자동 매칭 중 한 가지를 선택하세요.'],
     lesson:['민턴 아카데미','AI 연습은 초심부터 국가대표까지 선택할 수 있습니다. 헌볼 레슨은 체크한 순서로 진행하며 세 번 받아치면 다음 샷으로 넘어갑니다.'],
-    shop:['라켓 상점','장비를 누르면 내 선수에게 착용한 모습을 볼 수 있습니다. 드래그로 캐릭터를 돌려 보세요. 보유한 장비는 경기에 적용됩니다.'],
+    shop:['라켓 상점',`장비를 누르면 내 선수에게 착용한 모습을 볼 수 있습니다. ${touchCourt?'캐릭터를 손가락으로 밀어 돌려 보세요':'드래그로 캐릭터를 돌려 보세요'}. 보유한 장비는 경기에 적용됩니다.`],
     match:['경기 화면','내 선수는 민트색, 파트너는 주황색으로 표시됩니다. 타구 판정과 경기 기록은 실제 랠리에 맞춰 표시됩니다.']
   };
   const [title,body]=entries[scene==='dest'?dest:scene];$('notes-body').innerHTML='<h4>'+title+'</h4><p>'+body+'</p>';
@@ -88,6 +89,7 @@ const marginToPromote = (points=me.points) => Array.from({length:15},(_,i)=>i+1)
 const incoming=new URLSearchParams(location.search);
 const touchCourt=incoming.get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches;
 const STORE = touchCourt?'astra-mobile-settings':'astra-third-settings';
+if(touchCourt)document.querySelector('.stage-cap span').textContent='밀어서 돌려 보기';
 const KEY_ACTIONS = [['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더'], ['place', '놓기', '드롭 · 커트 · 헤어핀'], ['dash', '대시', ''], ['jump', '점프', ''],
   ['up', '앞', '네트 쪽'], ['down', '뒤', ''], ['left', '왼쪽', ''], ['right', '오른쪽', '']];
 const DEFAULT_KEYS = {lift: 'KeyQ', attack: 'KeyW', place: 'KeyE', dash: 'ShiftLeft', jump: 'Space', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight'};
@@ -284,6 +286,12 @@ function openDoor() {
     film.play().catch(onStall);
   });
 }
+// 12-08: turning a phone swaps the door/inside pictures between the upright (-tall) and the wide versions.
+matchMedia('(orientation:portrait)').addEventListener?.('change', () => {
+  if (scene !== 'dest' || !dest || document.documentElement.dataset.device !== 'touch') return;
+  if (film.paused && !film.currentTime) prepareDoor(dest);
+  else if (film.paused || film.ended) { inside.src = destArt(dest).inside; inside.classList.add('on'); }
+});
 $('back').onclick = () => backOne();
 function backOne() {
   if (!$('result').hidden) return toPark();
@@ -733,7 +741,15 @@ function openSettings() {
 function renderSettings() {
   const st = readSettings(), k = keymap(), acts = KEY_ACTIONS;
   const range = (name, label, min, max, def, fmt) => { const v = st[name] ?? def; return `<label class="range"><span>${label}</span><input type="range" min="${min}" max="${max}" step=".05" value="${v}" data-range="${name}" data-fmt="${fmt}"><output>${fmt === 'x' ? Number(v).toFixed(2) + '×' : Math.round(v * 100) + '%'}</output></label>`; };
-  $('set-body').innerHTML = `
+  // 12-08 (user): phones and the app have no keyboard - instead of the key list they get the touch controls explained
+  // and the button layout editor; the storage line is said in plain words.
+  const touchSec = `<section class="set-sec touch-sec"><h3>터치 조작<small>버튼 위치는 직접 옮길 수 있어요</small></h3>
+      <ul class="touch-help"><li><b>이동</b>왼쪽 아래 원을 밀어 움직입니다. 같은 방향으로 두 번 밀면 대시.</li>
+      <li><b>공격</b>스매시 · 드라이브 · 푸시</li><li><b>올리기</b>클리어 · 언더 · 롱 서브</li><li><b>놓기</b>드롭 · 커트 · 헤어핀 · 숏 서브</li><li><b>점프</b>높은 콕을 잡을 때</li></ul>
+      <button type="button" class="touch-edit" data-touch-edit>터치 버튼 위치 설정</button></section>`;
+  $('set-body').innerHTML = touchCourt ? `${touchSec}
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
+    <div class="set-foot"><span>설정은 이 기기에 저장되고, 로그인하면 계정에도 함께 저장됩니다.</span></div>` : `
     <section class="set-sec"><h3>키 설정<small>칸을 누르고 바꿀 키를 누르세요 · 겹치면 서로 바뀜</small></h3>
       <div class="keymap">${acts.map(([a, n, sub]) => `<div class="kb${['attack', 'lift', 'place'].includes(a) ? ' shot' : ''}"><span>${n}${sub ? `<small>${sub}</small>` : ''}</span><button data-bind-key="${a}" class="${rebinding === a ? 'listening' : ''}">${rebinding === a ? '키 입력…' : esc(keyLabel(k[a]))}</button></div>`).join('')}</div>
       <p class="key-note${keyNote ? ' warn' : ''}">${keyNote || '경기 화면의 설정과 같은 곳에 저장됩니다. 로비에서 바꾸면 경기에도 바로 적용됩니다.'}</p></section>
@@ -748,16 +764,14 @@ function renderSettings() {
     more.onclick=()=>{ $('settings').hidden=true;courtFrame.contentWindow.postMessage({type:'park-settings-advanced'},location.origin);courtFrame.focus();};
     links.prepend(more);
   }
-  if(touchCourt){
-    const edit=document.createElement('button');edit.type='button';edit.textContent='터치 버튼 위치 설정';edit.onclick=editTouchLayout;
-    $('set-body').prepend(edit);
-  }
+  $('set-body').querySelector('[data-touch-edit]')?.addEventListener('click',editTouchLayout);
   $('set-body').append(links);
   for (const b of $('set-body').querySelectorAll('[data-bind-key]')) b.onclick = () => { rebinding = rebinding === b.dataset.bindKey ? null : b.dataset.bindKey; keyNote = ''; renderSettings(); };
   for (const r of $('set-body').querySelectorAll('[data-range]')) r.oninput = () => {
     writeSettings({[r.dataset.range]: Number(r.value)}); r.nextElementSibling.textContent = r.dataset.fmt === 'x' ? Number(r.value).toFixed(2) + '×' : Math.round(r.value * 100) + '%';
   };
-  $('set-body').querySelector('[data-reset]').onclick = () => { writeSettings({keys: {}}); rebinding = null; keyNote = '기본 키로 되돌렸습니다.'; renderSettings(); };
+  const reset = $('set-body').querySelector('[data-reset]');
+  if (reset) reset.onclick = () => { writeSettings({keys: {}}); rebinding = null; keyNote = '기본 키로 되돌렸습니다.'; renderSettings(); };
 }
 function editTouchLayout(){
   const dialog=document.createElement('dialog');dialog.className='touch-editor';

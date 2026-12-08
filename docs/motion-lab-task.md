@@ -2481,3 +2481,13 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 에뮬레이터 확인(사용자 지시, 디스크 여유 14.5 GB 확인 뒤): emulator + `system-images;android-36;default;x86_64`(0.84 GB), AVD `shuttle`(Pixel 7, 데이터 2 GB), WHPX 가속. 테스트 앱으로 확인한 것 - 실행(staging 공원, 전체 화면), 서버 메뉴·PC 서버(`10.0.2.2:5173`) 전환·staging 복귀, 공원 뒤로가기 안내, 상점 → 뒤로 → 공원, 가로 회전(가로 공원 그림), 경기 중 뒤로 → 일시정지 → 뒤로 → 계속, 내 서브에 진동 호출(LIGHT), 오프라인 시작 → 안내 화면 → 재연결 시 자동 복귀.
 - 확인 중 고친 것: ① `offline.html`에 Capacitor 연결이 없음(Capacitor가 오류 페이지에 주입 안 함) → `ShuttleAppPlugin` 삭제, `MainActivity`에 `window.ShuttleNative` WebMessageListener(`https://localhost`만). ② 서버 전환(recreate) 뒤 시스템 바가 보임 → `onResume`에서 다시 숨김. ③ 공원 안내 문구가 안 보임: `#toast`가 `#dest`(투명) 안에 있었음 → `index.html` 맨 아래로, `position:fixed; z-index:90`(웹 공원에서도 보이게 됨). ④ 경기 iframe의 Capacitor 호출은 앱에 닿지 않음 → `window.top`의 Capacitor 사용. ⑤ 서브가 PERFECT로 읽혀 강한 진동 → 서브는 LIGHT. ⑥ 재연결 시 'online' 직후 실패 → 4초마다 서버 응답 확인 후 열기.
 - 발견, 고치지 않음: 앱에서 AI 연습을 시작하면 경기가 일시정지 메뉴가 열린 채로 시작됨(경기 iframe의 blur → `blurPause`로 추정, 모바일 웹에서도 같은지 미확인).
+
+## 2026-12-08 · Claude · 휴대폰 화면 12가지 수정 (앱·모바일 웹 공통, 사용자 요청)
+
+- 사용자 결정: 앱과 모바일 웹은 같은 화면, PC 웹은 그대로. 요청 12가지(배경·영상 잘림, 선수증 버튼, 메달 줄 2줄, 설정 설명, 신청서·레슨 접수 위로, 키 안내, 상점 그림, 레슨·대회 배경, 도장 잘림, 경기 상단 아이콘, 경기 설정의 키 설정).
+- 구분: `index.html` 머리 스크립트가 `html[data-device=touch]`(park.js `touchCourt`와 같은 규칙). 휴대폰 CSS는 `park.css` 맨 끝 블록. `m/`은 원래 휴대폰 전용.
+- 그림·영상: `tools/make-tall-media.py`(ffmpeg)로 `lobby/park/`에 세로판 30개 - 대회장·레슨장·상점 × 사계절 영상(720×1600, 각 0.76~0.84 MB, 원본 1.3~1.5 MB보다 작음)·외관 그림, 실내 그림 6장. 16:9 그림 전체를 높이 30% 자리에, 위아래는 흐리게 채움. `park-season.js` `tallArt`/`destArt`가 휴대폰 세로에서 고르고, 시설 안에서 폰을 돌리면 `park.js`가 바꿈.
+- 화면: 신청서·레슨 접수를 제목 아래 150px부터(아래 LAB 자리 비움), 도장은 종이 안쪽(종이 밖 짙은 판에서 곱하기 색이 사라져 잘려 보였음), `kbd` 숨김, 선수증 버튼 한 줄, 메달 줄 V자(`::before/::after`, ribbon.png), 설정은 터치 조작 안내 + 버튼 위치 설정(키 설정·되돌리기 없음, 저장 안내 쉬운 말), LAB 노트·상점 문구 터치 말로, 경기 상단 `circle-help`·`settings`(Lucide, ISC) 46px 둥근 버튼. 경기 중 설정은 공원 설정 창을 쓰므로 함께 해결(경기 화면 자체 키 패널은 원래 모바일에서 숨김).
+- 검증: `npm test` 129/129. 에뮬레이터(테스트 앱 → PC 개발 서버)에서 대회 신청서·레슨 접수·도장·문 열림 영상·상점 외관·상점 실내·선수증·설정·경기 상단 확인, 가로 회전 시 넓은 판, 세로 복귀 시 `-tall` 판으로 바뀜 확인. `data-device`는 PC 브라우저에서 `pointer`라 PC 화면 변화 없음.
+- 그대로 남은 것: 앱에서 AI 연습이 일시정지 메뉴가 열린 채 시작됨(이전에 발견, 이번 범위 밖). 가로 폰에서 레슨 제목이 신청서와 조금 겹침(이전부터).
+- writer: Claude.
