@@ -2621,3 +2621,6 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 구현: `game/rules/ladder.js`, `server/migrations/0009_ranking.sql`(ranking_log, `DELETE FROM ranked_log WHERE match LIKE 'tour:%'`), `server/src/accounts.js`(`ladder`, profile `ranking`, 상점 잠금·혜택 기준), `server/src/index.js`(공원·방 헤더 = 랭킹), `server/src/room.js`(ranking_log 기록, 손님 브라우저 급수 안 받음, 명단 `guest`), `lobby/accounts.mjs`, `game/screen/match.js`(대회 결과 = applyLadder, guestRank 제거), `lobby/home.js`(계정 창 랭킹 카드 + 싱글 카드), `lobby/park.js`(me.tier = 랭킹, me.single = 싱글, 결과 카드 rankingRows, 손님 표시), `lobby/park-live.js`(손님 표시), 테스트 `tests/ladder.test.mjs`, `tests/tour-rank.test.mjs`.
 - 검증: npm test 141/141, build-playtest·wrangler dry-run 통과. 로컬 Worker 8797 + dev 5174(5173·8787·8788은 다른 작업공간 server-stabilization의 서버가 사용 중이라 건드리지 않음. 처음 시험 요청 1회가 그쪽 8787 로컬 DB로 들어가 시험 계정 2개가 남음): 대회 기권승 → 이긴 쪽 랭킹 초심 48.8P·싱글 0P 그대로, 진 쪽 0P. 화면 PC 1280×800·휴대폰 360×748: 계정 창 두 카드, 선수 카드 랭킹 포인트, 결과 카드 '승리 포인트 +19 / 급수 보정 C조 ×1.15 +2.8'.
 - 운영 반영 전 필요(사용자 승인): 원격 D1 0009(예전 대회 기록 삭제 포함) → Worker 배포 → main. writer: Claude.
+- 12-11 추가(사용자): 계정 창의 싱글 카드 삭제, 랭킹 카드 문구 '랭킹 급수 · 대회 출전'. 싱글 급수는 게임 안에서만 확인.
+- 운영 배포(사용자 "배포해"): 원격 D1 0009(예전 대회 행 0건이라 지운 것 없음) → Worker Version `a6579dc4` → main `977b9c5`. 운영 PC·휴대폰 공원 실패 요청 0, 손님 배지 '손님'.
+- 다음: 설계 묶음 제안(급수 혜택 확정 + 일일·주간 미션 + 금화 소모처 + 랭킹 시즌) → 사용자 결정 후 구현. 그다음 데이터 집계(개발자 화면), 신고·채팅·문의, 클럽.
