@@ -4,7 +4,10 @@
 //   singles: seats 0 (first in) and 2.
 //   doubles: seats 0, 2, 1, 3 in joining order - team A = seats 0 and 1, team B = seats 2 and 3. Seats nobody took
 //            are played by the AI.
-//   friend room (invite code): starts when everyone in the room pressed ready and at least two are in.
+//   friend room (invite code): starts when every seat is taken and everyone pressed ready. QA-03 (12-11 hotfix): a
+//            doubles room no longer starts as soon as two are ready - the third and fourth friend were shut out
+//            (4001 full). With two or three in, the host (the one in the room longest) can ask to start now
+//            ({t:'start_now'}); it then starts once everyone present is ready, and the empty seats are AI.
 //   quick match (queue.js): starts as soon as the matched players are in (or after 12 s with two or more).
 //   AI seats play at the average tier of the people in the room (user 12-06). In doubles, a player who leaves while
 //   their partner stays is replaced by that AI and the game goes on; only the leaver is recorded as a forfeit loss.
@@ -44,9 +47,12 @@ export class Room {
     ctx.blockConcurrencyWhile(async () => { const c = await ctx.storage.get('cfg'); if (c) { this.exists = true; this.cfg = c; } });
   }
   get order() { return this.cfg.doubles ? [0, 2, 1, 3] : [0, 2]; }
+  // The friend room's host: whoever has been in the room longest (seat order breaks a tie).
+  get host() { let best; for (const s of this.order) { const p = this.seats.get(s); if (p && (best === undefined || p.joined < this.seats.get(best).joined)) best = s; } return best ?? null; }
   info() {
     return {exists: this.exists, players: this.order.filter(s => this.seats.has(s)).map(s => ({seat: s, name: this.seats.get(s).name, rank:this.seats.get(s).rank, guest: !this.seats.get(s).account, ready: this.seats.get(s).ready, away: !!this.seats.get(s).away})),
-      started: !!this.game, over: this.over, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick, capacity: this.order.length};
+      started: !!this.game, over: this.over, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick, capacity: this.order.length,
+      host: this.host, startNow: !!this.startNow};
   }
   async fetch(request) {
     const url = new URL(request.url);
@@ -69,7 +75,7 @@ export class Room {
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
     if (seat === undefined || this.over || this.game || !this.exists) { ws.send(JSON.stringify({t: 'error', message: '방이 가득 찼거나 이미 시작한 경기입니다.'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
-    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
+    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), joined: (this.joins = (this.joins ?? 0) + 1), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
       ready: this.cfg.quick && url.searchParams.get('ready')!=='manual', input: {x: 0, y: 0, boost: 1}};
     player.rank=Number(request.headers.get('X-Player-Rank'))||0;this.seats.set(seat, player);
     // 금화 상점 (12-09): what this account bought, so a racket or shoes it does not own cannot be brought into the game.
@@ -135,7 +141,8 @@ export class Room {
       else if (present.length < 2 && waited > QUICK_WAIT_MS * 2) { this.over = true; this.broadcast({t: 'error', message: '상대가 들어오지 않아 매칭을 취소했습니다. 다시 찾아 주세요.'}); clearInterval(this.waitTimer); this.waitTimer = null; }
       return;
     }
-    if (present.length >= 2 && present.every(p => p.ready)) this.start();
+    if (present.length < 2 || !present.every(p => p.ready)) return;
+    if (present.length >= this.order.length || this.startNow) this.start();
   }
   message(seat, raw) {
     const p = this.seats.get(seat); if (!p || typeof raw !== 'string' || raw.length > 4096) return;
@@ -153,6 +160,11 @@ export class Room {
       });
       return; }
     if (m.t === 'ready') { p.ready = true; this.broadcast({t: 'lobby', ...this.info()}); this.maybeStart(); return; }
+    // QA-03: only the host of a friend room, before the start; pressing it also counts as the host's ready.
+    if (m.t === 'start_now') {
+      if (this.cfg.quick || this.game || this.over || seat !== this.host) return;
+      p.ready = true; this.startNow = true; this.broadcast({t: 'lobby', ...this.info()}); this.maybeStart(); return;
+    }
     if (!this.game || this.over) return;
     const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
     if (m.t === 'input') {
@@ -227,7 +239,7 @@ export class Room {
       // so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing had to
       // cover the long gaps.
       this.lastSnap = now; this.broadcastRaw(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
-      if (s.phase === 'over') this.finish(null);
+      if (s.phase === 'over') this.keep(this.finish(null));
     };
     this.timer = setTimeout(round, SNAP_MS);
   }
@@ -240,14 +252,18 @@ export class Room {
       plan: s.plan ? {actor: s.plan.actor, humans: s.plan.humans ? Object.fromEntries(Object.entries(s.plan.humans).map(([k, v]) => [k, pick(v, ['x', 'y', 'z', 'at', 'standX', 'standY'])])) : {}} : null,
       players: s.players.map(p => pick(p, PLAYER_KEYS)), lastShot: pick(s.lastShot, SHOT_KEYS)};
   }
+  // QA-01 (12-11 hotfix): everything finish() needs from the room is fixed here, before the first await - the
+  // seats, the AI tier and each team's average tier. A leaver's seat is deleted right after this call (leave), and
+  // the winner may close the tab as soon as 'over' arrives; reading this.seats after the D1 write paid nobody.
   async finish(leftSeat) {
     if (this.over && this.recorded) return;
+    const roster = [...this.seats.entries()], ai = this.averageRank();
     this.reportCourt(false);
     this.over = true; clearTimeout(this.timer); this.timer = null;
     const s = this.game?.s, score = s ? s.score : [0, 0];
     // Team 0 = seats 0 and 1, team 1 = seats 2 and 3. A player who leaves forfeits for the team.
     const winnerTeam = leftSeat != null ? 1 - (leftSeat >> 1) : score[0] > score[1] ? 0 : 1;
-    this.unlistActive([...this.seats.values()].map(p => p.account));
+    this.unlistActive(roster.map(([, p]) => p.account));
     this.overMsg = JSON.stringify({t: 'over', score, winnerTeam, winnerSeat: winnerTeam ? 2 : 0, forfeit: leftSeat != null});
     this.broadcastRaw(this.overMsg);
     if (this.recorded || !s) return; this.recorded = true;
@@ -256,7 +272,7 @@ export class Room {
     // player's result goes into ranked_log at their own current tier, with the score margin (a forfeit counts as the
     // full target margin for the one who left), so points, promotion and demotion follow game/rules/ranks.js.
     const margin = leftSeat != null ? this.cfg.target : Math.abs(score[0] - score[1]);
-    for (const [seat, p] of this.seats) {
+    for (const [seat, p] of roster) {
       if (!p?.account) continue;
       const won = (seat >> 1) === winnerTeam ? 1 : 0;
       rows.push(this.env.DB.prepare('INSERT INTO online_results(room, account, won, score, at) VALUES(?,?,?,?,?)')
@@ -268,16 +284,17 @@ export class Room {
           .bind(p.account, this.ctx.id.toString(), won, margin, now));
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
-    if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now);
+    if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now, roster, ai);
   }
   // 금화 (12-09): tournament games pay each signed-in player who stayed (the one who left gets nothing). The tier gap is
   // the other team's average tier minus their own team's (an AI seat counts at the room's AI tier). Each player gets
   // their own breakdown as {t:'gold'} after 'over'.
-  async payGold(score, winnerTeam, leftSeat, now) {
-    const ai = this.averageRank(), id = this.ctx.id.toString();
+  // `roster` and `ai` are the room as it was when the game ended (finish), not as it is after the D1 write.
+  async payGold(score, winnerTeam, leftSeat, now, roster = [...this.seats.entries()], ai = this.averageRank()) {
+    const id = this.ctx.id.toString(), at = new Map(roster);
     const teamRank = t => { const seats = this.cfg.doubles ? [t * 2, t * 2 + 1] : [t * 2];
-      return seats.reduce((sum, x) => sum + (this.seats.has(x) ? Number(this.seats.get(x).rank) || 0 : ai), 0) / seats.length; };
-    for (const [seat, p] of this.seats) {
+      return seats.reduce((sum, x) => sum + (at.has(x) ? Number(at.get(x).rank) || 0 : ai), 0) / seats.length; };
+    for (const [seat, p] of roster) {
       if (!p?.account || seat === leftSeat) continue;
       const team = seat >> 1;
       try {
@@ -324,10 +341,16 @@ export class Room {
       return;
     }
     // Record the leaver before removing them so their forfeit lands in their history too.
-    if (this.game && !this.over) this.finish(seat);
+    if (this.game && !this.over) this.keep(this.finish(seat));
+    // QA-03: a start-now request belongs to the host who made it; the next host decides again.
+    if (!this.game && seat === this.host) this.startNow = false;
     this.seats.delete(seat);
     this.broadcast({t: 'left', seat, ...this.info()});
+    // The one who was not ready left: everyone still in may now be ready (start-now rooms).
+    if (!this.game && !this.over && !this.cfg.quick) this.maybeStart();
   }
+  // QA-01: the D1 result and gold writes outlive the sockets - the object is kept up until they are done.
+  keep(task) { if (task) this.ctx.waitUntil?.(task); return task; }
   broadcast(m) { this.broadcastRaw(JSON.stringify(m)); }
   broadcastRaw(raw) { for (const p of this.seats.values()) if (p.ws) try { p.ws.send(raw); } catch {} }
 }

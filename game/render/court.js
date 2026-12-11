@@ -149,7 +149,10 @@ export async function createCourt(canvas,settings){
  const kits=[mat('#8caeb7',.69),mat('#bca693',.69)];
  for(let i=1;i<=3;i++){
   const group=new T.Group(),model=clone(glb.scene);group.add(model);scene.add(group);
-  model.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=true;const m=o.material;
+  // QA-04 (12-11 hotfix): the rig's own meshes are never shown in a match (the figures are drawn instead), so they cast
+  // no shadow - with castShadow on, the shader warm-up below drew them at the origin into the static shadow map and a
+  // person's shadow stayed in the middle of the court all game.
+  model.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=false;const m=o.material;
    // Mannequin player (user 2026-11-28: white or grey). 동작 관찰용: partner white, opponents grey.
    // 경기 유니폼: stronger team contrast in the same family (light grey vs dark grey).
    if(m.name==='Mannequin'){
@@ -607,6 +610,9 @@ export async function createCourt(canvas,settings){
  // every object shown, nothing culled - and once more with the players see-through; then everything goes back as it
  // was. (Drawn on the canvas, not an off-screen target: three.js builds different programs for a render target -
  // no tone mapping, linear output - so warming those did not help the real frames.)
+ // QA-04: the static shadow map is not baked during the warm-up (everything, hidden things included, is shown then);
+ // it is baked once on the last draw below, after everything went back as it was.
+ gl.shadowMap.needsUpdate=false;
  try{
   const undo=[];for(const im of groundParts)im.count=1;
   scene.traverse(o=>{undo.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false;});
@@ -620,8 +626,9 @@ export async function createCourt(canvas,settings){
   for(const [m,t,d,a] of faded){m.transparent=t;m.depthWrite=d;m.opacity=a;m.needsUpdate=true;}
   for(const [o,v,c] of undo){o.visible=v;o.frustumCulled=c;}
   for(const im of groundParts)im.count=grounded.length;
+  gl.shadowMap.needsUpdate=true;
   gl.render(scene,cam);
- }catch(e){console.warn('shader warm-up skipped:',e.message);}
+ }catch(e){console.warn('shader warm-up skipped:',e.message);gl.shadowMap.needsUpdate=true;}
  return {
   glStats:()=>({gpu:gpuTimer?.recent,gpuSlow:gpuTimer?.slow,programs:gl.info.programs?.length??0,textures:gl.info.memory.textures,geometries:gl.info.memory.geometries,calls:gl.info.render.calls,triangles:gl.info.render.triangles}),
   render,actorCount:actors.length,quality:()=>QUALITY[quality.level],

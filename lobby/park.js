@@ -443,7 +443,7 @@ function updateArena() {
   let html = '';
   if (!fmt && !form.mode) { s.classList.add('idle'); s.textContent = '항목을 고르면 신청 내용이 여기에 적힙니다.'; return; }
   if (form.mode === 'single') html = `<b>${t} 정규전</b> · ${fmt ?? '종목 선택'} 15점 — ${form.fmt === 'doubles' ? '파트너와 함께 ' : ''}${t} AI를 이기면 점수 차만큼 승급 포인트가 쌓입니다.`;
-  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.');
+  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.') + (form.multi === 'friend' && form.fmt === 'doubles' ? ' 복식은 4명이 모두 준비하면 시작하며, 2~3명이면 방장이 지금 시작할 수 있습니다.' : '');
   else if (form.mode === 'multi') html = '<b>멀티 플레이</b> — 친구 대전 또는 대회 출전을 고르세요.';
   else html = `<b>${fmt}</b> · 15점 — 참가 방식을 고르세요.`;
   typeInto(s, html);
@@ -920,7 +920,20 @@ function stopMatch(){
   $('countdown').replaceChildren();document.body.classList.remove('match-paused');
 }
 function sendStart(){
-  if(courtReady && launch){setScene('match');launch=false;courtFrame.contentWindow.postMessage({type:'park-start'},location.origin);}
+  if(courtReady && launch){setScene('match');launch=false;courtFrame.contentWindow.postMessage({type:'park-start'},location.origin);renderStartNow();}
+}
+// QA-03 (12-11): a doubles friend room starts when all four are in and ready. The host (server/src/room.js host) waiting
+// on the court with two or three in may start now - the court page sends {t:'start_now'} and the AI takes the empty
+// seats. Same button on PC and phones; park.css sizes it per platform.
+function renderStartNow(){
+  const box=$('countdown'),m=roomState;
+  box.querySelector('.start-now')?.remove();
+  const cap=m?.capacity??4;
+  if(scene!=='match'||cfg?.mode!=='multi'||cfg.multi!=='friend'||cfg.resume||!m?.doubles||m.started||m.host!==m.seat||!m.players||m.players.length<2||m.players.length>=cap||box.querySelector('span'))return;
+  const b=document.createElement('button');b.type='button';b.className='start-now';b.disabled=!!m.startNow;
+  b.textContent=m.startNow?'시작 요청함 · 모두 준비하면 시작':'지금 시작 · 빈 자리 '+(cap-m.players.length)+'곳은 AI';
+  b.onclick=()=>{courtFrame?.contentWindow?.postMessage({type:'park-start-now'},location.origin);courtFrame?.focus();};
+  box.append(b);
 }
 function mountCourt(config, onlineMode){
   stopMatch();cfg=config;
@@ -1122,7 +1135,7 @@ addEventListener('message',e=>{
   const m=e.data;
   if(m.event==='settings' && scene==='match' && $('result').hidden){openSettings();$('settings').querySelector('[data-close]').focus();}
   if(m.event==='ready'){courtReady=true;sendStart();}
-  if(m.event==='room'){roomState=m;if(scene==='dest' && $('board'))renderRoom(m);if(m.code)parkLive?.roomCode(m.code);}
+  if(m.event==='room'){roomState=m;if(scene==='dest' && $('board'))renderRoom(m);if(m.code)parkLive?.roomCode(m.code);renderStartNow();}
   if(m.event==='status' && m.failed && scene==='match'){toPark();toast(m.text);}
   if(m.event==='status' && m.failed && cfg?.resume && scene!=='match'){stopMatch();toast(m.text,2800);return;}
   if(m.event==='status' && $('room-status')){$('room-status').textContent=m.text;if(m.failed){roomState=null;if($('submit'))$('submit').disabled=true;

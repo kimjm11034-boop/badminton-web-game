@@ -131,6 +131,9 @@ if(embeddedPark){
    else if(returnToPause)panel('pause');else dismiss(false);
    return;
   }
+  // QA-03 (12-11): the park's '지금 시작' button (lobby/park.js renderStartNow: host of a doubles friend room with two or
+  // three in) - the room starts once everyone in is ready, the AI playing the empty seats.
+  if(e.data?.type==='park-start-now'){net?.send({t:'start_now'});return;}
   // Android app back button (12-08): a sub-menu steps back to the pause menu, the pause menu resumes play, a running
   // match pauses, and the start screen returns to the park.
   if(e.data?.type==='park-back'){if(menu.open)dismiss(false);else if(active())panel('pause');else notifyPark('exit');return;}
@@ -330,17 +333,17 @@ if(online){
    if(quick){para.textContent='매칭 완료! '+kind+' · 모두 들어오면 바로 시작합니다.';startLabel('곧 시작합니다',false);}
    else{
     const link=location.origin+location.pathname+'?online='+net.code;
-    para.innerHTML='방 코드 <b class="room-code">'+net.code+'</b> · '+kind+'<br>친구에게 코드나 링크를 보내 주세요.<br><small class="room-link">'+link+'</small>'+(m.doubles?'<br><small>복식은 2~4명 · 모두 준비하면 시작하고 빈 자리는 AI가 맡습니다.</small>':'');
+    para.innerHTML='방 코드 <b class="room-code">'+net.code+'</b> · '+kind+'<br>친구에게 코드나 링크를 보내 주세요.<br><small class="room-link">'+link+'</small>'+(m.doubles?'<br><small>복식은 4명이 모두 들어와 준비하면 시작합니다. 2~3명이면 방장이 지금 시작을 눌러 빈 자리를 AI로 채울 수 있습니다.</small>':'');
     if(!embeddedPark)history.replaceState(null,'',link);
     onlineHello=true;if(court)startLabel('준비',true);
    }
   },
   lobby(m){
    roster.clear();for(const q of m.players)roster.set(q.seat,q.name);scoreNames();
-   notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});
+   notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target,host:m.host,startNow:m.startNow,capacity:m.capacity,started:m.started});
    const mine=net.seat>>1,others=m.players.filter(q=>q.seat!==net.seat);
    const who=q=>`${(q.seat>>1)===mine?'파트너':'상대'} ${q.name}${quick?'':q.ready?' · 준비 완료':' · 준비 전'}`;
-   status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?' · 빈 자리는 AI':''):'상대를 기다리는 중…');
+   status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?(quick?' · 빈 자리는 AI':m.startNow?' · 방장이 시작을 요청했습니다 · 모두 준비하면 빈 자리는 AI로 시작':' · 4명이 모두 준비하면 시작'):''):'상대를 기다리는 중…');
   },
   start(){onlineStarted=true;status('');saveResume();if(court)begin(embeddedPark);},
   // Back after a reload: the game is already on, so skip the room and go straight onto the court.
@@ -364,7 +367,7 @@ if(online){
    // 12-06 (user): in doubles the one who left is replaced by the AI at the room's average tier; the game goes on.
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
    if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
-   if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
+   if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target,host:m.host,startNow:m.startNow,capacity:m.capacity,started:m.started});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
   // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 60 seconds.
   reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','60초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',61000);},
   reconnected(){if(onlineStarted)callout('재접속','다시 연결됐습니다','경기를 이어서 진행합니다.',1600);},
