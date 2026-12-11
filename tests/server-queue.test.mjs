@@ -81,3 +81,41 @@ test('courts: start / heartbeat / end, and a court that stopped reporting expire
   q.courts.set('r2', Date.now() - COURT_TTL_MS - 1);   // unloaded without saying goodbye
   assert.equal((await status()).courts, 0);
 });
+
+test('proposal F: if a singles opponent drops during /init, the survivor returns to the front of the queue', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const { q } = queueWith(async () => { await gate; return Response.json({}); });
+  const [a, b, c] = ['가', '나', '다'].map(n => player(n));
+  q.waiting.singles.push(a, b, c);
+  const run = q.match('singles');
+  b.gone = true;   // leaves while the room is being initialised
+  release(); await run;
+  assert.equal(matched(a).length, 0, 'lone survivor is not sent into an empty room');
+  assert.deepEqual(q.waiting.singles.map(p => p.name), ['가', '다']);
+  // Next match pairs 가 and 다 immediately.
+  await q.match('singles');
+  assert.equal(matched(a).length, 1); assert.equal(matched(c).length, 1);
+  assert.equal(matched(a)[0].code, matched(c)[0].code);
+});
+
+test('proposal F: doubles with 2+ survivors still starts; with only 1 survivor returns to queue', async () => {
+  let release1; const gate1 = new Promise(r => { release1 = r; });
+  const { q } = queueWith(async () => { await gate1; return Response.json({}); });
+  const [p1, p2, p3, p4] = ['1', '2', '3', '4'].map(n => player(n, { mode: 'doubles' }));
+  q.waiting.doubles.push(p1, p2, p3, p4);
+  const run1 = q.match('doubles');
+  p3.gone = true; p4.gone = true;   // 2 survivors remain -> still starts
+  release1(); await run1;
+  assert.equal(matched(p1).length, 1); assert.equal(matched(p2).length, 1);
+  assert.equal(matched(p1)[0].players, 2);
+
+  let release2; const gate2 = new Promise(r => { release2 = r; });
+  const { q: q2 } = queueWith(async () => { await gate2; return Response.json({}); });
+  const [d1, d2, d3, d4] = ['a', 'b', 'c', 'd'].map(n => player(n, { mode: 'doubles' }));
+  q2.waiting.doubles.push(d1, d2, d3, d4);
+  const run2 = q2.match('doubles');
+  d2.gone = true; d3.gone = true; d4.gone = true;   // only 1 survivor -> back to queue
+  release2(); await run2;
+  assert.equal(matched(d1).length, 0);
+  assert.deepEqual(q2.waiting.doubles.map(p => p.name), ['a']);
+});

@@ -37,11 +37,16 @@ export const TICK = 1 / 120, SNAP_MS = 1000 / 60, QUICK_WAIT_MS = 12000, GRACE_M
 export const IDLE_TTL_MS = 10 * 60000, LOBBY_MAX_MS = 30 * 60000, OVER_TTL_MS = 5 * 60000;
 // Court count for GET /api/lobby/status (queue.js): start, end, and a heartbeat this often (was every 20 s).
 export const COURT_BEAT_MS = 120000;
-// 12-11 (anti-cheat, numbers from game/screen/match.js): a dash lasts 0.3 s with a 0.55 s cooldown (match time), the
-// boost peaks at 2.1. DASH_SLACK covers network jitter. A client's position may lead the server's by at most
-// LEAD_CAP metres of corrections that have not been "given back" (decaying over LEAD_TAU s) - a real client leads
-// when it starts moving and gives it back when it stops; a forged one only ever pulls ahead.
-const DASH_TIME = .3, DASH_GAP = .55, DASH_SLACK = .1, BOOST_MAX = 2.2, LEAD_CAP = 1, LEAD_TAU = 1;
+// 12-11 (anti-cheat, proposal E, numbers from game/screen/match.js & simulation.js):
+//   - dash: lasts 0.3 s (sine peak 1 + 1.1 = 2.1), cooldown 0.55 s from dash start. The server caps boost along the
+//     same sine curve (+ 0.2 slack for jitter) and allows the next window only 0.50 s after the previous start.
+//   - position: a client's claimed path length over any 0.25-2.0 s window may not exceed the distance allowed by
+//     walking speed (4.65 m/s) x allowed boost x max shoe speed (1.07) + PATH_SLACK (0.35 m). Reversing direction
+//     no longer cancels forged distance.
+const DASH_TIME = .3, DASH_PEAK = 1.1, DASH_GAP = .52, DASH_END_SLACK = .03, DASH_CURVE_SLACK = .12, BOOST_MAX = 2.2;
+const WALK_SPEED = 4.65, SHOE_MAX = 1.07, PATH_SLACK = .35, PATH_MIN_S = .25, PATH_MAX_S = 2.0;
+// Proposal B (12-11): server-measured RTT caps swing lag compensation (falls back to 0.25 s for older clients).
+const SPING_MS = 3000, MAX_LATE_S = .25, MIN_LATE_S = .06, RTT_SLACK_S = .05;
 // At most this many messages a second per seat (a 144 Hz screen sends ~150); swings at least SWING_GAP_MS apart.
 const MSG_RATE = 240, SWING_GAP_MS = 80;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
@@ -206,8 +211,20 @@ export class Room {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'bye') return this.leave(seat);
     if (m.t === 'ping') return p.ws.send(JSON.stringify({t: 'pong', c: m.c, s: this.game?.s.time ?? 0}));
+    if (m.t === 'spong') {
+      const now = Date.now();
+      if (p.spingAt && m.c === p.spingAt && now >= m.c && now - m.c < 5000) {
+        const sample = now - m.c;
+        p.rttMs = p.rttMs == null ? sample : p.rttMs * .7 + sample * .3;
+        p.spingAt = null;
+      }
+      return;
+    }
     // Equipment (12-04): racket and shoe ids; the stats come from game/rules/gear.js, never from the client.
+    // Accepted once per seat (covers quick-match hello right after start, while blocking mid-rally swapping).
     if (m.t === 'gear') {
+      if (p.gearSet) return;
+      p.gearSet = true;
       // 12-11: a guest has no ranking tier (rank 0, shown as 손님); the browser's own tier is no longer taken.
       // Only items the player owns (12-09); anything else plays as the starter racket / basic shoes.
       const want = {racket: String(m.racket ?? ''), shoes: String(m.shoes ?? '')};
@@ -229,21 +246,24 @@ export class Room {
     if (++p.rateN > MSG_RATE) { p.dropped = (p.dropped ?? 0) + 1; return; }
     const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
     if (m.t === 'input') {
-      // 12-04: eased dash curve. 12-11: a boost only inside a dash window the server has seen open (dashBoost).
-      p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost: this.dashBoost(p, Math.max(1, num(m.boost, 1, BOOST_MAX)))};
+      // 12-04: eased dash curve. 12-11 (proposal E): sine-curve dash cap + path-length position check.
+      const boost = this.dashBoost(p, Math.max(1, num(m.boost, 1, BOOST_MAX)));
+      p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost};
       // 12-03: the player's own screen leads its movement. Its position is taken when it is plausible - within what
       // a dash could cover since the last message plus a margin - and stays on the player's half of the court.
       const q = this.game.s.players[seat], s = this.game.s;
-      const canWalk=s.phase==='rally'||(s.phase==='serve'&&seat!==s.server&&seat!==s.receiver);
-      const gap = (wall - (p.posAt ?? wall)) / 1000;
-      if (Number.isFinite(m.px) && Number.isFinite(m.py) && q && canWalk) {
-        const since = Math.min(.5, (wall - (p.posAt ?? 0)) / 1000), limit = .6 + 4.65 * 2.2 * .72 * since;
-        if (Math.hypot(m.px - q.x, m.py - q.y) <= limit) {
-          const sd = seat >= 2 ? 1 : -1;
-          const edge=this.settings.width*.5*(this.settings.singles?5.18/6.10:1)+.36;
-          const blend=1-Math.exp(-Math.min(since,.1)*9);
-          const step = this.leadStep(p, (Math.max(-edge,Math.min(edge,m.px))-q.x)*blend, (sd*Math.max(.35,Math.min(this.settings.length*.5+.43,sd*m.py))-q.y)*blend, gap);
-          q.x += step.x; q.y += step.y;
+      const canWalk = s.phase === 'rally' || (s.phase === 'serve' && seat !== s.server && seat !== s.receiver);
+      if (!canWalk) { p.trail = null; }
+      else if (Number.isFinite(m.px) && Number.isFinite(m.py) && q) {
+        const since = Math.min(.5, (wall - (p.posAt ?? 0)) / 1000), limit = .6 + WALK_SPEED * BOOST_MAX * .72 * since;
+        const sd = seat >= 2 ? 1 : -1;
+        const edge = this.settings.width * .5 * (this.settings.singles ? 5.18 / 6.10 : 1) + .36;
+        const tx = Math.max(-edge, Math.min(edge, m.px));
+        const ty = sd * Math.max(.35, Math.min(this.settings.length * .5 + .43, sd * m.py));
+        if (Math.hypot(m.px - q.x, m.py - q.y) <= limit && this.pathOk(p, q, tx, ty, s.time, boost)) {
+          const blend = 1 - Math.exp(-Math.min(since, .1) * 9);
+          q.x += (tx - q.x) * blend;
+          q.y += (ty - q.y) * blend;
         }
       }
       p.posAt = wall;
@@ -256,41 +276,75 @@ export class Room {
       p.swingWall = wall;
       const force = m.force && typeof m.force.type === 'string' ? {type: m.force.type, power: num(m.force.power, 0, 1), aim: num(m.force.aim, -1, 1), lane: !!m.force.lane, auto: !!m.force.auto} : null;
       const points = Array.isArray(m.points) ? m.points.slice(0, 96).map(q => ({x: num(q.x, -2000, 2000), y: num(q.y, -2000, 2000), t: num(q.t, -1e9, 1e12)})) : [];
-      // Lag compensation (12-03): m.at is the match time the shuttle was shown at on the player's screen; the swing may
-      // meet the shuttle where it was then (up to 0.3 s back), plus the usual keyboard / mouse allowance.
-      const at = this.swingTime(p, m.at), late = Math.max(0, Math.min(.25, this.game.s.time - at));
+      // Lag compensation (12-03, proposal B): bounded by server-measured RTT when available.
+      const at = this.swingTime(p, m.at), maxLate = this.maxLag(p), late = Math.max(0, Math.min(maxLate, this.game.s.time - at));
       this.game.swing(m.hand === 'back' ? 'back' : 'fore', points.length ? points : [{x: 0, y: 0, t: 0}], num(m.seconds, .012, 2), {id: seat, distance: 0, force, at, lookback: late + (force ? .12 : .06)});
     }
   }
-  // Dash check (12-11): a boost above 1 opens a window of DASH_TIME (+ slack) at the server's match time; another
-  // window opens only after the cooldown. Outside a window the input moves at walking speed. The loop also ends a
-  // boost that outlives its window (a client that never sends the boost:1 that ends a dash).
+  // Dash check (12-11 proposal E): sine-curve upper bound (+0.12 slack) inside a 0.3 s (+0.03 s) window; next window
+  // opens only 0.52 s after the previous start. The loop also ends any boost that outlives its window.
   dashBoost(p, want) {
     if (want <= 1) return 1;
     const now = this.game.s.time;
-    if (now <= (p.dashUntil ?? -1)) return want;
-    if (now >= (p.dashReady ?? -1)) { p.dashUntil = now + DASH_TIME + DASH_SLACK; p.dashReady = now + DASH_GAP - DASH_SLACK; return want; }
+    const curveCap = dt => {
+      const u0 = Math.max(0, Math.min(1, (dt - .025) / DASH_TIME));
+      const u1 = Math.max(0, Math.min(1, (dt + .025) / DASH_TIME));
+      const peak = u0 <= .5 && u1 >= .5 ? 1 : Math.max(Math.sin(Math.PI * u0), Math.sin(Math.PI * u1));
+      return Math.min(BOOST_MAX, 1 + DASH_PEAK * peak + DASH_CURVE_SLACK);
+    };
+    if (p.dashStart != null && now <= p.dashStart + DASH_TIME + DASH_END_SLACK) {
+      const cap = curveCap(now - p.dashStart);
+      if (want > cap) p.dashClipped = (p.dashClipped ?? 0) + 1;
+      return Math.min(want, cap);
+    }
+    if (p.dashStart == null || now >= p.dashStart + DASH_GAP) {
+      p.dashStart = now; p.dashUntil = now + DASH_TIME + DASH_END_SLACK;
+      const cap = curveCap(0);
+      if (want > cap) p.dashClipped = (p.dashClipped ?? 0) + 1;
+      return Math.min(want, cap);
+    }
     p.dashRefused = (p.dashRefused ?? 0) + 1;
     return 1;
   }
-  // Lead budget (12-11): the corrections taken from the client's position are summed as a vector that fades over
-  // LEAD_TAU seconds; the part of a correction that would push the sum past LEAD_CAP is not applied. A real client
-  // gives its lead back when it stops or turns (the sum stays small); a position forged ahead of the inputs only
-  // ever adds up. Limit (12-11 simulation): a forger who keeps turning gets most of it back - 7.7 -> 6.6 m/s only
-  // (honest 3.35). See DEVELOPER_GUIDE 11절 '미결 제안' E for the path-length check that replaces it.
-  leadStep(p, dx, dy, gap) {
-    const fade = Math.exp(-Math.max(0, gap) / LEAD_TAU);
-    const nx = (p.leadX ?? 0) * fade, ny = (p.leadY ?? 0) * fade;
-    let k = 1;
-    const dd = dx * dx + dy * dy;
-    if (dd > 0 && (nx + dx) ** 2 + (ny + dy) ** 2 > LEAD_CAP * LEAD_CAP) {
-      // largest k in [0, 1] with |n + k d| <= cap (|n| <= cap always holds)
-      const b = nx * dx + ny * dy, c = nx * nx + ny * ny - LEAD_CAP * LEAD_CAP;
-      k = Math.max(0, Math.min(1, (-b + Math.sqrt(Math.max(0, b * b - dd * c))) / dd));
-      p.leadClipped = (p.leadClipped ?? 0) + 1;
+  // Path-length check (12-11 proposal E): tracks cumulative claimed path length and allowed distance over a 0.25-2.0 s
+  // sliding window. Reversing direction still adds positive path length, so zig-zagging cannot launder forged speed.
+  pathOk(p, q, tx, ty, now, boost) {
+    if (!p.trail || !p.trail.length || now < p.trail.at(-1).t || now - p.trail.at(-1).t > .6) {
+      const initDist = Math.hypot(tx - q.x, ty - q.y);
+      if (initDist > WALK_SPEED * SHOE_MAX * boost * .2 + PATH_SLACK) { p.posRefused = (p.posRefused ?? 0) + 1; return false; }
+      p.trail = [{t: now, x: tx, y: ty, path: 0, allow: 0}];
+      return true;
     }
-    p.leadX = nx + dx * k; p.leadY = ny + dy * k;
-    return {x: dx * k, y: dy * k};
+    const prev = p.trail.at(-1), dt = Math.max(0, now - prev.t);
+    const segPath = Math.hypot(tx - prev.x, ty - prev.y);
+    const segAllow = WALK_SPEED * SHOE_MAX * boost * dt;
+    const candPath = prev.path + segPath, candAllow = prev.allow + segAllow;
+    let checked = false;
+    for (let i = 0; i < p.trail.length; i++) {
+      const e = p.trail[i];
+      if (now - e.t < PATH_MIN_S) break;
+      checked = true;
+      if (candPath - e.path > candAllow - e.allow + PATH_SLACK) {
+        p.posRefused = (p.posRefused ?? 0) + 1;
+        // Advance time/allowance without accepting the forged coordinates so honest movement recovers cleanly.
+        p.trail.push({t: now, x: prev.x, y: prev.y, path: prev.path, allow: candAllow});
+        while (p.trail.length > 2 && now - p.trail[0].t > PATH_MAX_S) p.trail.shift();
+        return false;
+      }
+    }
+    if (!checked && candPath - p.trail[0].path > candAllow - p.trail[0].allow + PATH_SLACK) {
+      p.posRefused = (p.posRefused ?? 0) + 1;
+      return false;
+    }
+    p.trail.push({t: now, x: tx, y: ty, path: candPath, allow: candAllow});
+    while (p.trail.length > 2 && now - p.trail[0].t > PATH_MAX_S) p.trail.shift();
+    return true;
+  }
+  // Proposal B: server-measured RTT cap for lag compensation (older clients keep MAX_LATE_S).
+  maxLag(p) {
+    if (p.rttMs == null) return MAX_LATE_S;
+    const pace = this.settings?.pace ?? .72;
+    return Math.min(MAX_LATE_S, Math.max(MIN_LATE_S, (p.rttMs / 1000) * pace + RTT_SLACK_S));
   }
   // Swing time (12-11): the match time the client says the shuttle was shown at. Not in the future, not more than
   // 2 s back (a real client is always within ~0.3 s), and never earlier than the same player's previous swing.
@@ -335,7 +389,13 @@ export class Room {
       const now = Date.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
       if(now-reported>=COURT_BEAT_MS){reported=now;this.reportCourt(true);}
       // Silent sockets count as dropped; with nobody connected the match waits instead of playing AI against AI.
-      if (now - (this.checked ?? 0) >= 1000) { this.checked = now; for (const [seat, q] of this.seats) if (q.ws && now - q.seen > SILENT_MS) this.drop(seat); }
+      if (now - (this.checked ?? 0) >= 1000) {
+        this.checked = now;
+        for (const [seat, q] of this.seats) {
+          if (q.ws && now - q.seen > SILENT_MS) this.drop(seat);
+          else if (q.ws && now - (q.spingSent ?? 0) >= SPING_MS) { q.spingSent = now; q.spingAt = now; try { q.ws.send(JSON.stringify({t: 'sping', c: now})); } catch {} }
+        }
+      }
       if (!this.game || this.over) return;
       if (![...this.seats.values()].some(q => q.ws)) return;
       acc += dt * settings.pace;

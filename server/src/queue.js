@@ -66,9 +66,15 @@ export class Queue {
     try {
       const {code, tickets} = await this.openRoom(mode, group);
       const ready = group.filter(p => !p.gone);
-      // Everyone left while the room was set up: the room expires on its own (room.js alarm).
-      for (const p of ready) {
-        try { p.ws.send(JSON.stringify({t: 'matched', code, name: p.name, ticket: tickets.get(p), ws: p.base + '/ws/room/' + code, players: group.length})); p.ws.close(1000, 'matched'); } catch {}
+      // Proposal F (12-11): if dropouts left fewer than 2 players (e.g. singles opponent left during /init),
+      // return the remaining player to the front of the queue instead of sending them into a lone room that times out
+      // after 24 s. Doubles with 2+ survivors still starts (AI fills empty seats). Unused rooms expire via alarm.
+      if (ready.length < 2) {
+        if (ready.length) this.waiting[mode] = [...ready, ...this.waiting[mode]];
+      } else {
+        for (const p of ready) {
+          try { p.ws.send(JSON.stringify({t: 'matched', code, name: p.name, ticket: tickets.get(p), ws: p.base + '/ws/room/' + code, players: ready.length})); p.ws.close(1000, 'matched'); } catch {}
+        }
       }
     } catch (e) {
       console.error(JSON.stringify({at: 'queue.match', mode, players: group.length, error: e.message}));

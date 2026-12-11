@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/src/index.js';
 import { ticket, readTicket, singleToken, readSingleToken } from '../server/src/tickets.js';
-import { handleAccount } from '../server/src/accounts.js';
+import { handleAccount, allowedOrigin } from '../server/src/accounts.js';
 import { Limiter } from '../server/src/limiter.js';
 import { migratedD1 } from './d1-sqlite.mjs';
 
@@ -145,4 +145,17 @@ test('single-play result anti-abuse: token, min duration, score check, 0-gold da
   const blockedEnv = { ...env, LIMITER: { idFromName: k => k, get: () => ({ fetch: async () => Response.json({ ok: false }) }) } };
   const limTok = await singleToken(env, uid, '1-1-1-5', Date.now() - 30000);
   assert.equal((await post('result', { match: '1-1-1-5', rank: 0, won: true, score: [15, 9], token: limTok }, cookie, blockedEnv)).status, 429);
+});
+
+test('proposal D: DEV_ALLOW_LAN=1 allows Android emulator and private LAN dev origins only in local dev', () => {
+  const req = origin => new Request('http://127.0.0.1:8787/api/park/enter', { headers: { Origin: origin } });
+  const prod = { ALLOWED_ORIGINS: 'https://shuttlepark.vercel.app' };
+  const dev = { ...prod, DEV_ALLOW_LAN: '1' };
+  assert.equal(allowedOrigin(prod, req('http://10.0.2.2:5173')), false);
+  assert.equal(allowedOrigin(prod, req('http://192.168.0.12:5173')), false);
+  assert.equal(allowedOrigin(dev, req('http://10.0.2.2:5173')), true);
+  assert.equal(allowedOrigin(dev, req('http://192.168.0.12:5173')), true);
+  assert.equal(allowedOrigin(dev, req('http://172.16.1.5:5173')), true);
+  assert.equal(allowedOrigin(dev, req('https://evil.example.com')), false);
+  assert.equal(allowedOrigin(dev, req('http://8.8.8.8:5173')), false);
 });

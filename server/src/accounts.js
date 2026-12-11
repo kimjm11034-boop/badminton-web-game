@@ -99,10 +99,15 @@ async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
   try { return JSON.parse(text); } catch { deny(400, '입력을 확인해 주세요.'); }
 }
+// Proposal D (12-11): only when local `npm run dev` passes DEV_ALLOW_LAN=1 (never in wrangler.toml), allow private
+// LAN / Android emulator (10.0.2.2) HTTP dev origins so phones and emulators can talk to the local PC server.
+const PRIVATE_LAN = /^(?:localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
 export function allowedOrigin(env, request) {
   const origin = request.headers.get('Origin'); if (!origin) return true;
   const list = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  return list.includes(origin) || new URL(origin).host === new URL(request.url).host;
+  let parsed; try { parsed = new URL(origin); } catch { return false; }
+  if (list.includes(origin) || parsed.host === new URL(request.url).host) return true;
+  return env?.DEV_ALLOW_LAN === '1' && parsed.protocol === 'http:' && PRIVATE_LAN.test(parsed.hostname);
 }
 
 export async function handleAccount(request, env, action) {

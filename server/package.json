@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --local --port 8787 --var DEV_INSECURE_TICKETS:1",
+    "dev": "wrangler dev --local --port 8787 --var DEV_INSECURE_TICKETS:1 --var DEV_ALLOW_LAN:1",
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply mwg --local",
     "db:remote": "wrangler d1 migrations apply mwg --remote"

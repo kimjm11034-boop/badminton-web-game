@@ -106,35 +106,76 @@ function playing(seat = 0) {
   return {room, p, s: room.game.s, send: m => room.message(seat, JSON.stringify(m))};
 }
 
-test('dash: a boost only inside a window, then the cooldown; a boost that outlives its window is ended', () => {
+test('dash (proposal E): sine-curve cap inside 0.3 s window, 0.52 s cooldown from start, auto-ended in loop', () => {
   const {room, p, s} = playing();
   s.time = 10;
-  assert.equal(room.dashBoost(p, 2.1), 2.1);       // opens a window
-  s.time = 10.35; assert.equal(room.dashBoost(p, 1.6), 1.6);   // still inside (0.3 s + slack)
-  s.time = 10.42; assert.equal(room.dashBoost(p, 2.1), 1);     // cooldown: refused
-  s.time = 10.46; assert.equal(room.dashBoost(p, 2.1), 2.1);   // after 0.55 s - slack: a new dash
+  const openBoost = room.dashBoost(p, 2.2);
+  assert.ok(openBoost > 1.2 && openBoost < 1.6, 'start frame clipped to curve: ' + openBoost);
+  s.time = 10.15; assert.equal(room.dashBoost(p, 2.1), 2.1);    // near sine peak: full 2.1 allowed
+  s.time = 10.30; assert.ok(room.dashBoost(p, 2.2) < 1.6);      // tail of dash: sine curve clips sustained 2.2
+  s.time = 10.42; assert.equal(room.dashBoost(p, 2.1), 1);      // cooldown (10.33..10.52): refused
+  s.time = 10.52; assert.ok(room.dashBoost(p, 1.3) > 1.2);      // 0.52 s from dashStart: new dash allowed
   // Holding boost 2.2 forever: walking speed once the window has passed.
   const {room: r2, p: p2, s: s2, send} = playing();
   s2.time = 20; send({t: 'input', x: 1, y: 0, boost: 2.2});
-  assert.equal(p2.input.boost, 2.2);
+  assert.ok(p2.input.boost > 1 && p2.input.boost < 1.6);
   s2.time = 21;
-  for (const q of r2.seats.values()) if (q.input.boost > 1 && s2.time > (q.dashUntil ?? -1)) q.input = {...q.input, boost: 1};   // same rule as the loop
+  for (const q of r2.seats.values()) if (q.input.boost > 1 && s2.time > (q.dashUntil ?? -1)) q.input = {...q.input, boost: 1};
   assert.equal(p2.input.boost, 1);
   assert.ok(p2.dashUntil < 21);
 });
 
-test('position lead: a forged position gains at most ~LEAD_CAP; a real back-and-forth is not clipped', () => {
-  const {room, p} = playing();
-  // Forged: every 16 ms the client claims to be 0.5 m further along x than the server has it.
-  let gained = 0;
-  for (let i = 0; i < 300; i++) gained += room.leadStep(p, .5 * .14, 0, .016).x;   // blend at 16 ms ~ 0.14
-  assert.ok(gained < 1.0 + 300 * .016 * 1.05, 'gained ' + gained);   // cap + what the fade gives back (~1 m/s)
-  assert.ok(p.leadClipped > 0);
-  // Real: lead 0.3 m when starting, give it back when stopping, many times.
-  const {room: r2, p: p2} = playing();
-  let applied = 0, wanted = 0;
-  for (let i = 0; i < 40; i++) for (const d of [.3, -.3]) { applied += Math.abs(r2.leadStep(p2, d, 0, .25).x); wanted += Math.abs(d); }
-  assert.equal(p2.leadClipped ?? 0, 0); assert.ok(Math.abs(applied - wanted) < 1e-9);
+test('path length (proposal E): zig-zag position forging is blocked; honest back-and-forth has 0 rejections', () => {
+  const {room, p, s} = playing();
+  const q = s.players[0];
+  // Forger claiming 12 m/s zig-zag movement (reversing every 10 frames so net displacement stays small).
+  let accepted = 0, fx = q.x;
+  for (let i = 0; i < 60; i++) {
+    const dt = (1 / 60) * 0.72;
+    s.time = 1 + i * dt;
+    const dir = Math.floor(i / 10) % 2 === 0 ? 1 : -1;
+    fx += dir * 12 * dt;
+    if (room.pathOk(p, q, fx, q.y, s.time, 1)) { q.x = fx; accepted++; }
+  }
+  assert.ok(p.posRefused > 40, 'expected zig-zag forger rejections, got ' + p.posRefused);
+  assert.ok(accepted < 20, 'forger accepted too often: ' + accepted);
+
+  // Honest player walking back and forth at normal speed (4.65 m/s in match time) over 4 seconds: 0 rejections.
+  const {room: r2, p: p2, s: s2} = playing();
+  const q2 = s2.players[0];
+  let hx = q2.x;
+  for (let i = 0; i < 240; i++) {
+    const dt = (1 / 60) * 0.72;
+    s2.time = 1 + i * dt;
+    const dir = Math.floor(i / 30) % 2 === 0 ? 1 : -1;
+    hx += dir * 4.65 * dt;
+    assert.equal(r2.pathOk(p2, q2, hx, q2.y, s2.time, 1), true, 'honest step ' + i);
+  }
+  assert.equal(p2.posRefused ?? 0, 0);
+});
+
+test('server RTT lag cap (proposal B) and one-time gear lock', () => {
+  const {room, p, send} = playing();
+  // Before any spong (older client): keeps default 0.25 s cap.
+  assert.equal(room.maxLag(p), 0.25);
+  // Low-RTT client (20 ms): tightly capped near 0.064 s instead of 0.25 s.
+  p.spingAt = Date.now() - 20;
+  send({t: 'spong', c: p.spingAt});
+  assert.ok(p.rttMs >= 15 && p.rttMs < 150, 'rttMs ' + p.rttMs);
+  assert.ok(room.maxLag(p) < 0.16);
+  // Bogus / replayed spong is ignored.
+  const savedRtt = p.rttMs;
+  send({t: 'spong', c: 12345});
+  assert.equal(p.rttMs, savedRtt);
+  // High-RTT client (260 ms): keeps generous cap up to 0.25 s.
+  p.rttMs = 260;
+  assert.ok(room.maxLag(p) > 0.22 && room.maxLag(p) <= 0.25);
+  // Gear is accepted once per seat; mid-rally swapping is ignored.
+  send({t: 'gear', racket: 'starter', shoes: 'basic'});
+  assert.equal(p.gearSet, true);
+  p.owned = Promise.resolve([['racket:blaze'], false]);
+  send({t: 'gear', racket: 'blaze', shoes: 'basic'});
+  assert.equal(room.gears?.[0]?.power ?? 40, 40);
 });
 
 test('swing time: never in the future, never stale, never before the same player\'s last swing', () => {
