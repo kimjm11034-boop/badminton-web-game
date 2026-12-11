@@ -10,7 +10,7 @@
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
-import {career, handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
@@ -87,12 +87,12 @@ export default {
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== 'PARK') return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
-        // An account's standing comes from its saved results; a guest's tier is only what its own browser shows.
+        // 12-11: the park shows each account's ranking tier and tournament record (game/rules/ladder.js). Guests have
+        // no ranking: they show as 손님 (park.js person.account = false), with zeros.
         if (t.account) {
-          const [c, o] = await Promise.all([career(env, t.account), env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(t.account).first()]);
-          headers.set('X-Rank', String(c.standing.rank)); headers.set('X-Points', String(c.standing.points));
-          headers.set('X-Games', String(c.record.wins + c.record.losses + (o?.games || 0))); headers.set('X-Wins', String(c.record.wins + (o?.wins || 0)));
-        } else for (const k of ['rank', 'points', 'games', 'wins']) headers.set('X-' + k[0].toUpperCase() + k.slice(1), url.searchParams.get(k) || '0');
+          const r = await ladder(env, t.account);
+          headers.set('X-Rank', String(r.rank)); headers.set('X-Points', String(r.points)); headers.set('X-Games', String(r.games)); headers.set('X-Wins', String(r.wins));
+        } else for (const k of ['Rank', 'Points', 'Games', 'Wins']) headers.set('X-' + k, '0');
         return env.PARK.get(env.PARK.idFromName('main')).fetch(new Request(request, {headers}));
       }
       if (path === '/ws/queue') {
@@ -113,7 +113,7 @@ export default {
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== m[1]) return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
-        headers.set('X-Player-Rank',String(t.account?(await career(env,t.account)).standing.rank:0));
+        headers.set('X-Player-Rank',String(t.account?(await ladder(env,t.account)).rank:0));   // ranking tier (12-11); guests 0
         return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(request, {headers}));
       }
       if (path === '/' || path === '/health') return json(200, {ok: true, service: 'mwg-server'});

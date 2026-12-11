@@ -1,0 +1,14 @@
+{
+  "appId": "com.shuttlepark.app",
+  "appName": "Shuttle Park",
+  "webDir": "www",
+  "backgroundColor": "#10171d",
+  "appendUserAgent": "ShuttleParkApp/1",
+  "server": {
+    "url": "https://shuttlepark.vercel.app",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -3,7 +3,8 @@ import {createImpactAudio} from '../audio/impact-audio.js';
 import {recordShot} from '../../lobby/progress.js';
 import {defaults,createMatch,shotNames,overheadHeight,smashHeight,attackCutHeight,contactRing,keyShot,gradeFive} from '../rules/simulation.js';
 import {createCourt} from '../render/court.js';
-import {career,recordResult,applyResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from '../rules/ranks.js';
+import {career,recordResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from '../rules/ranks.js';
+import {applyLadder} from '../rules/ladder.js';
 import {clamp,integrate} from '../rules/physics.js';
 import {connectOnline,findMatch,toCourt} from '../online/online.js';
 import {queueSync} from '../../lobby/sync.js';
@@ -12,6 +13,7 @@ import {gearEffect} from '../rules/simulation.js';
 import {createSwing} from '../racket/swing.js';
 import {CONFIG} from '../racket/config.js';
 import {thirdGuide,strokeArt} from '../guide/guide.js';
+import {singleGold,tourGold} from '../rules/gold.js';
 // Mobile page /m/ (user 2026-11-30): third person only, touch controls, its own saved settings and a court
 // a little narrower than the desktop default so it fits a phone screen.
 // Third person plays a little slower (user 2026-11-30, 4th round: game speed 0.75 -> 0.66) and keeps its own
@@ -129,6 +131,9 @@ if(embeddedPark){
    else if(returnToPause)panel('pause');else dismiss(false);
    return;
   }
+  // Android app back button (12-08): a sub-menu steps back to the pause menu, the pause menu resumes play, a running
+  // match pauses, and the start screen returns to the park.
+  if(e.data?.type==='park-back'){if(menu.open)dismiss(false);else if(active())panel('pause');else notifyPark('exit');return;}
   if(e.data?.type!=='park-start' || parkAccepted)return;
   parkAccepted=true;if(!(online&&matchId))begin(true);
  });
@@ -221,15 +226,19 @@ keyPanel();
 let progress={rank:0,wins:0},matchId=null,playedRank=0,account=null,saveFailed=false;
 try{progress=career(localStorage);}catch{}
 // Signed-in players keep their tier on the account; guests keep it in this browser.
-async function accountCall(action,body){
+async function accountCall(action,body,full=false){
  const r=await fetch('/api/account/'+action,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
  if(!r.headers.get('Content-Type')?.includes('application/json'))throw Error('offline');
- const data=await r.json();if(!r.ok)throw Error(data.error||'계정 요청 실패');return data.user;
+ const data=await r.json();if(!r.ok)throw Error(data.error||'계정 요청 실패');return full?data:data.user;
 }
 // 12-04 points: the game's score margin goes with the result.
-async function saveResult(id,rank,won,margin){
- if(!account){try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
- try{account=await accountCall('result',{match:id,rank,won,margin});return account.standing;}
+// 금화 (12-09): the score goes too; the server pays and answers with the breakdown. A guest sees what a signed-in
+// player would have got (game/rules/gold.js), marked guest.
+let earned=null;
+async function saveResult(id,rank,won,margin,score){
+ earned=null;const doubles=!settings.singles,[mine,theirs]=score;
+ if(!account){earned={...singleGold({won,mine,theirs,doubles,tier:Math.min(rank,progress.rank)}),guest:true};try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
+ try{const data=await accountCall('result',{match:id,rank,won,margin,score,doubles},true);account=data.user;earned=data.gold??null;return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -314,7 +323,7 @@ if(online){
  const target=[11,15,21].includes(Number(query.get('target')))?Number(query.get('target')):21;
  const status=text=>{notifyPark('status',{text});intro.querySelector('.room-status')?.remove();if(!text)return;const st=document.createElement('p');st.className='room-status';st.textContent=text;para.after(st);};
  const handlers={
-  hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes,guestRank:career(localStorage).rank});
+  hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes});
    setFormat(!m.doubles);settings.width=defaults.width;settings.length=defaults.length;settings.target=m.target;
    const kind=(m.doubles?'복식':'단식')+' · '+m.target+'점';
    document.title=(quick?'빠른 대전':'친구 대전')+' · Shuttle Park';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
@@ -350,6 +359,7 @@ if(online){
    if(performance.now()-lastResumeSave>2000){lastResumeSave=performance.now();saveResume();}
   },
   over(m){onlineOver(m);},
+  gold(m){notifyPark('gold',{total:m.total,parts:m.parts});},
   left(m){
    // 12-06 (user): in doubles the one who left is replaced by the AI at the room's average tier; the game goes on.
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
@@ -390,14 +400,17 @@ if(online){
 function startLabel(text,enabled){$('start').querySelector('span').textContent=text;$('start').disabled=!enabled;}
 function onlineOver(m){
  clearResume();
- // 12-06 (user): a tournament game (quick match) moves the tier points like single play; friend rooms do not.
- // The server writes an account's result (room.js finish); a guest's goes into this browser's record.
+ // 12-11 (user): a tournament game (quick match) moves the ranking tier (game/rules/ladder.js), never the single-play
+ // tier; friend rooms move nothing. The server writes it (room.js finish → ranking_log); the card shows the same
+ // calculation. Guests have no ranking - the card tells them signing in would record it.
  const tour=onlineParam==='quick'&&!m.forfeit||onlineParam==='quick'&&m.won;
  if(tour){
-  const before={...progress},margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
-  let after=applyResult(before,before.rank,m.won,margin);
-  if(!account){try{after=recordResult(localStorage,'tour:'+(net?.code??Date.now()),before.rank,m.won,margin);}catch{}}
-  progress=after;notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after});
+  const margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
+  const before=account?.ranking&&!account.master?{...account.ranking}:null,after=before?applyLadder(before,m.won,margin):null;
+  if(after)account.ranking={...account.ranking,...after};
+  // 금화 (12-09): a signed-in player's comes from the room as {t:'gold'} (handlers.gold); a guest sees the would-be amount.
+  const gold=account||m.forfeit&&!m.won?null:{...tourGold({won:m.won,mine:m.score[0],theirs:m.score[1],tier:0,forfeit:m.forfeit}),guest:true};
+  notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after,gold,ranking:true,guest:!account});
  }else notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit});
  matchId=null;onlineStarted=false;clearInput();if(isLocked())document.exitPointerLock();if(net)net.ended=true;
  $('arena').classList.add('lobby');$('match-hud').hidden=true;$('intro').hidden=false;
@@ -666,6 +679,16 @@ function shotTag(){
 // PERFECT / GOOD keep the simulation's grade; a BAD contact is EARLY or LATE by the timing error sign.
 // Five grades (12-04): EARLY · GOOD · PERFECT · BAD · LATE - the simulation's own grade when the shot carries one.
 function qualityLabel(error,shot=null){return shot?.grade??gradeFive(error);}
+// Android app (12-08): a short buzz on my own hits, a heavy one on a PERFECT. The court runs inside the park's iframe;
+// Capacitor injects a bridge there too, but only the top page's bridge reaches the app (calls from the iframe never
+// arrive - checked on the emulator), so the top window comes first. Browsers have no Capacitor and skip it.
+const nativeApp=(()=>{try{for(const w of [window.top,window])if(w.Capacitor?.isNativePlatform?.())return w.Capacitor;}catch{}return null;})();
+function buzz(shot){
+ if(!nativeApp||shot?.id!==0)return;
+ // serves carry no timing grade worth feeling (they read as PERFECT), so they stay light
+ const perfect=!['short','long'].includes(shot.type)&&qualityLabel(shot.error,shot)==='PERFECT';
+ nativeApp.nativePromise('Haptics','impact',{style:perfect?'HEAVY':'LIGHT'}).catch(()=>{});
+}
 // Lessons (user 12-04, replaces the sensitivity tutorial): pick a shot and the coach - who never misses - keeps
 // feeding it. 12-06 (user): only smash, clear and drop are a rally (the coach goes and plays the player's shot back);
 // cut, drive, hairpin, underarm and defence are hand-fed - the coach never chases the player's shot, it just sends a
@@ -829,7 +852,15 @@ function begin(fromPark = false){
 $('start').onclick=begin;$('restart').onclick=begin;
 document.addEventListener('pointerlockchange',()=>{if(!parkSettingsOpen&&!isLocked()&&active()&&!menu.open)panel('pause');});
 function blurPause(){clearInput();if(!parkSettingsOpen&&active()&&!menu.open)panel('pause');}
-window.addEventListener('blur',blurPause);document.addEventListener('visibilitychange',()=>{if(document.hidden)blurPause();});
+// 12-08 (app): as the match starts, the park takes focus for ~10 ms and hands it straight back to the court frame;
+// pausing on that blur opened the pause menu at every start. On phones (/m/) a blur pauses only if focus is still
+// away 300 ms later; the PC page keeps pausing at once (user 12-08: PC unchanged).
+let blurTimer=0;
+window.addEventListener('blur',()=>{
+ if(!mobile){blurPause();return;}
+ clearInput();clearTimeout(blurTimer);blurTimer=setTimeout(()=>{if(!document.hasFocus())blurPause();},300);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)blurPause();});
 window.addEventListener('keydown',e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.code==='Escape'){if(active()){e.preventDefault();e.stopPropagation();panel('pause');}return;}
@@ -1047,8 +1078,8 @@ function hud(){
   const summary=s.score.join(' : ')+' · '+(practice?'AI 연습 '+(settings.target??21)+'점':tiers[rank].name);
   $('intro').querySelector('p').textContent=summary;
   // AI practice never touches the tier record.
-  (practice?Promise.resolve(progress):saveResult(finished,rank,won,Math.abs(s.score[0]-s.score[1]))).then(next=>{
-   notifyPark('result',{score:[...s.score],won,before,after:practice||saveFailed||rank!==previousRank?null:next});
+  (practice?Promise.resolve(progress):saveResult(finished,rank,won,Math.abs(s.score[0]-s.score[1]),s.score)).then(next=>{
+   notifyPark('result',{score:[...s.score],won,before,after:practice||saveFailed||rank!==previousRank?null:next,gold:practice?null:earned});
    progress=next;const promoted=progress.rank>previousRank,demoted=progress.rank<previousRank;
    // 12-04: points moved by the score margin (+ win / - loss), promotion at 100, demotion below 0.
    const moved=Number.isFinite(progress.last)&&rank===previousRank?(progress.last>0?' · +':' · ')+Math.round(progress.last)+'P':'';
@@ -1065,7 +1096,7 @@ function hud(){
  // One sound per stroke (12-04): online snapshots replace s.lastShot with a fresh copy 40 times a second, so the
  // stroke is recognised by its number (seq), not by object identity.
  const shotKey=s.lastShot?(s.lastShot.seq??s.lastShot.id+'@'+s.lastShot.at):null;
- if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);}
+ if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);}
 
 }
 // Metres from the player's line of sight (the screen centre in first person) to the shuttle (Infinity when behind).

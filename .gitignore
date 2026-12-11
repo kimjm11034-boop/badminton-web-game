@@ -75,6 +75,7 @@ __pycache__/
 !/tests/multiplayer.test.mjs
 !/docs/keyboard-controls.md
 !/docs/DEVELOPER_GUIDE.md
+!/docs/APP.md
 !/docs/multiplayer-plan.md
 !/server/
 !/server/package.json
@@ -116,6 +117,8 @@ __pycache__/
 !/vendor/jsm/
 !/vendor/jsm/**
 !/tools/build-playtest.mjs
+!/tools/extend-park-sky.py
+!/tools/render-door-portrait.py
 !/tests/*.test.mjs
 
 # 12-07: player model with compressed animation (game/assets is already allowed) and its test
@@ -125,3 +128,19 @@ __pycache__/
 # GitHub (about 200 MB). Earlier copies remain in the history (commit 1ce6c49 and before) if a file is ever needed:
 #   git restore --source=1ce6c49 --worktree -- motion-lab/<path>
 /motion-lab/
+
+# Android app shell (12-08, docs/APP.md). Build output, local SDK path and signing keys stay out of the repo.
+!/app/
+!/app/**
+/app/node_modules/
+/app/android/.gradle/
+/app/android/.idea/
+/app/android/**/build/
+/app/android/local.properties
+/app/android/keystore.properties
+/app/**/*.jks
+/app/**/*.keystore
+/app/android/app/src/main/assets/public/
+/app/android/app/src/main/assets/capacitor.config.json
+/app/android/app/src/main/assets/capacitor.plugins.json
+/app/android/capacitor-cordova-android-plugins/

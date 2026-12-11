@@ -44,7 +44,7 @@ export async function pullAccountData() {
   if (!signedIn()) return null;
   let remote;
   try {
-    const r = await fetch('/api/account/data', {cache: 'no-store'});
+    const r = await fetch('/api/account/data', {cache: 'no-store', signal: AbortSignal.timeout?.(10000)});   // 12-08: no endless wait
     if (r.status === 401) { markSignedIn(null); return null; }
     if (!r.ok || !r.headers.get('Content-Type')?.includes('application/json')) return null;
     remote = await r.json();

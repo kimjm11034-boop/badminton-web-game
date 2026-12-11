@@ -1,5 +1,6 @@
 import { achievements, readProgress } from './progress.js';
 import {career,tiers,PROMOTE_POINTS} from '../game/rules/ranks.js';
+import {seasonName} from '../game/rules/ladder.js';
 
 import { rewards } from './catalog.js';
 import { markSignedIn, pullAccountData } from './sync.js';
@@ -62,12 +63,19 @@ function tierBadge(standing) {
 function showAccount() {
   window.dispatchEvent(new Event('minton-account'));
 }
+// 랭킹 급수 (12-11): the public tier from tournament games; null for a guest (and before the account answers).
+function currentRanking() { return user?.ranking ?? null; }
+// The single-play tier (AI games): the player's own, not shown to others.
 function currentStanding() {
   if (user?.standing) return user.standing;
   try { return career(localStorage); } catch { return {rank:0}; }
 }
 showAccount();
-const ready = accountRequest('me').catch(() => { authAvailable = false; });
+// 12-08 (stability): the park's start-up (live park, resume check, ?entry links) waits on this. A stalled account
+// server or a half-dead phone network left all of that waiting for good. Wait at most 6 s; the request keeps going,
+// and if the account arrives later 'minton-account' updates the profile and re-enters the live park with the name.
+const meRequest = accountRequest('me').catch(() => { authAvailable = false; });
+const ready = Promise.race([meRequest, new Promise(resolve => setTimeout(resolve, 6000))]);
 const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
   multi:'멀티 플레이', friend:'친구 초대', quick:'빠른 대전', view:'대회 참가 신청서', lesson:'레슨 접수', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = { unavailable:"브라우저의 WebGL과 하드웨어 가속을 확인한 후 다시 입장해 주세요.",
@@ -136,31 +144,32 @@ function showAuth(registering) {
   body.append(form,button(registering ? '기존 계정으로 로그인' : '새 계정 만들기',()=>show(registering ? 'login' : 'register', 'push')));
   fields.name.focus();
 }
-function rankCard(standing) {
+// 12-11 (user): the profile shows only the ranking tier (tournament games). The single-play tier is seen in the game
+// itself (arena single form, lesson AI practice), not here.
+function rankCard(standing, label = '랭킹 급수 · 대회 출전') {
   const card = element('div', undefined, 'rank-card');
   const top = standing.rank === tiers.length - 1;
   const meter = element('div', undefined, 'meter');
   meter.style.setProperty('--fill', top ? 1 : (standing.points ?? 0) / PROMOTE_POINTS);
   card.append(
-    element('small', '싱글 플레이 등급'),
+    element('small', label),
     element('strong', tiers[standing.rank].name),
     meter,
-    element('span', top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name)
+    element('span', (top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name) + (standing.shield ? ' · 강등 보호 ' + standing.shield + '판' : ''))
   );
   return card;
 }
 function showProfile() {
 
   if (!user) {
-    let local = { rank: 0, wins: 0 };
-    try { local = career(localStorage); } catch {}
-    body.append(element('p','게스트로 플레이 중입니다. 등급은 이 브라우저에만 저장됩니다.'), rankCard(local), button('로그인하고 계정에 등급 저장',()=>show('login', 'push')), rewardList(local));
+    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 랭킹 급수로 기록됩니다.'), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
     return;
   }
   const heading = element('h3', (user.nickname || user.name) + ' ', 'profile-name');
-  heading.append(tierBadge(user.standing));
+  const ranking = user.ranking ?? {rank: 0, points: 0};
+  heading.append(tierBadge(ranking));
   if (user.master) heading.append(masterBadge());
-  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(user.standing), element('p','최근 로그인 기록'));
+  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking, '랭킹 급수 · 대회 출전 · ' + seasonName(ranking.season ?? 0)), seasonRecord(ranking), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
@@ -170,19 +179,25 @@ function showProfile() {
     try { await accountRequest('logout',{}); if (logout.isConnected) show('profile', 'replace'); }
     catch (err) { status.textContent = err.message; logout.disabled = false; }
   });
-  body.append(list,logout,status,rewardList(user.standing, user.master));
+  body.append(list,logout,status,rewardList(ranking, user.master));
 }
-// Profile cosmetics per tier: shown as a roadmap, all locked until the progression update.
-function rewardList(standing, master = false) {
+// 시즌 기록 (12-11): the best tier of each finished season with enough games ("S1 A조"), newest first.
+function seasonRecord(ranking) {
+  const done = (ranking.history ?? []).filter(h => h.season >= 1 && h.season < ranking.season && h.games >= 4).reverse();
+  return element('p', done.length ? '시즌 기록 · ' + done.slice(0, 4).map(h => 'S' + h.season + ' ' + tiers[h.best].name).join(' · ') : '시즌 기록 · 시즌이 끝나면 그 시즌 최고 급수가 남습니다 (대회 4판 이상)', 'profile-id');
+}
+// Profile cosmetics per tier (lobby/catalog.js). 12-11 (user): by season - the best ranking tier reached this season
+// or last season (ranking.rewardTier) opens them; the cosmetics themselves come in a later update.
+function rewardList(ranking, master = false) {
   const box = element('section', undefined, 'rewards');
-  box.append(element('h3', '등급 보상 · 프로필 꾸미기'),
-    element('p', master ? '마스터 계정 · 모든 등급 보상이 열려 있습니다.' : '승급할 때마다 프로필을 꾸밀 수 있는 보상을 얻습니다. 아직 모든 보상이 잠겨 있으며 추후 업데이트할 예정입니다.'));
+  box.append(element('h3', '급수 보상 · 프로필 꾸미기'),
+    element('p', master ? '마스터 계정 · 모든 급수 보상이 열려 있습니다.' : '이번 시즌이나 지난 시즌에 도달한 랭킹 급수까지의 보상을 쓸 수 있습니다. 다음 시즌이 지나면 그 시즌에 도달한 급수 기준으로 바뀝니다. 보상 꾸미기는 추후 업데이트할 예정입니다.'));
   const list = element('ol', undefined, 'reward-list');
   for (const reward of rewards) {
-    const item = element('li', undefined, master || standing.rank >= reward.tier ? 'reached' : '');
+    const item = element('li', undefined, master || (ranking.rewardTier ?? ranking.rank ?? 0) >= reward.tier ? 'reached' : '');
     const tile = element('span', undefined, 'reward-icon'); tile.append(icon(reward.icon));
     const copy = element('span', undefined, 'reward-copy');
-    copy.append(element('strong', reward.name), element('small', tiers[reward.tier].name + ' 승급 시 획득 · ' + reward.detail));
+    copy.append(element('strong', reward.name), element('small', tiers[reward.tier].name + ' 도달 시즌과 다음 시즌 · ' + reward.detail));
     item.append(tile, copy, master ? element('em', '사용 가능', 'open-chip') : lockChip('추후 업데이트'));
     list.append(item);
   }
@@ -233,4 +248,4 @@ export async function refreshStanding(){
  if(!response.ok)return;
  user=(await response.json()).user;showAccount();
 }
-export {ready, user, currentStanding, show as accountPanel};
+export {ready, user, currentStanding, currentRanking, show as accountPanel};

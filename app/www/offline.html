@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Shuttle Park</title>
+<!-- Shuttle Park app (12-08): shown by Capacitor when the game site cannot be opened (server.errorPath), and in the test
+     app as the server menu (long-press the icon -> 서버 바꾸기). Bundled in the app, so it works without a connection. -->
+<style>
+:root{--bg:#10171d;--panel:#18232c;--line:#2b3a46;--ink:#eef3f5;--muted:#9fb0ba;--mint:#5ff2b0;--warn:#ffb057}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+main{width:min(420px,100%);text-align:center}
+.mark{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line)}
+.mark svg{width:38px;height:38px;stroke:var(--mint);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:21px;margin:0 0 6px}
+p{margin:0 0 18px;color:var(--muted)}
+button{font:inherit;border:0;border-radius:12px;padding:13px 16px;width:100%;cursor:pointer}
+.primary{background:var(--mint);color:#08231a;font-weight:700}
+.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.wait{font-size:13px;color:var(--muted);margin-top:10px;min-height:1.5em}
+section{margin-top:26px;padding:16px;border:1px dashed var(--warn);border-radius:14px;text-align:left}
+section h2{font-size:15px;margin:0 0 4px;color:var(--warn)}
+section small{display:block;color:var(--muted);margin-bottom:12px;word-break:break-all}
+section .row{display:flex;gap:8px;margin-top:10px}
+section input{flex:1;min-width:0;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#0c1217;color:var(--ink)}
+section .row button{width:auto;white-space:nowrap}
+.error{color:#ff8f8f;font-size:13px;margin-top:8px;min-height:1.2em}
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M12 20h.01"/></svg></div>
+  <h1 id="title">인터넷에 연결할 수 없습니다</h1>
+  <p id="note">와이파이나 모바일 데이터를 확인해 주세요.<br>연결되면 자동으로 다시 시도합니다.</p>
+  <button class="primary" id="retry">다시 시도</button>
+  <div class="wait" id="wait" aria-live="polite"></div>
+
+  <section id="dev" hidden>
+    <h2>테스트 앱 서버</h2>
+    <small id="current"></small>
+    <button class="ghost" id="staging">기본 테스트 서버(staging)로 열기</button>
+    <div class="row">
+      <input id="pc" inputmode="url" autocomplete="off" placeholder="http://192.168.0.10:5173" aria-label="PC 개발 서버 주소">
+      <button class="ghost" id="usePc">PC 서버로</button>
+    </div>
+    <div class="error" id="error" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+// window.ShuttleNative: message channel to MainActivity (only this local page may use it). Capacitor serves this page
+// without its bridge, so window.Capacitor is not available here.
+const native = window.ShuttleNative || null;
+const send = message => native && native.postMessage(JSON.stringify(message));
+const $ = id => document.getElementById(id);
+let info = {server: 'https://shuttlepark.vercel.app', testApp: false, menu: false};
+if (native) native.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.type === 'info') showInfo(m);
+  if (m.type === 'error') $('error').textContent = m.message || '바꿀 수 없습니다.';
+};
+
+function open() {
+  $('wait').textContent = '연결하는 중…';
+  location.replace(info.server);
+}
+$('retry').onclick = open;
+// Reconnect on our own: the 'online' event arrives before the network really carries traffic, so check that the
+// server answers first (every 4 s), then open it. An http PC server cannot be checked from this https page - use 다시 시도.
+let probing = false;
+async function probe() {
+  if (info.menu || probing || !navigator.onLine) return;
+  probing = true;
+  try { await fetch(info.server + '/manifest.webmanifest', {mode: 'no-cors', cache: 'no-store'}); open(); }
+  catch {}
+  probing = false;
+}
+addEventListener('online', probe);
+setInterval(probe, 4000);
+
+send({type: 'info'});
+function showInfo(r) {
+  info = r;
+  if (!r.testApp) return;
+  $('dev').hidden = false;
+  $('current').textContent = '지금 서버: ' + r.server + (r.server === r.defaultServer ? ' (기본)' : '');
+  try { $('pc').value = localStorage.getItem('pc-server') || (r.server.startsWith('http://') ? r.server : ''); } catch {}
+  if (r.menu) {
+    $('title').textContent = '서버 선택';
+    $('note').textContent = '테스트 앱이 열 서버를 고르세요. 휴대폰과 PC가 같은 와이파이에 있어야 PC 서버를 열 수 있습니다.';
+    $('retry').textContent = '지금 서버로 계속';
+  }
+}
+
+function choose(url) {
+  $('error').textContent = '';
+  send({type: 'setServer', url});
+}
+$('staging').onclick = () => choose('');
+$('usePc').onclick = () => {
+  let url = $('pc').value.trim();
+  if (url && !/^https?:\/\//.test(url)) url = 'http://' + url;
+  if (/^http:\/\/[^/:]+$/.test(url)) url += ':5173';
+  try { localStorage.setItem('pc-server', url); } catch {}
+  choose(url);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shuttle Park (12-08): plain dark launch background, the same colour as the park page while it loads. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="#10171D" /></item>
+</layer-list>

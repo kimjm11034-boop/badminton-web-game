@@ -2492,3 +2492,180 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 결과: `docs/marketing/shuttlepark-trailer-kr.mp4` 45.3초. 경기 구간 반복 프레임 2(이음새 1, 내 PERFECT 스매시 히트스톱 1). 테스트 브라우저 임시 등급 기록 삭제, 로컬 서버 종료, 홍보 문서 영상 설명 갱신.
 - 참고(미제안·미변경): 게임 AI 파트너가 내 선수 바로 옆으로 붙는 순간이 실제 플레이에서도 생김. 게임 수정은 사용자 결정 사항.
 - writer: Claude.
+
+## 2026-12-08 · Claude · Android 앱 만들기 (사용자 요청)
+
+- 사용자 요청: 모바일 웹을 바탕으로 앱을 만들어 운영하고, 테스트 앱을 따로 쓰면서 고친 뒤 출시. 앱과 웹 서버 통일. 결정(사용자): 방식 1번(Capacitor가 웹 주소를 염), 테스트 앱은 staging 주소 + PC 개발 서버 전환, 작업은 Claude. 앱 기능: 전체 화면·뒤로가기·진동·오프라인 안내, 가로 고정 대신 **세로·가로 둘 다**.
+- 시작 전 `git pull`(origin 8개 커밋: 셔틀파크 이름·주소·트레일러 정리)로 최신화.
+- 만든 것: `app/`(Capacitor 8.6.3 - 9는 Node 24 필요, PC는 Node 22), flavor `prod`(com.shuttlepark.app, Shuttle Park) / `staging`(com.shuttlepark.app.test, 셔틀파크 테스트, TEST 띠 아이콘). `MainActivity`(전체 화면·화면 켜둠·글자 100%·서버 주소를 설정 복사본에 넣기·테스트 앱 서버 메뉴), `ShuttleAppPlugin`(info/setServer/reload), `www/offline.html`(오프라인 안내 겸 테스트 앱 서버 선택), 바로가기 "서버 바꾸기", `scripts/icons.py`, 어두운 시작 화면. `screenOrientation="fullUser"`.
+- 웹: `lobby/park.js` `nativeApp`(뒤로가기 단계, 공원에서 두 번 눌러 종료, 연결 끊김 안내), `game/screen/match.js` `buzz`(내 타구 진동, PERFECT 강하게)·`park-back`(경기 중 일시정지 메뉴). 모두 `window.Capacitor`가 있을 때만.
+- 서버: `server/wrangler.toml` `ALLOWED_ORIGINS`에 `https://shuttlepark-staging.vercel.app` 추가(**배포 안 함**).
+- 문서: `docs/APP.md` 새로, DEVELOPER_GUIDE 3절 "Android 앱"·변경 이력, SYSTEMS 표에 Android 앱 행. `.gitignore`에 `app/` 허용(빌드 결과·SDK 경로·서명 키 제외).
+- 검증: `npm test` 129/129, `node --check` park.js·match.js, `gradlew assembleStagingDebug assembleProdDebug` 성공(APK 각 약 4.7 MB). Capacitor 소스로 HTML만 프록시되는 것(나머지는 WebView 캐시)과 `nativePromise`/`addListener` 사용 가능 확인.
+- 확인 못 한 것: PC에 에뮬레이터·연결된 폰이 없어 **실제 기기 실행은 아직 안 함**(뒤로가기·진동·회전·노치 여백은 폰에서 확인 필요). staging 브랜치·Vercel 도메인·보호 해제·Worker 배포는 소유자 결정 대기.
+- 다음 한 단계: 사용자가 테스트 앱 APK를 폰에 설치해 PC 개발 서버로 확인 → staging 준비 → Play Console 계정.
+- writer: Claude. 커밋·푸시 안 함.
+- 추가(같은 날, 사용자 지시): `staging` 브랜치 생성·푸시(`f572cb7`, main은 그대로). Worker 배포(Version `3ddc87d2`, 바뀐 것은 `ALLOWED_ORIGINS`에 staging 주소뿐) - staging Origin 200, 모르는 Origin 403 확인. Vercel이 staging 미리보기를 빌드했지만 Vercel Authentication(SSO)으로 막혀 있음(302 → vercel.com/sso-api). `shuttlepark-staging.vercel.app`은 아직 404(도메인 미연결). 소유자 작업: 프로젝트 Settings → Domains에 이 주소를 Preview·`staging` 브랜치로 추가, Deployment Protection에서 Vercel Authentication 끄기.
+- 에뮬레이터는 설치하지 않음: C 드라이브 여유 6.7 GB(사용 99%), 다른 드라이브 없음. 실기 확인은 사용자 폰으로.
+- 에뮬레이터 확인(사용자 지시, 디스크 여유 14.5 GB 확인 뒤): emulator + `system-images;android-36;default;x86_64`(0.84 GB), AVD `shuttle`(Pixel 7, 데이터 2 GB), WHPX 가속. 테스트 앱으로 확인한 것 - 실행(staging 공원, 전체 화면), 서버 메뉴·PC 서버(`10.0.2.2:5173`) 전환·staging 복귀, 공원 뒤로가기 안내, 상점 → 뒤로 → 공원, 가로 회전(가로 공원 그림), 경기 중 뒤로 → 일시정지 → 뒤로 → 계속, 내 서브에 진동 호출(LIGHT), 오프라인 시작 → 안내 화면 → 재연결 시 자동 복귀.
+- 확인 중 고친 것: ① `offline.html`에 Capacitor 연결이 없음(Capacitor가 오류 페이지에 주입 안 함) → `ShuttleAppPlugin` 삭제, `MainActivity`에 `window.ShuttleNative` WebMessageListener(`https://localhost`만). ② 서버 전환(recreate) 뒤 시스템 바가 보임 → `onResume`에서 다시 숨김. ③ 공원 안내 문구가 안 보임: `#toast`가 `#dest`(투명) 안에 있었음 → `index.html` 맨 아래로, `position:fixed; z-index:90`(웹 공원에서도 보이게 됨). ④ 경기 iframe의 Capacitor 호출은 앱에 닿지 않음 → `window.top`의 Capacitor 사용. ⑤ 서브가 PERFECT로 읽혀 강한 진동 → 서브는 LIGHT. ⑥ 재연결 시 'online' 직후 실패 → 4초마다 서버 응답 확인 후 열기.
+- 발견, 고치지 않음: 앱에서 AI 연습을 시작하면 경기가 일시정지 메뉴가 열린 채로 시작됨(경기 iframe의 blur → `blurPause`로 추정, 모바일 웹에서도 같은지 미확인).
+
+## 2026-12-08 · Claude · 휴대폰 화면 12가지 수정 (앱·모바일 웹 공통, 사용자 요청)
+
+- 사용자 결정: 앱과 모바일 웹은 같은 화면, PC 웹은 그대로. 요청 12가지(배경·영상 잘림, 선수증 버튼, 메달 줄 2줄, 설정 설명, 신청서·레슨 접수 위로, 키 안내, 상점 그림, 레슨·대회 배경, 도장 잘림, 경기 상단 아이콘, 경기 설정의 키 설정).
+- 구분: `index.html` 머리 스크립트가 `html[data-device=touch]`(park.js `touchCourt`와 같은 규칙). 휴대폰 CSS는 `park.css` 맨 끝 블록. `m/`은 원래 휴대폰 전용.
+- 그림·영상: `tools/make-tall-media.py`(ffmpeg)로 `lobby/park/`에 세로판 30개 - 대회장·레슨장·상점 × 사계절 영상(720×1600, 각 0.76~0.84 MB, 원본 1.3~1.5 MB보다 작음)·외관 그림, 실내 그림 6장. 16:9 그림 전체를 높이 30% 자리에, 위아래는 흐리게 채움. `park-season.js` `tallArt`/`destArt`가 휴대폰 세로에서 고르고, 시설 안에서 폰을 돌리면 `park.js`가 바꿈.
+- 화면: 신청서·레슨 접수를 제목 아래 150px부터(아래 LAB 자리 비움), 도장은 종이 안쪽(종이 밖 짙은 판에서 곱하기 색이 사라져 잘려 보였음), `kbd` 숨김, 선수증 버튼 한 줄, 메달 줄 V자(`::before/::after`, ribbon.png), 설정은 터치 조작 안내 + 버튼 위치 설정(키 설정·되돌리기 없음, 저장 안내 쉬운 말), LAB 노트·상점 문구 터치 말로, 경기 상단 `circle-help`·`settings`(Lucide, ISC) 46px 둥근 버튼. 경기 중 설정은 공원 설정 창을 쓰므로 함께 해결(경기 화면 자체 키 패널은 원래 모바일에서 숨김).
+- 검증: `npm test` 129/129. 에뮬레이터(테스트 앱 → PC 개발 서버)에서 대회 신청서·레슨 접수·도장·문 열림 영상·상점 외관·상점 실내·선수증·설정·경기 상단 확인, 가로 회전 시 넓은 판, 세로 복귀 시 `-tall` 판으로 바뀜 확인. `data-device`는 PC 브라우저에서 `pointer`라 PC 화면 변화 없음.
+- 그대로 남은 것: 앱에서 AI 연습이 일시정지 메뉴가 열린 채 시작됨(이전에 발견, 이번 범위 밖). 가로 폰에서 레슨 제목이 신청서와 조금 겹침(이전부터).
+- writer: Claude.
+
+## 2026-12-08 · Claude · 휴대폰 화면 2차 (사용자 요청 7가지 중 4가지 완료)
+
+- 사용자 요청: ① 신청서·레슨 접수 뒤 배경 블러 없애기 ② 앱에서 AI 연습이 일시정지 메뉴로 시작 ③ 가로 폰에서 레슨장 제목과 신청서 겹침 ④ 설정 터치 조작 설명을 그림/GIF로 ⑤⑥ 레슨·대회·상점 세로 그림과 영상 재구성 ⑦ 공원 세로 화면에서 상점(건물) 잘림 - 전체적으로 잘린 것 없게.
+- ② 원인: 경기 시작 때 공원이 포커스를 약 10 ms 가져갔다가 경기 iframe에 돌려줌 → iframe `blur` → `blurPause`. 수정: `game/screen/match.js` 창 blur는 300 ms 뒤에도 `document.hasFocus()`가 false일 때만 일시정지(화면 꺼짐 `visibilitychange`는 그대로 즉시). 에뮬레이터에서 두 번 시작해 메뉴 닫힘 확인.
+- ③ `park.css`: 터치 가로 화면에서 `.board-wrap`을 오른쪽에 붙이고 폭을 `100vw - 270px`까지. 레슨장·대회장 가로 캡처로 확인.
+- ④ `park.js` `TOUCH_HELP`·`touchArt`: 칸마다 SVG 그림 두 개(누르는 곳: 조이스틱/버튼 배치에서 해당 버튼이 눌림, 하는 일: 선수 이동·대시·점프, 콕 궤적 스매시·클리어·드롭) + CSS 반복 애니메이션, 동작 줄이기 설정이면 멈춤. 처음에 `.scene` 클래스가 공원 장면 클래스와 겹쳐 숨겨짐 → `tc-pad`/`tc-scene`.
+- ⑦ 공원 세로 원화(1024×1536)가 화면에 cover로 깔려 좌우 약 28%가 잘림(상점 문·레슨장). `tools/extend-park-sky.py`로 위에 하늘 768px을 이어 그린 `park-mobile-full[-계절].webp` 4장(각 0.38~0.45 MB)을 만들고 화면 폭에 맞춰 아래에 붙임(`park.css`, 위 빈 곳은 계절별 하늘색 `--sky-top`). 간판은 원화 좌표(`--fx/--fy`), 공원 사람은 `park-live.js` `measure`(s = 폭/1024, 아래 붙임). 봄·여름·가을·겨울 캡처로 확인.
+- ①⑤⑥ 보류: 시설 외관 원본(Codex 생성 1672×941)은 건물이 화면 좌우 끝까지 꽉 찬 가로 그림이라 자르거나 늘려서는 세로 그림이 안 됨. 문 열림 영상도 이 정지 그림 두 장(외관·실내)에서 `.cache/door-render/render.py`로 렌더한 것. 진짜 세로 그림은 새 원화가 필요 → 방식 사용자 결정 대기.
+- 검증: `npm test` 129/129, `node --check` park.js·park-live.js·match.js.
+- writer: Claude.
+- 추가(같은 날): 사용자 선택 "새 세로 원화" → Codex 작업자(task_8aaec7cf5df9, 요청서: 외관·실내 세로 원화 6장, 중요한 것은 가운데 66% 폭)를 시작했으나 **Codex 사용량 한도**(재설정 2026-12-12 16:25 KST)로 그림 0장에서 멈춤 → 작업자 중지. ①⑤⑥은 한도 재설정 후 같은 요청서로 다시 시작하거나 사용자 결정 대기. 추가 결제는 하지 않음.
+
+## 2026-12-08 · Claude · 시설 세로 원화로 교체 (①⑤⑥, 사용자 선택 "새 세로 원화")
+
+- Codex 작업자(task_8aaec7cf5df9, 사용자가 사용량을 초기화한 뒤 다시 시작)가 세로 원화 6장 생성: `.cache/portrait-art/{arena,lesson,shop}-{ext,in}.png`(1024×1536, 기존 건물·화풍, 문 닫힘, 건물은 가운데 66% 폭). 문 좌표 대회장 (360,763,662,952)·레슨장 (286,746,694,990)·상점 (458,709,610,1007) - 그림 위에 그려 확인.
+- 계절: 12-07 계절 스크립트(이전 세션 scratchpad에서 찾아 `.cache/portrait-art/season-scripts/`에 보관)로 외관 3장 여름·가을·겨울. 고친 점 - 나무 경계의 하늘이 네모로 칠해지는 문제는 결이 매끈한 위쪽 화소를 하늘로 옮김(`REFINE_VEG`), 노을 구름을 꽃으로 잡던 결 기반 벚꽃 인식은 끔, 보호 영역은 문(레슨장은 간판도)만, 바닥 꽃잎은 작은 분홍 점만 골라 여름 지움·가을 단풍·겨울 눈(`petals.py`, 바닥에 비친 분홍 불빛은 그대로). 레슨장 실내는 왼쪽 창밖 벚나무 분홍만 계절 색. 대회장·상점 실내는 계절 공통.
+- 영상: `.cache/door-render/render.py`를 아무 크기 원화에 쓰게 고친 `tools/render-door-portrait.py`(가로 원본으로 기존 레슨장 영상과 비교해 평균 차 4.5/255로 같은 동작 확인). 720×1080, crf 27, 12개 각 1.0~1.2 MB, 포스터 0.2~0.27 MB, 실내 0.16~0.2 MB.
+- 교체: 블러 판 `*-tall*` 30개 삭제, 새 `*-portrait*` 30개(캐시 하루라 새 이름). `park-season.js` `destArt`가 `-portrait`를 고름. `tools/make-tall-media.py` 삭제.
+- 검증: 에뮬레이터(겨울) 대회장·레슨장 신청서 뒤 배경(블러 없음), 레슨 접수 뒤 문 열림 영상, 상점 외관·실내. `npm test` 129/129.
+- writer: Claude(원화 생성은 Codex 작업자).
+
+## 2026-12-08 · Claude · PC 그대로 정리 + 서버 접속 최적화·안정화 검토 (사용자 요청)
+
+- 사용자 결정: 경기 창 blur 유예(2)와 공원 세로 원화(3)는 휴대폰만, 토스트 버그 수정(1)은 PC에도.
+  - `match.js`: `mobile`(/m/)일 때만 300 ms 유예, PC(/play/)는 예전처럼 즉시 일시정지.
+  - 공원: `index.html` 머리 스크립트·`park-season.js` `MOBILE`이 터치일 때만 `park-mobile-full*`, `park.css`는 기본 규칙을 예전(cover, `--map-x/y`)으로 되돌리고 전체 폭은 `html[data-device=touch]`, `park-live.js` `measure`도 터치만 아래 붙임. 헤드리스 Chrome 600×1000 PC 창에서 `park-mobile-winter.webp`(예전), 에뮬레이터에서 `park-mobile-full-winter.webp` 확인.
+- 점검 방법: 헤드리스 Chrome(임시 프로필, 사용자 브라우저와 분리) CDP 측정 스크립트 + 에뮬레이터 앱. staging 기준.
+  - 공원 첫 화면: PC 1.5 MB·DCL 0.65 s(캐시 없는 첫 측정은 3 s), 모바일 1.35 MB·DCL 0.6 s, 모바일 4G 흉내 DCL 0.7 s·load 2.3 s. 오류·실패 요청 없음.
+  - 경기(연습): PC 5.1 MB, 모바일 4.3 MB, 오류 없음. 글꼴 18~19개는 Pretendard·나눔펜 동적 부분 글꼴(보이는 글자 조각만, 이후 캐시)이라 그대로.
+- 찾은 문제와 수정:
+  1. 계정 확인(`/api/account/me`)이 응답 없이 멈추면 공원 스크립트의 `await ready` 뒤(라이브 공원, 재접속 확인, ?entry 바로가기, 프로필 복원)가 영원히 대기 - 헤드리스로 요청을 멈춰 재현(접속자 0, '—명'). `home.js` `ready`를 최대 6초로(요청은 계속, 늦게 오면 기존 'minton-account'로 갱신·공원 재입장). 수정 뒤 같은 조건에서 라이브 공원 연결 확인.
+  2. 서버 요청 시간 제한 없음 → `online.js` post 12 s, 공원 입장 10 s, 계정 데이터 받기 10 s, 진행 중 경기 확인 8 s(`AbortSignal.timeout`).
+  3. 라이브 공원: 앱을 내려도 소켓 유지(유령·배터리), 돌아와도 죽은 연결을 최대 60 s 기다림 → 30 s 숨김이면 나가고 복귀 즉시 재입장, 복귀 때 30 s 무소식 소켓은 교체. 에뮬레이터 앱 + 헤드리스 관찰자: 2명 → 앱 내림 → 1명 → 앱 열기 → 2명.
+  4. 서버 `Park`: 망을 잃은 폰이 close 없이 남음 → 입장 때 `sweep`(90 s 무응답 정리, 알람 없음), `tests/park-sweep.test.mjs`. **Worker 배포 안 함**(정식 서버 공용, 사용자 승인 대기).
+- 점검했지만 그대로: 경기 소켓(`online.js`)은 이미 무응답 3.5 s 감지·키로 60 s 재접속·online/visibility 재시도가 있음. 대기열 소켓은 끊기면 안내 후 다시 누르는 방식 유지.
+- 검증: `npm test` 130/130, build-playtest 통과, staging 배포 후 위 측정.
+- writer: Claude.
+
+## 2026-12-08 운영 배포 (Claude, 사용자 지시 "진행해")
+
+- 확인: `npm test` 130/130, build-playtest 통과, `wrangler deploy --dry-run` 통과.
+- Worker `mwg-server` 배포: Version `cc368937-f69e-4848-9b0e-cb81fcdef689`. 바뀐 것은 `Park.sweep`(90초 무응답 소켓 정리)뿐, D1 마이그레이션 없음.
+- main: `staging`을 fast-forward로 push(`8d27207..d8896b4`). Vercel 약 10초 뒤 반영(`lobby/home.js` 새 코드 확인).
+- 운영 확인(헤드리스 Chrome, 임시 프로필): PC 1280×800, 휴대폰 390×844 모두 실패 요청·HTTP 오류·콘솔 오류 0. 휴대폰은 `park-mobile-full-winter.webp`를 받음.
+- 다음: 사용자가 앱으로 직접 쓰면서 버그를 찾고 피드백 → 수정(staging에서 확인 후 배포).
+- writer: Claude.
+
+## 2026-12-08 휴대폰 레슨 접수 AI 연습 정리 (Claude, 사용자 요청)
+
+- 요청: 휴대폰 웹·앱에서 AI 연습의 단식/복식/15점과 조 선택 칸이 보기 어렵고 글자와 칸이 안 맞음 → 더 간편하게. PC는 그대로.
+- 재현(헤드리스 Chrome 360×748 터치): 종이 안 내용 743px / 보이는 칸 500px(국가대표 줄 잘림, 스크롤), '15점 고정' 칸 글자가 세로로 꺾임, 단식·복식 글자 왼쪽 위 쏠림.
+- 수정(`html[data-device=touch]`만): `park.js` `lessonBoard`에 `.lesson-board`, 종목 줄에 `.fmt-row` 클래스만 추가. `park.css` 끝에 규칙: 종이 머리 작게, 고른 뒤 레슨 방식 카드 설명 숨김, 단식·복식 가운데 정렬 + '15점/고정' 작은 표시, 조 4칸 × 2줄(이름 한 줄 고정, '내 조' 표시 한 줄), 조·종목 체크 동그라미 숨김(색으로 구분), 조 설명은 아래 요약 한 곳(`.tier-blurb` 숨김), 요약 글자 12.5px.
+- 결과: 360×748에서 498 / 498(스크롤 없음). 복식·실업 선수 선택도 확인.
+- 함께 고친 버그: 가로 폰(너비 ≤ 820px)에서 신청서·레슨 판이 107px 위로 밀려 위가 잘림 - 12-08 가로 규칙이 `translateY(-50%)`만 주고 좁은 화면의 `top:auto;bottom:8px`이 남아 있었음. `top:50%;bottom:auto` 추가. 800×360 위 26 / 아래 333, 915×412, 1180×820 모두 화면 안.
+- PC 1280×800 레슨 접수 화면 예전과 같음 확인(`data-device=pointer`).
+- 검증: `npm test` 130/130.
+- writer: Claude.
+- 배포(사용자가 staging에서 확인 후 "배포해"): main `c5baca0` push → Vercel 약 10초 뒤 반영(`shuttlepark.vercel.app`, 예전 주소 `badminton-web-game.vercel.app` 모두 새 park.css). 서버 코드 변경 없어 Worker 재배포 없음. 운영 360×748 터치: 498 / 498, 실패 요청·콘솔 오류 0.
+
+## 2026-12-08 휴대폰 세로 경기 화면 파워 게이지 위치 (Claude, 사용자 요청)
+
+- 요청: 점수판 아래 가로 파워 게이지를 화면 오른쪽(사용자가 빨간 상자로 표시: 오른쪽 가장자리, 화면 높이 약 31~62%)으로.
+- 수정: `game/screen/court.css` 끝, `@media(orientation:portrait)` + `body.mobile #arena:not(.lobby)`만. 세로 10칸(18×14px, 아래 → 위로 참), 오른쪽 8px, top 31%, '파워 / 41%'(또는 '스매시 준비' 두 줄)는 게이지 아래. 가로 화면·PC(`/play/`) 그대로.
+- 확인(헤드리스 360×748 터치, 공원 → 레슨장 → AI 연습 시작 후 iframe 안 측정): 게이지 x 310 / y 231 / 42×206px(화면 31~58%, 글자까지 약 62%), 올리기 버튼(y 571) · 점프(y 599)와 겹치지 않음. `npm test` 130/130.
+- writer: Claude.
+- 2차(사용자 "시작할 때 옆 배너와 겹침"): 시작 때 내 선수 이름 배너(화면 약 59~62%)와 게이지 글자(58~62%)가 겹침 → top을 `max(17%, 안전 영역 + 118px)`로 올림. 360×748: y 127~333(17~45%), 412×915: y 155~361, 360×640: y 118~324. 배너·조작 버튼과 겹치지 않음. `npm test` 130/130.
+- 배포(사용자 "배포해"): main `1616b1b` push → Vercel 약 20초 뒤 반영. Worker 변경 없음. 운영 360×748 터치 AI 연습: 게이지 x 310 / y 127 / 42×206, 실패 요청 0. 콘솔 경고 1건은 헤드리스 소프트웨어 GPU의 `KHR_parallel_shader_compile` 미지원(three.js 경고, 실제 폰과 무관).
+
+## 2026-12-08 Play 스토어 스크린샷 시안 5장 (Claude, 사용자 요청 "앱에 넣을 이미지 5개 시안")
+
+- 해석: Play 스토어 등록용 휴대폰 스크린샷(1080×1920, 9:16, 알파 없는 PNG). 실제 게임 화면 + 위 문구 + 폰 틀.
+- 결과(시안, 미확정): `.cache/store-art/01-park.png`(사계절 공원), `02-match.png`(복식 경기), `03-lesson.png`(8단계 AI 연습), `04-arena.png`(친구 대전·대회 출전), `05-shop.png`(라켓 상점). 만드는 법 `.cache/store-art/source/`(`make.py` → html → 헤드리스 Chrome 1080×1920 캡처).
+- 화면 캡처: 로컬 5173(운영과 같은 코드), 360×720 터치 × DPR 3, `?season=spring`, 개발용 LAB 버튼은 캡처할 때만 숨김. 글꼴 Pretendard(CDN), 로고 `lobby/park/shuttlepark-logo.png`.
+- 게임 코드·문서 변경 없음. 다음: 사용자 피드백(문구·순서·화면 선택) 반영 후 확정.
+- writer: Claude.
+- 2차(12-09, 사용자): "앱에 넣을 이미지"는 앱 아이콘이었음 → 아이콘 시안 5개 추가. 스크린샷 5번 상점 → 선수증, 2번 랠리 장면 다시, 그래픽 이미지 추가.
+  - 아이콘(512×512, 알파 없음, SVG로 그림): `.cache/store-art/icons/icon-1-brand`(로고처럼 셔틀 + 민트 곡선, 청록), `icon-2-park`(벚꽃 공원 노을 위 셔틀), `icon-3-smash`(남색, 속도선 + 충격), `icon-4-court`(빨강 바닥 + 초록 코트, 셔틀 궤적), `icon-5-medal`(선수증 메달 + 리본). `preview.png`에 사각·원·둥근 사각 잘림 미리보기. 핵심 그림은 가운데 안전 영역.
+  - 2번 경기: 서브 뒤 0.15초 간격 22장 연속 캡처 중 상대 공이 날아오고 타이밍 원이 뜬 장면, 파워 게이지 74%는 캡처 때 칸만 채움(게임 값 아님).
+  - 5번 `05-profile.png` 선수증(메달 카드). 문구는 실제 기능만: 승급 보상(엠블럼·테두리)은 아직 잠긴 미리보기라 쓰지 않음.
+  - 그래픽 이미지 `feature-1024x500.png`: 데스크톱 공원 원화 + 로고 + "공원에서 시작하는 모바일 배드민턴" + AI 연습·친구 대전·온라인 대회.
+  - 로컬 dev 서버가 꺼져 있어 다시 켬(MWG_WORKER = 운영 Worker). 게임 코드 변경 없음.
+
+## 2026-12-09 Shuttle Park 로고 B안 통합 (Claude, 다른 세션 핸드오프)
+- 받은 것: bonefish 워크트리(`kimjm11034-boop/improve-shuttlecock-graphic`, 미커밋)의 새 로고 - 실제 셔틀콕 비율·비행 궤적 리본 2가닥·크림 골드 글자, 737×244 투명 PNG(79 KB, 이전 464×148 39 KB). 사용자 확정 B안(핸드오프 기록 기준).
+- 반영(staging 작업 사본, 커밋 안 함): `lobby/park/shuttlepark-logo.png` 교체, `index.html` 55행 `?v=2`(1일 캐시 무효화). CSS(`.logo` 너비 고정, 높이 auto)는 그대로 - 비율 3.13 → 3.02라 높이만 약간 늘어남.
+- 확인: npm test 130/130, build-playtest 통과, 로컬 PC 1280×720 공원에서 좌상단 188×62로 선명하게 표시·콘솔 오류 0. 휴대폰 화면은 아직 안 봄.
+- 다음: 사용자가 localhost:5173에서 확인 → 커밋·staging/운영 배포는 사용자 지시 대기. writer: Claude.
+- 확인·배포(사용자: 에뮬레이터 테스트 앱(PC 서버 10.0.2.2:5173로 전환)에서 새 로고 확인 후 "배포해"): `b0714ff`를 staging과 main에 push(main은 문서 3커밋 포함 fast-forward). Vercel 반영 - shuttlepark-staging 약 20 s, shuttlepark 약 30 s, 예전 주소 badminton-web-game도 새 로고(737×244). 앱은 웹 주소를 여는 방식이라(prod `shuttlepark.vercel.app`, 테스트 `shuttlepark-staging.vercel.app`) 앱 업데이트 없이 반영. 에뮬레이터 테스트 앱 서버는 PC 서버로 바꿔 둔 상태. writer: Claude.
+
+## 2026-12-09 금화 설계 논의 (Claude 제안 → 사용자 의견, 구현 전)
+
+- 사용자 결정: 금화 버는 곳은 싱글 정규전 단식·복식 + 대회 출전 단식·복식만(친구 대전·AI 연습·헌볼 레슨 없음). 한 판 = 기본금 + 점수 차 보너스, 대회 출전은 따로 더 높게.
+- 사용자 추가(12-09): 대회 출전에서 급수 차이 보정 - 높은 급수가 낮은 급수에게 지면 금화 적게, 낮은 급수가 높은 급수를 이기면 더 많이(= 제안 ⑥ 현상금과 합침).
+- 혜택 채택: ① 금화 급수 배율, ② 승급 축하금(급수별 첫 승급 한 번), ③ 주급 → **월급**으로, ⑥ 급수 차이 보너스, ⑦ 자강조 이상 전용 시그니처 배너·카드. 보류: ④ 입장 연출·⑧ 공원 존재감(나중에 함께 제작). ⑤ 급수 보상 7개는 이미 있음(잠김).
+- 아직 미정: 금액 숫자 확정, 싱글 복식 80%, 손님 금화 없음, 이름 '금화'/'코인', 하루 한도 방식, 아래 정리본의 새 제안(높은 급수가 이길 때 감액, 시그니처 가격·강등 후 유지).
+- 구현하지 않음. writer: Claude.
+- 사용자 확정(12-09): 금액 표 그대로, 급수 차이 보정 4줄 모두 채택, 싱글 하루 한도 (나) 3,000 초과분 절반, 싱글 복식 80%·손님 금화 없음·가입 축하금 500, 시그니처 배너·카드는 강등돼도 계속 사용(가격 자강 2,000·실업 3,000·국가대표 4,000), 이름 '금화'. 설계 전체는 DEVELOPER_GUIDE 10절 '금화'.
+- 사용자 지시: 시그니처 배너·카드 디자인은 UI/UX 작업공간(albacore, 브랜치 `kimjm11034-boop/ui-ux-3d-redesign`) Claude에게 맡김 → SendMessage로 전달(아래 담당 구분). 금화 로직(서버·DB·구매·지급)은 이 작업공간 Claude.
+
+## 2026-12-09 금화 구현 (Claude, 사용자 지시 "금화 기능 구현 진행해")
+
+- 기준선: DEVELOPER_GUIDE 10절 '금화'(사용자 확정 설계). 구현 내용은 같은 절 '구현 (12-09)'.
+- 새 파일: `game/rules/gold.js`(금액·가격표), `server/src/gold.js`(장부·구매), `server/migrations/0008_gold.sql`(`gold_log`, `owned_items`), `tests/gold.test.mjs`.
+- 수정: `server/src/accounts.js`(me에 coins·owned, result 금화, buy, 닉네임 1,000금화), `server/src/room.js`(대회 `payGold`, 산 장비만 반영), `lobby/accounts.mjs`(로컬 서버 같은 장부), `game/screen/match.js`(점수·복식 전송, gold 전달, 손님 미리 계산), `lobby/park.js`·`index.html`·`lobby/park.css`(결과 카드 금화 줄, 상점 보유·가격·잠금·구매 바, 닉네임 결제), `tests/lobby.test.mjs`(닉네임 변경 403 → 402), 문서 DEVELOPER_GUIDE·SYSTEMS.
+- 검증:
+  - `npm test` 136/136, `wrangler deploy --dry-run` 번들 통과, `tools/build-playtest.mjs` 통과(gold.js 포함).
+  - 로컬 Worker(8787, 로컬 D1에 0008 적용) + dev 서버 5174: 가입 500 → 싱글 복식 15:9 승 +104 → 유니폼 구매 → 썬더 1,800 402 → 닉네임 402 확인.
+  - 대회 출전 두 계정 자동 매칭 → 한 명 나감: 남은 쪽 `gold` 메시지 `기권승 기본 150`, 나간 쪽 0.
+  - 헤드리스(임시 프로필) 화면: 상점 구매 바(PC·360×748), 실제 구매 1,800 차감 후 '보유', 결과 카드 금화 줄(로그인 +156 항목, 손님 "로그인하면 46금화").
+- 안 한 것: 급수 보상 7개(`lobby/catalog.js`) 열기, 시그니처 배너·카드(UI/UX Claude 작업 중), 끝까지 친 대회 경기 지급(점수 계산은 단위 시험으로만 확인).
+- 운영 반영 순서(사용자 승인 필요): 원격 D1 `npm run db:remote`(0008) → Worker 배포 → main. 순서가 바뀌면 운영 Worker가 없는 테이블을 읽어 계정 화면이 실패한다.
+- 로컬 5173 dev 서버는 2시간 제한으로 꺼짐(운영 Worker 연결). 5174(로컬 Worker 연결)는 실행 중. writer: Claude.
+
+## 2026-12-11 금화 운영 배포 · 작업 원칙 통일 (Claude, 사용자 지시)
+
+- 사용자 결정: 급수 혜택(승급 축하금·월급)은 미확정이라 끄고 배포, 버는 곳·가입 축하금·상점만 켬. 확정된 시스템은 그때 켠다.
+- `game/rules/gold.js` `TIER_BENEFITS = false`, `server/src/gold.js` `settle`이 꺼져 있으면 가입 축하금만 지급. 테스트 137/137.
+- 배포: staging `ea7c30d` → 원격 D1 0008 적용 → Worker Version `40936e51` → main `ea7c30d`. 운영 Worker `/api/account/buy` 손님 401 응답, 운영 사이트 PC 1280×800·휴대폰 360×748 상점 금화 표시·가격, 실패 요청 0.
+- 사용자 지시: 앞으로 기능은 PC 웹·모바일 웹·앱 셋 다 통일(AGENTS.md 새 절). 12-08 'PC 웹은 따로' 대체.
+- 다음(사용자 승인됨, 설계 먼저): 일일·주간 미션, 데이터 집계(개발자 전용 화면), 클럽(팀 소속·초대·클럽 배너), 간편 로그인(구글·카카오), 신고·채팅 관리·고객 문의. 랭킹전·혜택 설계와 함께 정한다. writer: Claude.
+
+## 2026-12-11 랭킹 급수 (Claude, 사용자 지시) · 작업 방식 정정
+
+- 작업 방식(사용자 정정): 기능은 PC 웹과 모바일 웹/앱 양쪽에 넣되, 화면 디자인은 환경별로 따로(AGENTS.md 절 교체, APP.md, 메모리). 이미 다르게 만든 화면(휴대폰 레슨 접수)은 그대로.
+- 간편 로그인: 사용자 보류.
+- 사용자 결정(질문 답): 멀티(대회 출전)에 랭킹 급수 도입, 모두 초심 0P 시작. 곡선 '기본'(승리 배율 1.5→0.6, 패배 배율 0.5→1.5), 강등 + 승급 보호 3판, 손님은 출전 가능·랭킹 없음, 예전 대회 기록 삭제(싱글은 AI 대전만). 싱글 급수는 프로필 배너에 안 보이고 본인만.
+- 구현: `game/rules/ladder.js`, `server/migrations/0009_ranking.sql`(ranking_log, `DELETE FROM ranked_log WHERE match LIKE 'tour:%'`), `server/src/accounts.js`(`ladder`, profile `ranking`, 상점 잠금·혜택 기준), `server/src/index.js`(공원·방 헤더 = 랭킹), `server/src/room.js`(ranking_log 기록, 손님 브라우저 급수 안 받음, 명단 `guest`), `lobby/accounts.mjs`, `game/screen/match.js`(대회 결과 = applyLadder, guestRank 제거), `lobby/home.js`(계정 창 랭킹 카드 + 싱글 카드), `lobby/park.js`(me.tier = 랭킹, me.single = 싱글, 결과 카드 rankingRows, 손님 표시), `lobby/park-live.js`(손님 표시), 테스트 `tests/ladder.test.mjs`, `tests/tour-rank.test.mjs`.
+- 검증: npm test 141/141, build-playtest·wrangler dry-run 통과. 로컬 Worker 8797 + dev 5174(5173·8787·8788은 다른 작업공간 server-stabilization의 서버가 사용 중이라 건드리지 않음. 처음 시험 요청 1회가 그쪽 8787 로컬 DB로 들어가 시험 계정 2개가 남음): 대회 기권승 → 이긴 쪽 랭킹 초심 48.8P·싱글 0P 그대로, 진 쪽 0P. 화면 PC 1280×800·휴대폰 360×748: 계정 창 두 카드, 선수 카드 랭킹 포인트, 결과 카드 '승리 포인트 +19 / 급수 보정 C조 ×1.15 +2.8'.
+- 운영 반영 전 필요(사용자 승인): 원격 D1 0009(예전 대회 기록 삭제 포함) → Worker 배포 → main. writer: Claude.
+- 12-11 추가(사용자): 계정 창의 싱글 카드 삭제, 랭킹 카드 문구 '랭킹 급수 · 대회 출전'. 싱글 급수는 게임 안에서만 확인.
+- 운영 배포(사용자 "배포해"): 원격 D1 0009(예전 대회 행 0건이라 지운 것 없음) → Worker Version `a6579dc4` → main `977b9c5`. 운영 PC·휴대폰 공원 실패 요청 0, 손님 배지 '손님'.
+- 다음: 설계 묶음 제안(급수 혜택 확정 + 일일·주간 미션 + 금화 소모처 + 랭킹 시즌) → 사용자 결정 후 구현. 그다음 데이터 집계(개발자 화면), 신고·채팅·문의, 클럽.
+
+## 2026-12-11 경제 조정 · 급수 혜택 켬 · 랭킹 시즌 (Claude, 사용자 지시)
+
+- 사용자 결정: 싱글은 적게(실력 챌린지), 멀티(대회)에서 많이. 1 급수 혜택 '가'(켬) + 급수 보상은 시즌 기준(N시즌 도달 급수는 N·N+1시즌 사용, N+2에는 N+1 기록). 2 일일·주간 미션 '가'(다음 단계, PC·모바일 따로 디자인). 3 금화 소모처 '가'(강화는 꾸미기만). 4 시즌 2개월, 끝나면 한 급수 강등·0P, 시즌 보상(최고 급수, 대회 4판 이상), 2027-01-01 시즌 1·그 전 프리시즌. 5 월급과 시즌 보상은 따로.
+- 구현: `game/rules/gold.js`(싱글 40+2×차/10+0.5×점수·하루 1,000, 대회 200+8×차/60+3×점수, `TIER_BENEFITS = true`), `game/rules/ladder.js`(`seasonOf`·`seasonStart`·`seasonName`·`SEASON_REWARD`, `replayLadder(events, now)` → season·seasonBest·lastSeasonBest·rewardTier·peak·history), `server/src/gold.js` `settle`(승급 축하금은 peak 기준 계정당 한 번, 월급, `season:<n>` 시즌 보상), `server/src/accounts.js`·`lobby/accounts.mjs`(at·now 전달, ranking 객체로 정산), `lobby/home.js`(랭킹 카드에 시즌 이름, 시즌 기록 줄, 급수 보상 = rewardTier 기준 문구). 마이그레이션 없음.
+- 검증: npm test 143/143(시즌 경계·강등·rewardTier 이월·시즌 보상 지급 포함). 로컬 Worker 8797 + dev 5174, 새 계정 season11로 계정 창 PC 1280×800·휴대폰 360×748 헤드리스 확인('랭킹 급수 · 대회 출전 · 프리시즌', 시즌 기록 안내, 급수 보상 문구), 실패 요청 0.
+- 위험: 운영에서 혜택을 켜면 랭킹 역대 최고 급수까지의 승급 축하금이 나간다(지금 모두 초심이라 지급 0).
+- 운영 반영(사용자 승인 필요): Worker 배포 → main. writer: Claude.
+- 다음: 일일·주간 미션(서버 기록·화면 PC/모바일 따로).
+
+## 2026-12-11 · Antigravity · 앱 아이콘 v2 확정, TWA 빌드 및 Play Console 페이지 배포 (사용자 요청)
+
+- 확정 아이콘: 3D 미니 공원 디오라마 시안 9 수정본(`docs/marketing/app-icons/icon-9-park-diorama-v2.png`)을 `lobby/icons/mwg-{512,192,180,64,32}.png` 및 `mwg-512-maskable.png`에 적용.
+- PWA/TWA 웹 준비: `sw.js`, `.well-known/assetlinks.json`, `manifest.webmanifest`, `index.html`, `vercel.json`, `tools/build-playtest.mjs`, `dev-server.mjs` 갱신.
+- Play Console 공개 페이지 및 에셋: `privacy/index.html`(`/privacy/`), `delete-account/index.html`(`/delete-account/`), `docs/marketing/playstore/feature-graphic-1024x500.png`, 스크린샷, 등록 가이드(`플레이콘솔-등록-가이드.md`).
+- 안드로이드 TWA 빌드: `app.shuttlepark.game` v1.0.0 서명된 AAB/APK(`docs/marketing/android-release/shuttlepark-v1.0.0-release.{aab,apk}`) 생성 및 `jarsigner`/`apksigner` 검증 완료(키스토어는 `.local/twa/`에 보관, Git 제외).

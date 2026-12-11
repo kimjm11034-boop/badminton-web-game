@@ -48,7 +48,8 @@
 | AI 연습 | 원하는 난이도 AI와 하는 연습. 포인트 없음 |
 | 헌볼 레슨 | 코치가 콕을 계속 올려 주는 샷 연습 |
 | 친구 대전 | 방 코드로 친구와 하는 온라인 경기. **포인트 없음** |
-| 대회 출전 | 자동 매칭(빠른 대전) 온라인 경기. **싱글과 같은 승급 포인트·강등** |
+| 대회 출전 | 자동 매칭(빠른 대전) 온라인 경기. **랭킹 급수**(12-11, 7절)를 올리고 내린다 |
+| 랭킹 급수 · 싱글 급수 | 랭킹 급수 = 대회 출전으로만 오르는 공개 급수(프로필·배너·공원·방). 싱글 급수 = AI 대전 급수, 본인만 보고 즐기는 용도 |
 | 라이브 공원 | 로비에 접속한 사람들이 3D 아바타로 걸어 다니는 공간 |
 
 ---
@@ -126,6 +127,17 @@ flowchart LR
 
 배포 전 확인: `npm test`, `node tools/build-playtest.mjs`, `cd server && npx wrangler deploy --dry-run`.
 
+### Android 앱 (2026-12-08)
+
+자세한 빌드·설치·출시 방법은 [`APP.md`](APP.md)에 있다.
+
+- `app/`: Capacitor 8 Android 껍데기. 앱은 웹 주소를 그대로 열어서 **서버·계정·DB·방·공원이 웹과 하나**다. 웹을 배포하면 앱도 바로 바뀐다.
+- 정식 앱 `com.shuttlepark.app`(flavor `prod`)는 `https://shuttlepark.vercel.app`을 연다.
+- 테스트 앱 `com.shuttlepark.app.test`(flavor `staging`, 이름 "셔틀파크 테스트")는 `https://shuttlepark-staging.vercel.app`(Vercel `staging` 브랜치)을 연다. 아이콘을 길게 눌러 PC 개발 서버로 바꿀 수 있다.
+- 앱 전용 기능: 전체 화면, 세로·가로 자동 회전, 뒤로가기(경기 중엔 일시정지 메뉴), 내 타구 진동, 오프라인 안내(`app/www/offline.html`), 화면 꺼짐 방지, 글자 크기 고정.
+- 웹 코드의 앱 연결은 `window.Capacitor`가 있을 때만 돈다: `lobby/park.js` `nativeApp`(뒤로가기·연결 끊김 안내), `game/screen/match.js` `buzz`(진동)·`park-back`(뒤로가기). 앱이 쓰는 네이티브 호출은 `Capacitor.addListener('App','backButton')`, `Capacitor.nativePromise('Haptics','impact')`(경기 iframe에서도 최상위 창의 Capacitor로)이고, 앱 안 로컬 페이지 `offline.html`은 `window.ShuttleNative`(`MainActivity`의 WebMessageListener)를 쓴다.
+- 앱의 요청도 출처가 웹 주소와 같아서 Worker 설정을 따로 바꿀 필요가 없다. staging 주소는 `ALLOWED_ORIGINS`에 추가했다.
+
 ---
 
 ## 4. 화면 흐름
@@ -146,12 +158,31 @@ flowchart TD
 
 | 단계 | 파일 | 요점 |
 |---|---|---|
-| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile.webp`·`park-mobile-<계절>.webp`(cover). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름. 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
+| 공원 | `index.html`, `lobby/park.js`·`park.css`, `lobby/park-season.js` | 데스크톱은 1568×1100 원화(봄 `park-riverside-v2.webp`, 여름·가을·겨울 `park-<계절>.webp`), 휴대폰 세로는 `park-mobile-full[-<계절>].webp`(세로 원화 `park-mobile*.webp` 위로 하늘을 이어 그린 1024×2304, 화면 폭에 맞춰 아래에 붙여 건물이 잘리지 않음. 간판은 원화 위치 `--fx/--fy`, 공원 사람은 `park-live.js` `measure`가 같은 배치로 계산. 만들기 `tools/extend-park-sky.py`). 계절은 지금 달로 자동(3~5 봄, 6~8 여름, 9~11 가을, 12~2 겨울), `?season=spring|summer|autumn|winter`로 미리보기. 날씨(눈·낙엽·햇빛)는 공원 위 캔버스 한 장. 목적지 외관·문 열림 영상은 `destArt()`가 계절 파일을 고름(휴대폰 세로는 `-portrait` 판, 아래 '휴대폰 화면'). 간판 좌표는 원화 기준 %. 로고는 `lobby/park/shuttlepark-logo.png` |
 | 신청서 | `park.js` `arenaBoard`·`lessonBoard` | 종목(단식/복식) → 방식(싱글/멀티) → 멀티 방식(친구/대회). 제출 시 도장 → 입장 영상 |
 | 경기 | `park.js` `mountCourt` → iframe `play/`(PC) 또는 `m/`(모바일) → `game/screen/match.js` | 공원이 iframe에 `park-start`를 보내면 시작. 코트는 신청 단계에서 미리 띄워 둔다 |
 | HUD·결과 | `match.js` `notifyPark` → `park.js` `message` 이벤트 | `{type:'minton-court', event:'ready'|'room'|'started'|'hud'|'result'|'exit'|…}` |
 | 선수 배너 | `match.js` `placeParkLabels` → `park.js` `park-player-anchors` | 아래 참고 |
 | 매치 로딩 | `lobby/park-vs.js` `showMatchLoading`, `park.js` `matchLoading` | 아래 참고 |
+
+### 휴대폰 화면 (2026-12-08, 앱과 모바일 웹 공통)
+
+사용자 결정(12-08): **앱과 모바일 웹은 같은 화면, PC 웹은 그대로**. 공원 페이지(`index.html`)는 머리 스크립트가 `<html data-device="touch">`를 붙이고(규칙은 `park.js` `touchCourt`와 같음: `?device=touch` 또는 `(pointer:coarse) and (hover:none)`), 휴대폰 전용 CSS는 모두 `html[data-device=touch]` 아래(`park.css` 맨 끝 블록)에 있다. 경기 화면 `m/`은 원래 휴대폰 전용이라 그대로 고친다.
+
+| 항목 | 휴대폰에서 | 어디 |
+|---|---|---|
+| 시설 그림·영상 | 세로로 들면 `-portrait` 판(720×1080): Codex가 만든 세로 원화(외관·실내, 봄, 건물은 가운데 66% 폭 안)를 공원과 같은 SegFormer 계절 칠하기로 여름·가을·겨울로 바꾸고, 문 열림 영상은 그 정지 그림 두 장에서 렌더. 블러 없음. 대회장·레슨장·상점 × 사계절의 영상(`<곳>[-계절]-portrait.mp4`), 외관(`-portrait-0.jpg`), 실내(`<곳>-portrait-in.jpg`, 레슨장만 계절별) | `park-season.js` `tallArt`·`destArt`, 영상 `tools/render-door-portrait.py`, 원화·계절 그림·계절 스크립트 `.cache/portrait-art/`(git 제외) |
+| 폰 돌리기 | 시설 안에서 세로↔가로가 바뀌면 그림을 맞는 판으로 바꿈 | `park.js` `matchMedia('(orientation:portrait)')` |
+| 신청서·레슨 접수 | 세로에서 제목 바로 아래(150px)부터, 아래는 LAB 버튼 자리를 비움. 가로로 눕히면 오른쪽에 붙이고 세로 가운데(`top:50%`)에 두어 왼쪽 위 시설 제목과 겹치지 않음 | `park.css` |
+| 레슨 접수 AI 연습 | 종목은 단식·복식 두 칸과 작은 '15점 고정' 표시를 한 줄로, 조는 4칸 × 2줄 버튼(조 이름 + 입문·기초…). 레슨 방식 카드는 고른 뒤 설명을 숨겨 작게, 조 설명은 아래 요약 한 곳에서(`.tier-blurb` 숨김). 체크 동그라미는 레슨 방식에만. 360×748 세로에서 스크롤 없이 다 보임 | `park.js` `lessonBoard`(`.lesson-board`, `.fmt-row` 클래스만 추가), `park.css` |
+| 도장 | 종이 안쪽에 작게(종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였음) | `park.css` `.stamp` |
+| 키 안내 | `kbd`(Esc·Enter·숫자·샷 키) 숨김. 돌아가기는 화면의 뒤로 버튼·폰 뒤로가기 | `park.css` |
+| 선수증 | 아래 버튼 세 개 한 줄, 메달 줄은 두 줄이 고리 한 점에서 만나는 V자 | `park.css` `.lanyard::before/::after` |
+| 공원 | 세로 화면은 원화 전체 폭(위는 이어 그린 하늘) | 위 '공원' 행 |
+| 설정 | 키 설정·'기본 키로 되돌리기' 대신 터치 조작 안내(이동·대시·공격·올리기·놓기·점프 칸마다 움직이는 SVG 그림: 누르는 곳 + 하는 일, `TOUCH_HELP`·`touchArt`) + 버튼 위치 설정, 저장 안내는 쉬운 말로. 경기 중 설정도 같은 창 | `park.js` `renderSettings` |
+| 안내 문구 | LAB 노트의 '마우스·드래그' 문구, 상점 '드래그해서 돌려 보기'를 터치 말로 | `park.js` |
+| 경기 상단 버튼 | 조작법 `circle-help`(?) · 설정 `settings`(톱니) · 일시정지, 46px 둥근 버튼 | `m/index.html`, `court.css`, `vendor/lucide/court.svg` |
+| 파워 게이지 | 세로 화면에서는 오른쪽 가장자리, 화면 높이 17%(상단 버튼 아래)부터 세로 10칸(시작 때 선수 이름 배너와 겹치지 않게 12-08 위로 올림), 아래에서 위로 차고 '파워 · %'는 그 아래. 가로 화면은 예전처럼 점수판 아래 가로 줄 | `court.css` 끝 |
 
 ### 매치 로딩 화면 (2026-12-06)
 
@@ -256,13 +287,35 @@ PC는 **키보드만** 쓴다. 마우스 조작은 2026-12-06 사용자 지시�
 | 메뉴 | Esc | Ⅱ 버튼 |
 
 - 키 바꾸기: 설정 → 키 설정 (`settings.keys`, 로그인 시 계정에도 저장).
-- 모바일 버튼 위치: 설정 → 버튼 위치 편집 (`game/screen/touch-layout.js`).
+- 모바일 버튼 위치: 설정 → 터치 버튼 위치 설정 (`game/screen/touch-layout.js`). 휴대폰 설정 창에는 키 설정 대신 터치 조작 안내가 나온다(12-08).
 - 대시 곡선: 0.3초 동안 사인 곡선으로 최대 2.1배(`match.js` `dashInput`). 키보드·터치·온라인 공통.
 - 조작 안내 창: `game/guide/guide.js` `thirdGuide`. 상세 규칙: [`docs/keyboard-controls.md`](keyboard-controls.md).
 
 ---
 
 ## 7. 등급·승급 포인트
+
+> **12-11 (사용자): 급수가 둘로 나뉜다.**
+> - **랭킹 급수**(`game/rules/ladder.js`): 대회 출전(빠른 매칭) 단식·복식으로만 오르는 **공개 급수**. 프로필 카드·계정 창 배지·경기 배너·공원 이름표·방 명단·상점 급수 잠금·금화 급수 배율(대회)·급수 혜택이 이것을 쓴다. 모두 초심 0P에서 시작(12-11 이전 대회 기록은 지움). 손님은 랭킹 없음(**손님**으로 표시).
+> - **싱글 급수**(아래 표, `game/rules/ranks.js`): AI 대전(싱글 정규전)만. 본인이 즐기는 용도로, 다른 사람에게 보이지 않는다. 게임 안(경기장 싱글 신청서·레슨장 AI 연습의 '내 급수')에서만 확인한다. 계정 창·프로필에는 랭킹 급수만(12-11 사용자).
+>
+> | 랭킹 규칙 | 값 |
+> |---|---|
+> | 포인트 | 싱글 공식(`pointsFor`: 승 10+1.5×점수 차 [12~40], 패 5+1.2×점수 차 [6~30]) × 급수 배율 |
+> | 승리 배율 | 초심 1.5 · D 1.3 · C 1.15 · B 1.0 · A 0.9 · 자강 0.8 · 실업 0.7 · 국가대표 0.6 |
+> | 패배 배율 | 초심 0.5 · D 0.7 · C 0.85 · B 1.0 · A 1.1 · 자강 1.2 · 실업 1.35 · 국가대표 1.5 |
+> | 예 (15:10) | 초심 +26/−6 · C +20/−9 · A +16/−12 · 실업 +12/−15 (실업은 승률 55% 넘어야 오름) |
+> | 승급 | 100P → 다음 급수, 넘친 포인트 최대 30P 이월 |
+> | 강등 | 0P 미만 → 아래 급수 60P. **승급 직후 3판은 보호**(0P에서 멈춤). 초심은 바닥 |
+> | 기권 | 나간 사람 목표 점수(15)만큼 패배, 남은 상대 팀 승리. 같은 팀이 나가서 진 사람은 기록 안 함 |
+> | 마스터 | 랭킹도 국가대표 100P 고정 |
+> | 시즌 (12-11) | 2개월. 2027-01-01(한국 시간) 시즌 1 시작, 그 전은 **프리시즌**. 시즌이 끝나면 한 급수 내려가고 0P(초심은 그대로) |
+> | 시즌 보상 | 끝난 시즌에 대회 4판 이상이면 그 시즌 최고 급수로 금화: 초심 100 · D 200 · C 300 · B 500 · A 800 · 자강 1,600 · 실업 2,800 · 국가대표 4,000 |
+> | 급수 보상(꾸미기) | 이번 시즌·지난 시즌 최고 급수 중 높은 쪽(`rewardTier`)까지 쓸 수 있다. N시즌에 도달한 급수는 N·N+1시즌에 쓰고 N+2시즌에는 N+1시즌 기록으로 바뀐다 |
+>
+> 기록: D1 `ranking_log`(0009, 방마다 한 줄: won, margin, at). 서버 `server/src/accounts.js` `ladder()`가 처음부터 다시 계산(`replayLadder(events, now)`, 기록의 `at`으로 시즌을 나눔)해 `/api/account/me`의 `user.ranking {rank, points, shield, last, season, seasonBest, lastSeasonBest, rewardTier, peak, history, wins, losses, best, recent, games}`로 준다. `best`는 최고 연승, `peak`는 역대 최고 급수, `history`는 대회를 한 시즌마다 `{season, best, games}`. 계정 창에는 시즌 이름·시즌 기록(S1 A조 …)·급수 보상이 보인다. 결과 카드는 같은 계산(`applyLadder`)으로 "승리 포인트 + 급수 보정"을 보여 준다.
+>
+> 아래 표와 그림은 **싱글 급수** 규칙이다(12-11부터 대회 출전은 여기에 들어가지 않는다).
 
 파일: `game/rules/ranks.js`(공통 규칙). 서버 기록은 `server/src/accounts.js` `career`, 게스트 기록은 브라우저 `localStorage`의 `minton-ranked-log`에 둔다.
 
@@ -274,7 +327,7 @@ PC는 **키보드만** 쓴다. 마우스 조작은 2026-12-06 사용자 지시�
 | 패배 | `-(5 + 1.2 × 점수 차)`, 최소 -6P, 최대 -30P |
 | 승급 | 100P 도달 → 다음 등급, 넘친 포인트는 최대 30P까지 이월 |
 | 강등 | 0P 미만 → 아래 등급 60P (초심은 0P에서 멈춤) |
-| 반영되는 경기 | 싱글 정규전(**내 등급** AI), **대회 출전**(빠른 대전) |
+| 반영되는 경기 | 싱글 정규전(**내 등급** AI). 대회 출전은 12-11부터 랭킹 급수로 |
 | 반영 안 되는 경기 | AI 연습, 헌볼 레슨, 친구 대전, 내 등급보다 낮은 AI 정규전 |
 
 ```mermaid
@@ -346,8 +399,8 @@ sequenceDiagram
 - **대회 출전**: 대기열 이름은 15점 공원 대회 `park-15`, 21점 기본 `global`이다. 단식은 2명, 복식은 4명(20초 뒤 2~3명이면 AI가 채움). **기기 구분 없이** 웹과 모바일이 함께 매칭된다.
 - 스냅샷 크기 (12-06 최적화): 상태 메시지의 숫자는 소수 4자리(0.1mm·0.1ms)로 줄여 보낸다(`room.js` `round4`). 복식 랠리 기준 1.5KB → 1.1KB 정도다.
 - 서버 시뮬레이션: `TICK = 1/120`, 스냅샷 `SNAP_MS = 25`. 서버는 클라이언트 위치를 속도 검사 후 받아들인다(내 화면은 즉시 반응). 스윙에는 보였던 시각을 실어 보내고, 서버가 그 시각의 콕으로 판정한다(지연 보정).
-- **점수판** (12-06): 경기 중 왼쪽 위 점수판이 커졌다. 온라인(친구 대전·대회 출전)에서는 "우리/상대" 대신 닉네임을 쓴다. 복식은 첫 줄 "내 닉네임 / 파트너 닉네임", 둘째 줄 "상대1 / 상대2", 단식은 "내 닉네임" / "상대 닉네임"이다. 빈 자리는 "AI", 경기 중 나간 자리는 "AI 급수"로 바뀐다. 좌석 번호로 팀을 나눈다(`seat>>1`이 팀, 파트너는 `seat^1`). 코드는 `match.js` `roster`·`scoreNames()`(`lobby`·`left` 메시지에서 갱신), 긴 이름은 말줄임(…)으로 줄인다. 오프라인 게임은 그대로 "우리/상대"다. 모바일은 파워 게이지를 점수판 아래로 내렸고, 서브 안내 같은 문구(`#match-hud`)는 웹처럼 화면 아래 가운데에 둔다(세로 화면은 조작 버튼 위).
-- 결과: 계정 플레이어는 `online_results`에 기록한다. 대회 출전이면 `ranked_log`에도 기록한다(7절).
+- **점수판** (12-06): 경기 중 왼쪽 위 점수판이 커졌다. 온라인(친구 대전·대회 출전)에서는 "우리/상대" 대신 닉네임을 쓴다. 복식은 첫 줄 "내 닉네임 / 파트너 닉네임", 둘째 줄 "상대1 / 상대2", 단식은 "내 닉네임" / "상대 닉네임"이다. 빈 자리는 "AI", 경기 중 나간 자리는 "AI 급수"로 바뀐다. 좌석 번호로 팀을 나눈다(`seat>>1`이 팀, 파트너는 `seat^1`). 코드는 `match.js` `roster`·`scoreNames()`(`lobby`·`left` 메시지에서 갱신), 긴 이름은 말줄임(…)으로 줄인다. 오프라인 게임은 그대로 "우리/상대"다. 모바일은 파워 게이지를 점수판 아래로 내렸고(12-08부터 세로 화면은 오른쪽 가운데 세로 게이지, 4절 '휴대폰 화면'), 서브 안내 같은 문구(`#match-hud`)는 웹처럼 화면 아래 가운데에 둔다(세로 화면은 조작 버튼 위).
+- 결과: 계정 플레이어는 `online_results`에 기록한다. 대회 출전이면 `ranking_log`(랭킹 급수, 7절)에도 기록한다. 방의 급수(`X-Player-Rank`, AI 자리 평균 급수, 금화 급수 차)는 랭킹 급수다. 손님은 0으로 계산하고 명단에 `guest: true`(화면에 '손님').
 - **AI 실력** (12-06): 빈 자리와 대신 들어가는 AI는 방에 있는 사람들 급수의 **평균**(반올림, `Room.averageRank`)으로 경기한다. 예전에는 B조 고정이었다.
 - **나가기·끊김** (12-06):
   - 단식, 또는 복식에서 그 팀에 남은 사람이 없으면 → 기권. 나간 팀이 진다(7절 규칙).
@@ -396,6 +449,13 @@ flowchart LR
 - 걷는 길 (12-06 2차): 그림의 포장된 길을 모두 그래프에 넣었다. 웹 그림은 체육관 왼쪽 산책로(W1~W4), 계단 앞 광장(P·A·B), 난간과 잔디 사이 강변 길(R1~R4), 레슨장 앞길과 야외 코트(C1~C3·CT), 상점 앞길(S1·G), 아래로 이어지는 큰 길(M1~M3·H~L)이다. 모바일 그림은 체육관 계단 앞, 다리(r1~r3), S자 길(c1~c5), 상점 앞 디딤돌(s), 강변 길(m1~m5)이다. 노드를 찍을 때는 그림 위에 격자와 그래프를 그려 모든 노드가 포장 위에 있는지 확인했다.
 - 건물 출입 (12-06 2차): 대회장·레슨장·상점 문 앞이 `doors` 노드다(웹 `AD D SD`, 모바일 `AD LD SD`). 문으로 가는 사람은 문 위치로 정확히 걸어가며 마지막 0.7초 동안 작아지며 사라지고(들어감), 안에서 5~15초 머문 뒤 다시 커지며 나온다. 안에 있는 동안은 그림·이름표·클릭 영역을 숨긴다. 이것도 씨앗으로 정해지므로 모든 화면에서 같은 사람이 같은 때 드나든다.
 - 내 정보 바뀜 (12-07): 공원 입장(`POST /api/park/enter`)은 그 순간의 로그인 세션으로 이름(계정이면 닉네임)과 급수를 정한다. 공원에서 로그인·로그아웃해 이름·급수·포인트가 바뀌면 `park.js` `restoreProfile`이 `parkLive.rejoin()`을 불러 소켓을 닫고 바로 다시 입장한다(`minton-account`는 계정 새로고침마다 오므로 실제로 바뀔 때만). 내 캐릭터 이름표는 닉네임만 보이고, "(나)"는 마우스를 올린 프로필 카드에만 붙는다.
+
+### 연결 안정화 (2026-12-08)
+
+- 화면을 30초 넘게 내리면(앱을 백그라운드로, 화면 꺼짐, 다른 탭) 공원에서 나가고, 돌아오면 바로 다시 들어온다(`park-live.js` `away`). 다른 사람 화면에 없는 사람이 걸어 다니지 않고 폰은 소켓을 열어 두지 않는다. 앱 에뮬레이터에서 내리면 접속자 수가 줄고 다시 열면 돌아오는 것을 확인.
+- 돌아왔을 때 30초 넘게 아무 소식이 없던 소켓(폰이 잠든 사이 끊긴 연결)은 60초 ping 확인을 기다리지 않고 바로 바꾼다.
+- 입장 요청(`POST /api/park/enter`)은 10초가 지나면 포기하고 백오프로 다시 시도한다.
+- 서버(`Park.sweep`): 누군가 들어올 때, 들어온 지 90초가 지났는데 90초 동안 ping(자동 응답 시각 `getWebSocketAutoResponseTimestamp`)이 없는 소켓을 내보낸다. 망을 잃은 폰이 남기는 '유령'을 정리한다. 알람을 쓰지 않아 빈 공원은 여전히 비용이 없다. 테스트 `tests/park-sweep.test.mjs`. 12-08 Worker 배포(Version `cc368937`)로 적용됐다.
 
 ### 아바타와 성능
 
@@ -450,6 +510,7 @@ sequenceDiagram
 | 장비 | `astra-equipment` | `player_data` |
 | 플레이 횟수(신청서 번호) | 브라우저 기록 | D1 `play_entries` |
 | 온라인 전적 | 없음 | D1 `online_results` |
+| 금화 · 산 품목 (12-09) | 없음(경기 뒤 "로그인하면 ○○금화"만 표시) | D1 `gold_log`(잔액 = 합계), `owned_items` |
 
 - 로그인 세션: 쿠키 `astra_session`(30일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
 - **로그인 유지** (12-06, 사용자 "각 유저들 로그인 저장"): 로비가 열릴 때마다 부르는 `GET /api/account/me`가 세션 기한을 다시 30일(마스터 1년)로 늘리고 쿠키를 새로 보낸다(하루 한 번까지). 한 달에 한 번 이상 들어오는 사람은 그 기기에서 다시 로그인할 일이 없다. 로그인 기록은 계정마다 최근 20회가 `logins`에 남는다. 만료된 세션은 로그인할 때마다 지운다(`sessions(expires)` 색인, 0006).
@@ -457,9 +518,9 @@ sequenceDiagram
   - 규칙(`game/rules/nickname.js`): 한글·영문·숫자·밑줄 2~12자, 대소문자 구분 없이 **중복 불가**(DB 유일 인덱스). `게스트…`, `코치님`, `파트너`, `아우라` 같은 게임이 쓰는 말은 금지.
   - 가입: 아이디·닉네임·비밀번호 입력 → **중복 확인**(`GET /api/account/nickname?name=`) 통과한 닉네임 그대로여야 가입 버튼이 켜진다. 서버가 가입 때 한 번 더 확인한다(409).
   - 화면 이름: `/api/account/me`의 `nickname`. 방·대기열·공원 티켓 이름도 서버가 닉네임으로 넣는다(`sessionAccount`). 게스트가 보낸 이름도 닉네임 규칙을 따라야 한다.
-  - 닉네임 변경권(상점 기타): `POST /api/account/nickname {nickname}`. 상점 결제가 아직 없어 지금은 마스터만 쓸 수 있다(나머지 403).
+  - 닉네임 변경권(상점 기타): `POST /api/account/nickname {nickname}`. 12-09부터 **1,000금화**를 바꾸는 순간 낸다(마스터 무료). 금화가 모자라면 402, 바뀌지 않는다.
 - 개발자 마스터 계정 `game/rules/masters.js`(kimjaemin, kimjaemin1):
-  - 닉네임 **아우라**(DB `nickname`이 NULL이면 아우라, 변경권으로 바꿀 수 있고 `아우라`를 넣으면 되돌림), 등급 **국가대표 100P 고정**(`career`), 코인 **9,999**, 모든 상점 품목 보유.
+  - 닉네임 **아우라**(DB `nickname`이 NULL이면 아우라, 변경권으로 바꿀 수 있고 `아우라`를 넣으면 되돌림), 등급 **국가대표 100P 고정**(`career`), 금화 **9,999**(장부에 쓰지 않는 표시값), 모든 상점 품목 보유.
   - 자동 로그인: 한 기기에서 한 번 로그인하면 세션이 1년 유지되어 다음부터 자동으로 들어간다. 비밀번호 없이 마스터로 들어가는 길은 만들지 않았다(누구나 마스터가 될 수 있기 때문).
   - 비밀번호 최소 길이는 아이디에 따라 다르다(`minPassword`: 마스터 4자, 그 외 8자). 서버(`server/src/accounts.js`)와 로비 로그인 창(`lobby/home.js`, 아이디를 입력하는 동안 `minLength` 갱신)이 같은 규칙을 쓴다. 4자는 `MASTER_ACCOUNTS`의 두 아이디로 로그인할 때만 허용되고, 새 계정 만들기 창은 항상 8자다. 12-07 전에는 로그인 창이 항상 8자를 요구해 마스터가 브라우저에서 막혔다.
 
@@ -473,6 +534,64 @@ sequenceDiagram
 
 장착값은 장비와 같이 `astra-equipment`의 `banner`, `card`에 저장되고 계정이면 `player_data`로 동기화된다. 상점 단축키 1~4.
 
+### 금화 (2026-12-09 사용자 확정 설계, 같은 날 구현)
+
+화면 이름은 **금화**. PC 웹·모바일 웹·앱 모두 같은 규칙이다. 금화와 구매는 서버(D1)가 처리한다.
+
+**버는 곳**: 싱글 정규전(AI) 단식·복식, 대회 출전(자동 매칭) 단식·복식. 친구 대전·AI 연습·헌볼 레슨은 없음. 로그인하지 않은 손님은 금화 없음(경기 후 "로그인하면 ○○금화" 안내). 가입 축하금 500.
+
+| 한 판 | 승리 | 패배 |
+|---|---|---|
+| 싱글 정규전 | 40 + 점수 차 × 2 | 10 + 내 점수 × 0.5 |
+| 대회 출전 | 200 + 점수 차 × 8 | 60 + 내 점수 × 3 |
+
+12-11 (사용자): 싱글(AI 대전)은 실력 챌린지라 적게, 멀티(대회 출전)에서 많이 번다. 예) C조 15:11 - 싱글 승 58 · 패 19, 대회 승 278 · 패 112.
+
+- 싱글 복식은 80%. 대회 복식은 두 사람 모두 같은 금액.
+- 내 급수 배율을 곱한다: 초심 1.0 · D 1.1 · C 1.2 · B 1.3 · A 1.45 · 자강 1.6 · 실업 1.8 · 국가대표 2.0.
+- 대회 출전: 오늘의 첫 승 +100, 3연승부터 승리마다 +30. 상대가 나가서 이긴 경우는 기본금만(점수 차·급수 차 보너스 없음).
+- 싱글 하루 한도: 하루 1,000(12-11, 전 3,000)을 넘으면 그 뒤로는 절반만 준다(싱글 결과는 브라우저가 보내므로). 대회 출전은 한도 없음.
+
+**급수 차이 보정(대회 출전)**: 급수 차 = 상대 급수 − 내 급수, 복식은 팀 평균 급수.
+
+| 상황 | 금화 |
+|---|---|
+| 낮은 급수가 높은 급수를 이김 | 승리 금화 + 급수 차 × 40 (현상금) |
+| 높은 급수가 낮은 급수에게 짐 | 패배 금화를 급수 차 1당 25% 줄임, 최소 10 |
+| 높은 급수가 낮은 급수를 이김 | 승리 금화를 급수 차 1당 10% 줄임, 최대 30% |
+| 낮은 급수가 높은 급수에게 짐 | 패배 금화 + 급수 차 × 10 |
+
+**급수 혜택** (12-11 사용자 확정, `TIER_BENEFITS = true`. 급수는 모두 랭킹 급수)
+
+- 승급 축하금(계정마다 그 급수에 처음 오를 때 한 번, 역대 최고 급수 `peak` 기준. 시즌 강등 뒤 다시 올라도 또 주지 않음): D 300 · C 500 · B 800 · A 1,200 · 자강 2,000 · 실업 3,000 · 국가대표 5,000.
+- 월급(매달 1일, 지난달 대회 출전 4판 이상, 지난달 마지막 급수 기준): A 800 · 자강 1,600 · 실업 2,800 · 국가대표 4,000. 시즌 보상과 따로 지급(12-11 사용자).
+- 시즌 보상: 7절 표(끝난 시즌 최고 급수, 대회 4판 이상).
+- 급수 보상 7개(`lobby/catalog.js`)는 시즌 기준(7절 `rewardTier`). 꾸미기 자체는 추후 업데이트.
+- 시그니처 배너·카드: 자강조 이상만 살 수 있음(자강 2,000 · 실업 3,000 · 국가대표 4,000). 산 뒤에는 강등돼도 계속 쓴다. 디자인은 UI/UX 작업공간 Claude 담당(12-09 사용자 지시).
+- 보류: 경기 입장 연출, 공원 존재감(상위 선수 게시판 등) - 나중에 함께 제작.
+
+**구현 (12-09)**
+
+| 파일 | 하는 일 |
+|---|---|
+| `game/rules/gold.js` | 금액 계산(`singleGold`, `capSingle`, `tourGold`), 상수(배율·축하금·월급), 한국 시간 하루·한 달 경계, 상점 품목 가격표(`catalogItem`: `racket:` `shoes:` `uniform:` `banner:` `card:` `head:` `face:` `grip:<색>`, `rename`), `ownsItem`. 서버·로컬 서버·화면이 같이 쓴다 |
+| `server/src/gold.js` | 장부(`gold_log`). `balance`, `settle`(가입·승급·월급·시즌 보상 지급), `paySingle`, `payTour`, `buy`, `payRename` |
+| `server/src/accounts.js` | `me`·모든 응답의 `user`에 `coins`(잔액), `owned`(산 품목) 추가. `result`가 금화 지급, `buy` 추가, `nickname`이 금화 결제 |
+| `server/src/room.js` | 대회 출전 경기가 끝나면(`finish` → `payGold`) 남아 있던 로그인 선수마다 지급하고 `{t:'gold', total, parts}`를 보낸다. 상점 장비는 산 것만 경기에 반영(안 산 라켓·신발은 기본으로) |
+| `lobby/accounts.mjs` | 로컬 서버도 같은 `server/src/gold.js`를 쓴다(node:sqlite를 D1 모양으로 감싼 어댑터) |
+| `game/screen/match.js` | 싱글 정규전 결과에 `score`·`doubles`를 같이 보내고 받은 `gold`를 결과로 넘김. 대회 출전은 `gold` 메시지를 공원에 전달. 손님은 받을 금액을 계산만 해서 `guest: true`로 넘김 |
+| `lobby/park.js`, `index.html`, `lobby/park.css` | 결과 카드 아래 금화 줄(합계 + 항목), 상점 보유·가격·급수 잠금 표시, 미리보기 중인 품목의 구매 바, 닉네임 변경권 금화 결제 |
+
+- **한 번만 지급**: `gold_log`는 `UNIQUE(account, ref)`. ref는 `signup`, `promote:<급수>`, `salary:<YYYY-MM>`, `season:<시즌>`, `single:<경기 id>`, `tour:<방 id>`, `buy:<품목>`, `rename:<시각>`. 같은 경기 결과를 두 번 보내도 한 번만 들어간다.
+- **잔액** = `gold_log` 합계. 구매·닉네임 변경은 "잔액이 가격 이상일 때만 쓰는" 조건부 INSERT와 품목 기록을 한 트랜잭션(`db.batch`)으로 처리해 두 번 눌러도 마이너스가 되지 않는다. 오류: 없는 품목 400, 급수 부족 403, 이미 보유 409, 금화 부족 402.
+- **늦게 지급(정산)**: `me`를 부를 때(`settle(db, account, ranking, now, tierAt)`) 빠진 것을 넣는다. 가입 축하금(항상), 그리고 `TIER_BENEFITS`가 켜져 있으면(12-11부터 켜짐) 승급 축하금(`ranking.peak`까지 안 받은 것), 지난달 월급, 끝난 시즌 보상(`ranking.history`에서 4판 이상인 지난 시즌). 월급의 "4판"은 지난달 `gold_log`의 `tour-win`·`tour-loss` 행 수, 급수는 지난달 말까지의 `ranking_log`로 계산한 랭킹 급수다.
+- **싱글 결과 검사**: `score = [내 점수, 상대 점수]`가 0~30 정수, 큰 쪽이 11 이상, `won`과 맞아야 지급한다. 급수 배율은 `min(경기한 급수, 지금 급수)`.
+- **대회 출전**: 급수는 입장 때의 급수, 급수 차는 상대 팀 평균 − 우리 팀 평균(AI 자리는 방의 AI 급수). 오늘의 첫 승은 오늘 `tour-win`이 없을 때, 연승은 최근 대회 행을 거꾸로 센다. 나간 사람은 금화 없음(대회 행도 안 남아 월급 판수에도 안 들어감).
+- **반올림**: 항목마다 반올림하고 합계는 항목의 합(화면의 항목을 더하면 합계와 같다).
+- **상점 화면**: 산 품목·무료 기본 품목은 '보유', 나머지는 가격, `minTier`가 있는 품목은 급수가 모자라면 '🔒 ○○부터'. 안 산 품목을 누르면 캐릭터에 입혀 보고 아래 구매 바가 뜬다(손님: 로그인 후 구매, 모자람: ○○금화 부족). 사면 바로 장착. 그립 색은 첫 색 무료, 나머지 200.
+- **아직 안 한 것**: 급수 보상 7개(`lobby/catalog.js`) 열기, 시그니처 배너·카드 품목(UI/UX 작업공간 Claude 작업 중 - `gear.js` 품목에 `minTier`를 넣으면 가격표·잠금·구매가 그대로 동작).
+- 시험: `tests/gold.test.mjs`(금액 표, 하루 한도, 가격표, 한국 시간, 로컬 장부: 가입 500·한 번만 지급·구매·402/409/400·닉네임 결제·승급 축하금, 월급).
+
 ---
 
 ## 11. 서버 API·소켓·DB 레퍼런스
@@ -482,11 +601,12 @@ sequenceDiagram
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트 |
-| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
+| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
-| `POST /api/account/nickname` | `{nickname}` | 닉네임 변경(현재 마스터만), `{user}` |
-| `POST /api/account/result` | `{match, rank, won, margin}` | 싱글 정규전 결과 → `ranked_log`, `standing` |
+| `POST /api/account/nickname` | `{nickname}` | 닉네임 변경, 1,000금화(마스터 무료, 모자라면 402), `{user}` |
+| `POST /api/account/result` | `{match, rank, won, margin, score:[내, 상대], doubles}` | 싱글 정규전 결과 → `ranked_log`, `standing`. 금화 지급 → `{user, gold:{total, parts}}`(이미 받았거나 점수가 안 맞으면 `gold: null`) |
+| `POST /api/account/buy` | `{item}` 예: `racket:thunder`, `grip:#e23b3b` | 금화로 품목 구매 → `{user}`. 400 없는 품목 · 401 손님 · 403 급수 부족 · 409 이미 보유 · 402 금화 부족 |
 | `GET/POST /api/account/data` | JSON(최대 32KB) | 설정·장비 저장 |
 | `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
 | `POST /api/room/create` | `{target, doubles, name}` | `{code, ticket, ws}` |
@@ -495,11 +615,13 @@ sequenceDiagram
 | `POST /api/match/quick` | `{mode, target, name}` | `{ticket, ws}` 대회 출전 대기열 |
 | `POST /api/park/enter` | `{name}`(게스트만 의미 있음) | `{name, ticket, ws}` 라이브 공원 |
 
+클라이언트 시간 제한(12-08): 공원 시작은 `/api/account/me`를 최대 6초만 기다리고(요청은 계속, 늦게 오면 `minton-account`로 갱신), 방·대기열 요청(`online.js` `post`) 12초, 공원 입장·계정 데이터 받기 10초, 진행 중 경기 확인 8초에서 포기한다. 예전에는 서버나 망이 응답 없이 멈추면 라이브 공원·재접속 확인·`?entry` 바로가기가 계속 기다렸다.
+
 ### WebSocket
 
 | 경로 | 받는 곳 | 클라이언트 → 서버 | 서버 → 클라이언트 |
 |---|---|---|---|
-| `/ws/room/:code?t=` · `?resume=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping`, `bye` | `hello`(`resume` 키, 재접속이면 `resumed`), `lobby`, `start`, `state`, `over`, `left`, `away`, `back`, `error`, `pong` |
+| `/ws/room/:code?t=` · `?resume=` | Room DO(방 코드별) | `ready`, `gear`, `input`, `swing`, `jump`, `aim`, `ping`, `bye` | `hello`(`resume` 키, 재접속이면 `resumed`), `lobby`, `start`, `state`, `over`, `gold`(대회 출전, 그 선수의 금화 `{total, parts}`), `left`, `away`, `back`, `error`, `pong` |
 | `/ws/queue?mode=&target=&t=` | Queue DO(`global`/`park-15`) | `"ping"` | `matched {code, ticket, ws}`, 대기 상태 |
 | `/ws/park?t=&device=&rank=&points=` | Park DO(`main`) | `chat`, `challenge`, `reply`, `"ping"` | `welcome`, `join`, `leave`, `chat`, `challenge`, `reply`, `slow`, `full`, `"pong"` |
 
@@ -523,9 +645,12 @@ sequenceDiagram
 | `ranked_wins` | account, match, rank, at | 12-04 이전 승리 기록 | 0001 |
 | `player_data` | account, data(JSON), updated | 설정·장비 | 0001 |
 | `online_results` | room, account, won, score, at | 온라인 전적 | 0001 |
-| `ranked_log` | account, match, rank, won, at, margin | 등급 기록(싱글 정규전 `match`=경기 id, 대회 출전 `tour:<room id>`) | 0002, 0003 |
+| `ranked_log` | account, match, rank, won, at, margin | 싱글 급수 기록(싱글 정규전 `match`=경기 id). 12-11에 예전 대회 출전 행(`tour:…`)은 지움 | 0002, 0003, 0009 |
+| `ranking_log` | account, room, won, margin, at | 랭킹 급수 기록(대회 출전, 방마다 한 줄) | 0009 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
 | `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
+| `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, buy, rename | 0008 |
+| `owned_items` | account, item, at | 금화로 산 품목 | 0008 |
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
@@ -535,6 +660,24 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-11 | Claude | 경제 조정·랭킹 시즌(사용자): 싱글 금화 40+2×차/10+0.5×점수·하루 1,000, 대회 200+8×차/60+3×점수. 급수 혜택 켬(승급 축하금은 계정당 한 번). 시즌 2개월(2027-01-01 시즌 1, 그 전 프리시즌), 시즌 끝 한 급수 강등·0P, 시즌 보상 금화(4판 이상), 급수 보상은 이번·지난 시즌 최고 급수 기준. 월급은 따로. 마이그레이션 없음 |
+| 2026-12-11 | Claude | 운영 배포(사용자 지시): 원격 D1 0009(삭제 대상 예전 대회 행 0건) → Worker Version `a6579dc4` → main `977b9c5`. 운영 PC·휴대폰 공원 실패 요청 0, 손님 배지 '손님' 확인 |
+| 2026-12-11 | Claude | 랭킹 급수(사용자): 대회 출전 전용 공개 급수 `game/rules/ladder.js`(올라갈수록 승리 포인트↓ 패배↑, 승급 보호 3판), D1 0009(`ranking_log`, 예전 대회 기록 삭제). 프로필·배너·공원·방·상점 잠금·금화 급수는 랭킹, 싱글 급수는 AI 대전 전용(본인만). 운영 반영 전 `npm run db:remote` |
+| 2026-12-11 | Claude | 운영 배포(사용자 지시): 원격 D1 0008 적용 → Worker `mwg-server` Version `40936e51` → main `ea7c30d`. 운영 PC·휴대폰 상점 금화 표시, 실패 요청 0 확인 |
+| 2026-12-11 | Claude | 작업 원칙(사용자, 같은 날 정정): 기능은 PC 웹과 모바일 웹/앱 양쪽에 넣고, 화면 디자인은 환경별로 따로 작업(AGENTS.md) |
+| 2026-12-11 | Claude | 금화 운영 배포 준비(사용자 지시): 급수 혜택(승급 축하금·월급)은 `game/rules/gold.js` `TIER_BENEFITS = false`로 끔. 버는 곳·가입 축하금 500·상점·닉네임 결제만 켬 |
+| 2026-12-09 | Claude | 금화 구현: `game/rules/gold.js`, `server/src/gold.js`, D1 0008(`gold_log`, `owned_items`), `/api/account/buy`, 결과 카드 금화 줄, 상점 구매 바, 닉네임 변경권 1,000금화, 대회 `gold` 메시지. 운영 반영 전 `npm run db:remote` 필요 |
+| 2026-12-09 | Claude | 금화 설계 확정(사용자): 10절 '금화' - 버는 곳, 한 판 금액, 급수 배율, 급수 차이 보정, 싱글 하루 한도(초과분 절반), 승급 축하금·월급·시그니처 배너·카드. 구현 전 |
+| 2026-12-08 | Claude | 배포(사용자 지시): main `1616b1b`(휴대폰 세로 파워 게이지 오른쪽 위). Worker 변경 없음. 운영 360×748에서 위치 y 127~333 확인 |
+| 2026-12-08 | Claude | 휴대폰 세로 경기 화면: 파워 게이지를 왼쪽 위 가로 줄에서 오른쪽 가운데 세로 게이지로(사용자가 표시한 자리). 가로 화면·PC 그대로 |
+| 2026-12-08 | Claude | 배포(사용자 지시): main `c5baca0`(레슨 접수 AI 연습·가로 판 위치). Worker 변경 없음. 운영 360×748에서 스크롤 없음·오류 0 확인 |
+| 2026-12-08 | Claude | 휴대폰 레슨 접수 AI 연습을 한 화면에(단식·복식 한 줄, 조 4칸 × 2줄, 요약 한 곳). 가로 폰에서 신청서가 107px 위로 밀려 잘리던 문제(아래 붙이기 규칙과 겹침) 수정. PC 그대로 |
+| 2026-12-08 | Claude | 배포(사용자 지시): Worker `mwg-server` Version `cc368937`(`Park.sweep`, D1 변경 없음) → main `d8896b4`. 운영 PC·휴대폰 공원 실패 요청·콘솔 오류 0 확인 |
+| 2026-12-08 | Claude | PC 그대로(사용자 결정): 경기 창 blur 0.3초 유예와 공원 전체 폭 세로 원화는 휴대폰만(PC 창을 세로로 좁히면 예전 cover). 서버 연결 안정화: 공원 시작의 계정 대기 최대 6초, 요청 시간 제한, 라이브 공원 백그라운드 30초면 나감·복귀 즉시 재입장, 서버 `Park.sweep`(90초 무응답 소켓 정리, Worker 배포 대기). 9절 '연결 안정화', 11절 |
+| 2026-12-08 | Claude | 시설 세로 그림을 블러 판(`-tall`)에서 새 세로 원화 판(`-portrait`, Codex 원화 + 계절 칠하기 + 세로 문 열림 영상 12개)으로 교체, 캐시 때문에 새 이름. `tools/make-tall-media.py` 삭제, `tools/render-door-portrait.py` 추가 |
+| 2026-12-08 | Claude | 휴대폰 화면 2차: 공원 세로 원화를 하늘 이어 그린 판으로(건물 전부 보임, 간판·공원 사람 위치 다시 계산), 가로 폰 신청서를 오른쪽으로(제목 겹침), 설정 터치 조작을 움직이는 그림으로, 경기 시작 때 일시정지 메뉴가 열리던 문제(`match.js` 창 blur는 300 ms 뒤에도 포커스가 없을 때만 일시정지) |
+| 2026-12-08 | Claude | 휴대폰 화면(앱·모바일 웹 공통, PC 그대로): `html[data-device=touch]`, 시설 영상·그림 세로판 30개(`-tall`, `tools/make-tall-media.py`)와 회전 시 교체, 신청서·레슨 접수 위로, 도장 종이 안쪽, 키 안내 숨김, 선수증 버튼 한 줄·V자 메달 줄, 설정은 터치 조작 안내(키 설정 없음), 터치 문구, 경기 상단 아이콘(? · 톱니 · 일시정지). 4절 '휴대폰 화면' |
+| 2026-12-08 | Claude | Android 앱(`app/`, Capacitor 8): 웹 주소를 여는 방식(서버·계정 통일), 정식·테스트 앱 두 개(flavor `prod`/`staging`, 테스트 앱은 PC 개발 서버 전환), 전체 화면·세로/가로 자동 회전·뒤로가기·진동·오프라인 안내·화면 꺼짐 방지·글자 크기 고정. 웹은 `park.js` `nativeApp`, `match.js` `buzz`·`park-back`만 추가(브라우저에서는 동작 없음). Worker `ALLOWED_ORIGINS`에 staging 주소. 공원 안내 문구 `#toast`를 모든 화면 밖으로 옮김(시설 화면 안에 있어 공원에서 보이지 않던 문제). 에뮬레이터에서 실행·서버 전환·뒤로가기·회전·진동·오프라인 확인. 문서 `docs/APP.md` |
 | 2026-12-08 | Claude | 게임 이름을 Shuttle Park로: 탭 제목·앱 이름(manifest)·공원 로고(`shuttlepark-logo.png`, 캐시 때문에 새 파일 이름)·모바일/복식 상단·경기장 광고판·'SHUTTLE PARK ARENA/OPEN'·선수 카드 뒷면·README. 저장 키(`minton-*`)·Worker 이름(`mwg-server`)·아이콘 파일명은 기록·주소 보존을 위해 유지, 레슨장 '민턴 아카데미'는 그림 간판과 맞춰 유지(사용자 결정). 개인정보 처리방침의 로그인 유지 기간을 실제 서버 값(30일, 접속 때 연장)으로 고침. README 스크린샷 교체, GitHub 저장소 소개·홈페이지 주소, Vercel 프로젝트 이름 `shuttlepark` |
 | 2026-12-07 | Claude | 공개 주소 `shuttlepark.vercel.app` 추가(예전 주소 유지), Worker `ALLOWED_ORIGINS`에 새 주소, GitHub 저장소 이름 `shuttlepark`. 실험실 `motion-lab/`은 GitHub에서 제외(로컬 전용) |
 | 2026-12-07 | Claude | 공원 선수 카드(메달) 등장 애니메이션을 감쇠 진자로(구간마다 끝에서 부드럽게 멈춤, 같은 변형 함수 구성, `will-change`), 로그인·가입 성공 시 프로필 창 대신 창을 닫고 공원으로, 프로필의 최근 로그인 기록은 3개만 표시(서버 저장은 20건 그대로) |

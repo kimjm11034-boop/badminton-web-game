@@ -1,11 +1,13 @@
 import {touchLabels,touchPositions,orientationKey} from '/game/screen/touch-layout.js';
-import {ready,user,currentStanding,refreshStanding,accountPanel} from './home.js';
+import {ready,user,currentStanding,currentRanking,refreshStanding,accountPanel} from './home.js';
 import {queueSync} from './sync.js';
 import {initSeason, destArt} from './park-season.js';
 import {showMatchLoading, hideMatchLoading} from './park-vs.js';
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
-import {tiers,pointsFor,localRecord,guestPlayCount} from '/game/rules/ranks.js';
+import {catalogItem, ownsItem} from '/game/rules/gold.js';
+import {tiers,pointsFor,guestPlayCount} from '/game/rules/ranks.js';
+import {ladderPoints,ladderMarginToPromote} from '/game/rules/ladder.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -14,16 +16,21 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ───────── 계정과 게스트 전적 ───────── */
 const defaultEquip = {racket:'starter',shoes:'basic',uniform:'basic',grip:GRIP_COLORS[0],head:null,face:null,banner:'basic',card:'basic'};
-const me = {name:'게스트',tier:0,points:0,equip:{...defaultEquip},recent:[]};
+// 12-11 (user): me.tier / me.points are the public ranking tier (tournament games; profile, banners, park, rooms).
+// me.single is the single-play tier (AI games), only used where the player picks AI games. Guests have no ranking
+// (me.ranked = false, shown as 손님).
+const me = {name:'게스트',tier:0,points:0,ranked:false,shield:0,single:{rank:0,points:0},equip:{...defaultEquip},recent:[]};
 function restoreProfile(){
-  const standing=currentStanding();
-  me.name=user?.nickname || user?.name || '게스트'; me.tier=standing.rank; me.points=standing.points ?? 0;
+  const standing=currentStanding(),ranking=currentRanking();
+  me.name=user?.nickname || user?.name || '게스트';
+  me.single={rank:standing.rank??0,points:standing.points??0};
+  me.ranked=!!ranking; me.tier=ranking?.rank??0; me.points=ranking?.points??0; me.shield=ranking?.shield??0;
   try { me.equip={...defaultEquip,...JSON.parse(localStorage.getItem('astra-equipment')||'{}')}; } catch {}
   for (const [slot,list] of [['racket',RACKETS],['shoes',SHOES],['uniform',UNIFORMS],['banner',BANNER_LOOKS],['card',PROFILE_LOOKS]]) {
     if (!list.some(item=>item.id===me.equip[slot])) me.equip[slot]=defaultEquip[slot];
   }
-  const stats=user?.record ?? (user?{wins:0,losses:0,best:0,recent:[]}:localRecord(localStorage));
-  Object.assign(me,stats);
+  // The player card's record is the tournament record too.
+  Object.assign(me,{wins:ranking?.wins??0,losses:ranking?.losses??0,best:ranking?.best??0,recent:ranking?.recent??[]});
   flushPlayEntries().catch(()=>{});
   bind(); $('account-open').textContent=user?'계정 관리':'로그인';
   // 12-07 (user): logging in or out in the park re-enters the live park, so everyone - me included - sees the
@@ -61,15 +68,17 @@ function saveEquipment(){localStorage.setItem('astra-equipment',JSON.stringify(m
 $('lab-fab').onclick=()=>{
   const notes=$('lab-notes');notes.hidden=!notes.hidden;$('lab-fab').setAttribute('aria-expanded',String(!notes.hidden));
   const entries={
-    lobby:['배드민턴 공원','간판을 눌러 입장하세요. 프로필에 마우스를 올리면 대회 현황을 보고, 선수증을 뒤집으면 최근 다섯 경기 기록을 확인할 수 있습니다.'],
+    // 12-08 (user): phones and the app get touch wording (no mouse, no keys; the back button steps back).
+    lobby:['배드민턴 공원',touchCourt?'간판을 눌러 입장하세요. 프로필을 누르면 선수증과 대회 현황이 열리고, 선수증을 눌러 뒤집으면 최근 다섯 경기 기록을 볼 수 있습니다. 뒤로가기 버튼으로 한 단계씩 돌아갑니다.':'간판을 눌러 입장하세요. 프로필에 마우스를 올리면 대회 현황을 보고, 선수증을 뒤집으면 최근 다섯 경기 기록을 확인할 수 있습니다.'],
     arena:['대회 신청','단식과 복식 모두 15점 단판입니다. 내 등급 정규전, 친구 방 코드, 자동 매칭 중 한 가지를 선택하세요.'],
     lesson:['민턴 아카데미','AI 연습은 초심부터 국가대표까지 선택할 수 있습니다. 헌볼 레슨은 체크한 순서로 진행하며 세 번 받아치면 다음 샷으로 넘어갑니다.'],
-    shop:['라켓 상점','장비를 누르면 내 선수에게 착용한 모습을 볼 수 있습니다. 드래그로 캐릭터를 돌려 보세요. 보유한 장비는 경기에 적용됩니다.'],
+    shop:['라켓 상점',`장비를 누르면 내 선수에게 착용한 모습을 볼 수 있습니다. ${touchCourt?'캐릭터를 손가락으로 밀어 돌려 보세요':'드래그로 캐릭터를 돌려 보세요'}. 보유한 장비는 경기에 적용됩니다.`],
     match:['경기 화면','내 선수는 민트색, 파트너는 주황색으로 표시됩니다. 타구 판정과 경기 기록은 실제 랠리에 맞춰 표시됩니다.']
   };
   const [title,body]=entries[scene==='dest'?dest:scene];$('notes-body').innerHTML='<h4>'+title+'</h4><p>'+body+'</p>';
 };
 const tierName = i => tiers[i]?.name ?? '';
+const myTierName = () => me.ranked ? tierName(me.tier) : '손님';   // my public tier label
 // 12-06 (user): long names shrink to fit their box instead of being cut. Width in "Hangul characters".
 const textWeight = t => [...String(t)].reduce((n, c) => n + (/[가-힣]/.test(c) ? 1 : c === ' ' ? .35 : .62), 0);
 const fitScale = (text, room) => Math.max(.4, Math.min(1, room / Math.max(1, textWeight(text))));
@@ -77,17 +86,18 @@ const FIT_ROOM = {'card-name': 5.2, 'card-tier': 4.2};   // characters that fit 
 function bind() {
   for (const el of document.querySelectorAll('[data-bind]')) {
     const k = el.dataset.bind;
-    el.textContent = k === 'name' ? me.name : k === 'tier' ? tierName(me.tier) : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : el.textContent;
+    el.textContent = k === 'name' ? me.name : k === 'tier' ? myTierName() : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : el.textContent;
     if (k === 'tier') el.dataset.tier = me.tier;   // tier colour (12-06): see .tier-fx in park.css
     for (const [cls, room] of Object.entries(FIT_ROOM)) if (el.classList.contains(cls)) el.style.setProperty('--fit', fitScale(el.textContent, room));
   }
 }
-const marginToPromote = (points=me.points) => Array.from({length:15},(_,i)=>i+1).find(i=>points+pointsFor(true,i)>=100);
+const marginToPromote = (points=me.single.points) => Array.from({length:15},(_,i)=>i+1).find(i=>points+pointsFor(true,i)>=100);
 
 /* ───────── 게임 설정 저장소 (경기 화면과 같은 키) ───────── */
 const incoming=new URLSearchParams(location.search);
 const touchCourt=incoming.get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches;
 const STORE = touchCourt?'astra-mobile-settings':'astra-third-settings';
+if(touchCourt)document.querySelector('.stage-cap span').textContent='밀어서 돌려 보기';
 const KEY_ACTIONS = [['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더'], ['place', '놓기', '드롭 · 커트 · 헤어핀'], ['dash', '대시', ''], ['jump', '점프', ''],
   ['up', '앞', '네트 쪽'], ['down', '뒤', ''], ['left', '왼쪽', ''], ['right', '오른쪽', '']];
 const DEFAULT_KEYS = {lift: 'KeyQ', attack: 'KeyW', place: 'KeyE', dash: 'ShiftLeft', jump: 'Space', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight'};
@@ -284,12 +294,39 @@ function openDoor() {
     film.play().catch(onStall);
   });
 }
+// 12-08: turning a phone swaps the door/inside pictures between the upright (-portrait) and the wide versions.
+matchMedia('(orientation:portrait)').addEventListener?.('change', () => {
+  if (scene !== 'dest' || !dest || document.documentElement.dataset.device !== 'touch') return;
+  if (film.paused && !film.currentTime) prepareDoor(dest);
+  else if (film.paused || film.ended) { inside.src = destArt(dest).inside; inside.classList.add('on'); }
+});
 $('back').onclick = () => backOne();
 function backOne() {
   if (!$('result').hidden) return toPark();
   if (closeOverlays()) return;
   if (scene === 'match') return toPark();
   if (scene === 'dest') return toPark();
+}
+
+// Android app (12-08, app/): the phone's back button steps back like Escape. During a match it asks the court for
+// its pause menu instead of leaving, in the bare park a second press within 2 s closes the app, and a lost connection
+// is announced. Browsers have no window.Capacitor, so none of this runs on the web.
+const nativeApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
+if (nativeApp) {
+  let exitArmed = 0;
+  nativeApp.addListener('App', 'backButton', () => {
+    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dialog) return dialog.requestClose ? dialog.requestClose() : dialog.close();
+    if ($('vs') && !$('vs').hidden) return;
+    if (!$('result').hidden) return toPark();
+    if (closeOverlays()) return;
+    if (scene === 'match' && courtFrame) return courtFrame.contentWindow.postMessage({type: 'park-back'}, location.origin);
+    if (scene !== 'lobby') return toPark();
+    if (Date.now() - exitArmed < 2000) return nativeApp.nativeCallback('App', 'exitApp', {});
+    exitArmed = Date.now(); toast('한 번 더 누르면 앱을 닫습니다.', 2000);
+  });
+  addEventListener('offline', () => toast('인터넷 연결이 끊겼습니다. 다시 연결되면 이어서 할 수 있어요.', 4000));
+  addEventListener('online', () => toast('인터넷에 다시 연결되었습니다.', 1800));
 }
 
 /* 신청서 공통 */
@@ -358,17 +395,17 @@ function pickArena(k, v) {
 function renderArenaDetail(keepMulti) {
   const d = $('detail'), box = $('detail-in');
   if (!form.mode) { d.classList.remove('open'); return; }
-  const t = tierName(me.tier), dbl = form.fmt === 'doubles';
+  const t = tierName(me.single.rank), dbl = form.fmt === 'doubles', sp = me.single.points;
   if (form.mode === 'single') {
     const g = pointsFor(true,8);
-    box.innerHTML = `<div class="detail-inner"><div class="tier-card"><span class="tier-medal" data-tier="${me.tier}" style="--fit:${fitScale(t, 2.3)}">${t}</span><div class="tier-copy">
+    box.innerHTML = `<div class="detail-inner"><div class="tier-card"><span class="tier-medal" data-tier="${me.single.rank}" style="--fit:${fitScale(t, 2.3)}">${t}</span><div class="tier-copy">
       <strong>${t} 정규전</strong><small>${dbl ? `파트너 ${t} AI와 함께 · 상대 ${t} AI 2명` : `상대 ${t} AI 1명`} · 내 조로 자동 배정</small>
-      <div class="tier-gauge" style="--p:${me.points}%;--g:${Math.min(100 - me.points, g)}%"><i></i><em></em></div>
-      <div class="tier-foot"><span>승급 포인트 <b>${me.points}</b>/100P</span><span>${me.tier===7?'최고 등급':marginToPromote()===undefined?'승리 시 승급 포인트 적립':Math.max(1,marginToPromote())+'점 차 이상 승리면 즉시 승급'}</span></div></div></div></div>`;
+      <div class="tier-gauge" style="--p:${sp}%;--g:${Math.min(100 - sp, g)}%"><i></i><em></em></div>
+      <div class="tier-foot"><span>싱글 급수 <b>${sp}</b>/100P</span><span>${me.single.rank===7?'최고 등급':marginToPromote()===undefined?'승리 시 승급 포인트 적립':Math.max(1,marginToPromote())+'점 차 이상 승리면 즉시 승급'}</span></div></div></div></div>`;
   } else {
     box.innerHTML = `<div class="detail-inner"><div class="opts" role="radiogroup" aria-label="멀티 방식">
-      ${optHtml({key: 'multi', val: 'friend', title: '친구 대전', sub: '방 코드 하나로 친구와 바로 한 판! (승급 포인트 없음)', kbd: '5'})}
-      ${optHtml({key: 'multi', val: 'tour', title: '대회 출전', sub: '자동 매칭 · 싱글처럼 승급 포인트 · 승급/강등 반영!', kbd: '6'})}</div><div id="multi-in"></div></div>`;
+      ${optHtml({key: 'multi', val: 'friend', title: '친구 대전', sub: '방 코드 하나로 친구와 바로 한 판! (랭킹 포인트 없음)', kbd: '5'})}
+      ${optHtml({key: 'multi', val: 'tour', title: '대회 출전', sub: '자동 매칭 · 랭킹 급수 포인트 · 승급/강등 반영!', kbd: '6'})}</div><div id="multi-in"></div></div>`;
     if (keepMulti && form.multi) { setChecked(box, 'multi', form.multi); renderMultiDetail(); }
   }
   d.classList.add('open');
@@ -402,11 +439,11 @@ function prepareRoom(mode){
 function arenaReady(){return form.fmt && (form.mode==='single' || form.mode==='multi'&&roomState?.players?.some(p=>(p.seat>>1)!==(roomState.seat>>1)));}
 function updateArena() {
   const sub = $('submit'); if (!sub) return; sub.disabled = !arenaReady();
-  const t = tierName(me.tier), fmt = form.fmt === 'doubles' ? '복식' : form.fmt === 'singles' ? '단식' : null, s = $('summary');
+  const t = tierName(me.single.rank), fmt = form.fmt === 'doubles' ? '복식' : form.fmt === 'singles' ? '단식' : null, s = $('summary');
   let html = '';
   if (!fmt && !form.mode) { s.classList.add('idle'); s.textContent = '항목을 고르면 신청 내용이 여기에 적힙니다.'; return; }
   if (form.mode === 'single') html = `<b>${t} 정규전</b> · ${fmt ?? '종목 선택'} 15점 — ${form.fmt === 'doubles' ? '파트너와 함께 ' : ''}${t} AI를 이기면 점수 차만큼 승급 포인트가 쌓입니다.`;
-  else if (form.mode === 'multi' && form.multi) html = arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.';
+  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.');
   else if (form.mode === 'multi') html = '<b>멀티 플레이</b> — 친구 대전 또는 대회 출전을 고르세요.';
   else html = `<b>${fmt}</b> · 15점 — 참가 방식을 고르세요.`;
   typeInto(s, html);
@@ -440,8 +477,8 @@ const LESSON_SHOTS = [['smash', '스매시', 'attack', '높은 공을 내리꽂�
   ['under', '언더', 'lift', '앞쪽 낮은 공 높이 올리기'], ['defence', '수비', 'lift', '스매시 받아 올리기']];
 const lesson = {kind: null, fmt: 'singles', tier: 1, shots: []};
 function lessonBoard() {
-  Object.assign(lesson, {kind: null, fmt: 'singles', tier: me.tier, shots: []});
-  $('board-wrap').innerHTML = `<div class="board" id="board"><div class="clip"></div><div class="paper">
+  Object.assign(lesson, {kind: null, fmt: 'singles', tier: me.single.rank, shots: []});
+  $('board-wrap').innerHTML = `<div class="board lesson-board" id="board"><div class="clip"></div><div class="paper">
     ${paperHead('레슨 접수', 'MINTON ACADEMY', '오늘의 레슨')}
     <div class="field"><h3><i>1</i>레슨 방식</h3><div class="opts" role="radiogroup" aria-label="레슨 방식">
       ${optHtml({key: 'kind', val: 'ai', title: 'AI 연습', sub: '조를 골라 AI와 실전처럼 연습하세요!', kbd: '1'})}
@@ -480,9 +517,9 @@ function renderLessonDetail() {
   const box = $('detail-in'), K = shotKeys();
   if (lesson.kind === 'ai') {
     box.innerHTML = `<div class="detail-inner">
-      <div class="opts" role="radiogroup" aria-label="종목" style="--n:3">${optHtml({key: 'fmt', val: 'singles', title: '단식', kbd: '3'})}${optHtml({key: 'fmt', val: 'doubles', title: '복식', kbd: '4'})}
+      <div class="opts fmt-row" role="radiogroup" aria-label="종목" style="--n:3">${optHtml({key: 'fmt', val: 'singles', title: '단식', kbd: '3'})}${optHtml({key: 'fmt', val: 'doubles', title: '복식', kbd: '4'})}
         <div class="fixed-pill" style="padding:8px 12px"><b style="font-size:18px">15점</b><span class="lock">고정</span></div></div>
-      <div class="tiers" role="radiogroup" aria-label="AI 난이도">${tiers.map((t, i) => `<button class="opt${i === me.tier ? ' mine' : ''}" role="radio" aria-checked="false" data-k="tier" data-v="${i}"><strong>${t.name}</strong><small>${['입문', '기초', '중급', '중상', '상급', '최상급', '프로', '최강'][i]}</small></button>`).join('')}</div>
+      <div class="tiers" role="radiogroup" aria-label="AI 난이도">${tiers.map((t, i) => `<button class="opt${i === me.single.rank ? ' mine' : ''}" role="radio" aria-checked="false" data-k="tier" data-v="${i}"><strong>${t.name}</strong><small>${['입문', '기초', '중급', '중상', '상급', '최상급', '프로', '최강'][i]}</small></button>`).join('')}</div>
       <p class="tier-blurb" id="tier-blurb">${tiers[lesson.tier].blurb}</p></div>`;
     setChecked(box, 'fmt', lesson.fmt); setChecked(box, 'tier', lesson.tier);
   } else {
@@ -553,7 +590,7 @@ const svgCostume = id => ({
   goggles: '<rect x="16" y="38" width="68" height="24" rx="12" fill="#3fe0e0" stroke="#1c6d7a" stroke-width="4"/><path d="M50 40v20" stroke="#1c6d7a" stroke-width="3"/>',
 }[id] ?? '');
 // 상점 (12-04 2차): 왼쪽은 내 캐릭터 3D, 오른쪽은 라켓·옷·신발 칸. 고르면 캐릭터가 바로 바뀐다.
-let shopTab = 'racket', shopSub = 'racket', avatar = null, fitting = {};
+let shopTab = 'racket', shopSub = 'racket', avatar = null, fitting = {}, pendingBuy = null, buying = false;
 // 12-06 (user): a fourth tab, 기타 - banner looks, the nickname change ticket and profile card looks.
 const SHOP_TABS = [['racket', '라켓', [['racket', '라켓'], ['grip', '그립 색']]], ['wear', '옷', [['uniform', '유니폼'], ['costume', '모자 · 안경']]], ['shoes', '신발', [['shoes', '신발']]],
   ['etc', '기타', [['banner', '배너 꾸미기'], ['rename', '닉네임 변경권'], ['card', '프로필 꾸미기']]]];
@@ -573,53 +610,79 @@ async function openShop() {
   } else avatar.start();
   avatar.update(fitting); avatar.resize();
 }
-function closeShop() { $('shop-ui').hidden = true; $('dest').classList.remove('shopping'); avatar?.stop(); }
+function closeShop() { pendingBuy = null; $('shop-ui').hidden = true; $('dest').classList.remove('shopping'); avatar?.stop(); }
 function renderShop() {
   const panel = $('shop-panel'), tab = SHOP_TABS.find(t => t[0] === shopTab);
   if (!tab[2].some(x => x[0] === shopSub)) shopSub = tab[2][0][0];
   const statBars = (stats, defs) => `<div class="stats">${defs.map(([k, n]) => `<span class="stat">${n}<i style="--v:${stats[k]}%"></i></span>`).join('')}</div>`;
-  const price = it => `<span class="price">${user?.master || it.owned || !it.price ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
+  // 금화 (12-09): owned items (user.owned from the server, free starters, everything for a master) show 보유; the rest
+  // show their price, or the tier they need.
+  const owns = key => ownsItem(user?.owned, key, !!user?.master);
+  const price = (it, key) => `<span class="price">${key ? owns(key) ? '<em>보유</em>' : (it.minTier ?? 0) > me.tier ? '🔒 ' + tierName(it.minTier) + '부터' : '🪙 ' + it.price.toLocaleString() : user?.master ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
   const cur = RACKETS.find(r => r.id === me.equip.racket);
   let body = '';
-  if (shopSub === 'racket') body = `<div class="items">${RACKETS.map(r => `<button class="item${me.equip.racket === r.id ? ' equipped' : ''}" data-eq="racket:${r.id}"><span class="pic rk">${svgRacket(r.frame, r.accent, fitting.grip)}</span><strong>${r.name}</strong>${statBars(r.stats, RACKET_STATS)}${price(r)}</button>`).join('')}</div>`;
-  if (shopSub === 'grip') body = `<div class="swatches">${GRIP_COLORS.map(c => `<button style="background:${c}" aria-label="그립 ${c}" aria-pressed="${me.equip.grip === c}" data-grip="${c}"></button>`).join('')}</div><p class="shop-note">${cur.name}에 감는 그립 색입니다. 디자인만 바뀝니다.</p>`;
-  if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x)}</button>`).join('')}</div>`;
-  if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u)}</button>`).join('')}</div>`;
-  if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
-  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.webp" alt="" decoding="async"><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
+  if (shopSub === 'racket') body = `<div class="items">${RACKETS.map(r => `<button class="item${me.equip.racket === r.id ? ' equipped' : ''}" data-eq="racket:${r.id}"><span class="pic rk">${svgRacket(r.frame, r.accent, fitting.grip)}</span><strong>${r.name}</strong>${statBars(r.stats, RACKET_STATS)}${price(r, 'racket:' + r.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'grip') body = `<div class="swatches">${GRIP_COLORS.map(c => `<button style="background:${c}" aria-label="그립 ${c}" aria-pressed="${me.equip.grip === c}" data-grip="${c}"></button>`).join('')}</div><p class="shop-note">${cur.name}에 감는 그립 색입니다. 디자인만 바뀝니다. 첫 색은 무료, 다른 색은 🪙 ${catalogItem('grip:' + GRIP_COLORS[1]).price}입니다.</p>`;
+  if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x, 'shoes:' + x.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u, 'uniform:' + u.id)}</button>`).join('')}</div>`;
+  if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${myTierName()}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b, 'banner:' + b.id)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
+  if (shopSub === 'card') body = `<div class="items">${PROFILE_LOOKS.map(c => `<button class="item${me.equip.card === c.id ? ' equipped' : ''}" data-eq="card:${c.id}"><span class="pic"><span class="mini-card ${lookClass('pdeco-', c.id)}"><img src="/lobby/park/pass.webp" alt="" decoding="async"><i></i></span></span><strong>${c.name}</strong><small>${c.note}</small>${price(c, 'card:' + c.id)}</button>`).join('')}</div><p class="shop-note">프로필(선수 카드)에 적용됩니다.</p>`;
   if (shopSub === 'rename') body = `<div class="items one"><button class="item" data-rename><span class="pic"><svg viewBox="0 0 120 80"><rect x="6" y="14" width="108" height="52" rx="10" fill="#ffe3a5" stroke="#b8871b" stroke-width="3"/><path d="M34 14v52" stroke="#b8871b" stroke-width="3" stroke-dasharray="5 4"/><text x="76" y="47" text-anchor="middle" font-size="18" font-weight="900" fill="#3a2508">NAME</text></svg></span><strong>${RENAME_TICKET.name}</strong><small>지금 닉네임: ${esc(me.name)}</small>${price(RENAME_TICKET)}</button></div>
     <form class="rename" id="rename-form" hidden><label>새 닉네임<input name="nickname" maxlength="12" autocomplete="off" placeholder="한글·영문·숫자·밑줄 2~12자"></label><button type="button" data-check>중복 확인</button><p class="rename-note" role="status"></p><button type="submit" disabled>닉네임 바꾸기</button></form>`;
-  if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c)}</button>`).join('')}</div>`;
+  if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c, c.slot + ':' + c.id)}</button>`).join('')}</div>`;
   panel.innerHTML = `<header><div><small>RACKET SHOP</small><h2>라켓 상점</h2></div><span class="coins">🪙 ${(user?.coins ?? 0).toLocaleString()}</span></header>
     <div class="shop-tabs" role="tablist">${SHOP_TABS.map(([k, n]) => `<button role="tab" aria-selected="${k === shopTab}" data-tab="${k}">${n}</button>`).join('')}</div>
-    ${tab[2].length > 1 ? `<div class="shop-sub">${tab[2].map(([k, n]) => `<button aria-pressed="${k === shopSub}" data-sub="${k}">${n}</button>`).join('')}</div>` : ''}${body}`;
+    ${tab[2].length > 1 ? `<div class="shop-sub">${tab[2].map(([k, n]) => `<button aria-pressed="${k === shopSub}" data-sub="${k}">${n}</button>`).join('')}</div>` : ''}${body}${buyBar()}`;
   for (const t of panel.querySelectorAll('[data-tab]')) t.onclick = () => { shopTab = t.dataset.tab; shopSub = ''; renderShop(); };
+  panel.querySelector('[data-buy]')?.addEventListener('click', () => user ? buyItem() : accountPanel('login'));
   for (const t of panel.querySelectorAll('[data-sub]')) t.onclick = () => { shopSub = t.dataset.sub; renderShop(); };
   function tryItem(slot,id,owned,label){
     const current=fitting[slot];
     fitting[slot]=(slot==='head'||slot==='face')&&current===id?null:id;
     if(owned){me.equip[slot]=fitting[slot];saveEquipment();}
+    // Not owned: it stays a preview, and the bar at the bottom offers it for gold.
+    pendingBuy=!owned&&fitting[slot]!==null?{slot,id,label,key:slot+':'+id}:null;
     const scroll=panel.querySelector('.items')?.scrollTop||0;
     renderShop();if(panel.querySelector('.items'))panel.querySelector('.items').scrollTop=scroll;
     avatar?.update(fitting);toast((owned?'장착 · ':'미리보기 · ')+label,1400);
   }
   for(const it of panel.querySelectorAll('[data-eq]')){
     const [slot,id]=it.dataset.eq.split(':');
-    const list=({racket:RACKETS,shoes:SHOES,uniform:UNIFORMS,banner:BANNER_LOOKS,card:PROFILE_LOOKS})[slot] || COSTUMES;
-    const owned=!!(user?.master || list.find(x=>x.id===id)?.owned);
+    const owned=owns(slot+':'+id);
     it.title=owned?'장착':'캐릭터에 미리보기';
     it.classList.toggle('equipped',fitting[slot]===id);
     it.onclick=()=>tryItem(slot,id,owned,it.querySelector('strong').textContent);
   }
   const ticket=panel.querySelector('[data-rename]');
   if(ticket)ticket.onclick=()=>{
-    if(!user?.master){toast(user?'닉네임 변경권은 상점 결제가 열리면 구매할 수 있습니다.':'로그인한 계정만 닉네임을 바꿀 수 있습니다.',2200);return;}
+    // 12-09: 1,000금화, charged when the new nickname is saved (masters free).
+    if(!user){toast('로그인한 계정만 닉네임을 바꿀 수 있습니다.',2200);return;}
+    if(!user.master&&(user.coins??0)<RENAME_TICKET.price){toast('금화가 부족합니다 · '+(RENAME_TICKET.price-(user.coins??0)).toLocaleString()+'금화 더 필요',2200);return;}
     const form=$('rename-form');form.hidden=false;form.nickname.focus();renameForm(form);
   };
   for(const g of panel.querySelectorAll('[data-grip]')){
     const color=g.dataset.grip;g.setAttribute('aria-pressed',String(color===fitting.grip));
-    g.onclick=()=>tryItem('grip',color,user?.master||color===GRIP_COLORS[0],color);
+    g.onclick=()=>tryItem('grip',color,owns('grip:'+color),'그립 '+color);
   }
+}
+// 금화 (12-09): the bar under the shelf for the item being previewed - buy, log in first, or why it cannot be bought yet.
+function buyBar(){
+  if(!pendingBuy)return '';
+  const it=catalogItem(pendingBuy.key);if(!it||ownsItem(user?.owned,it.item,!!user?.master)){pendingBuy=null;return '';}
+  const coins=user?.coins??0,short=it.price-coins,locked=it.minTier>me.tier;
+  const label=!user?'로그인 후 구매':locked?tierName(it.minTier)+'부터 구매':short>0?short.toLocaleString()+'금화 부족':buying?'구매 중…':'구매';
+  return `<div class="buy-bar"><span><b>${esc(pendingBuy.label)}</b><small>🪙 ${it.price.toLocaleString()} · 지금 미리보기 중</small></span><button type="button" data-buy ${user&&(locked||short>0||buying)?'disabled':''}>${label}</button></div>`;
+}
+async function buyItem(){
+  const want=pendingBuy;if(!want||buying)return;buying=true;renderShop();
+  try{
+    const res=await fetch('/api/account/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:want.key})});
+    const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||'구매하지 못했습니다.');
+    await refreshStanding();
+    if(fitting[want.slot]===want.id){me.equip[want.slot]=want.id;saveEquipment();}
+    pendingBuy=null;toast('구매 완료 · '+want.label+' 장착',1800);
+  }catch(err){toast(err.message,2400);}
+  finally{buying=false;if(!$('shop-ui').hidden)renderShop();}
 }
 
 // 닉네임 변경권 (12-06): same 중복 확인 as sign-up, then POST /api/account/nickname.
@@ -640,7 +703,7 @@ function renameForm(form){
     try{
       const res=await fetch('/api/account/nickname',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nickname:checked})});
       const data=await res.json();if(!res.ok)throw Error(data.error||'바꾸지 못했습니다.');
-      await refreshStanding();restoreProfile();renderShop();toast('닉네임을 '+me.name+'(으)로 바꿨습니다.',2000);
+      await refreshStanding();restoreProfile();renderShop();toast('닉네임을 '+me.name+'(으)로 바꿨습니다.'+(user?.master?'':' · '+RENAME_TICKET.price.toLocaleString()+'금화 사용'),2000);
     }catch(err){say(err.message,false);go.disabled=false;}
   };
 }
@@ -661,9 +724,9 @@ function openProfile() {
   card.style.setProperty('--flip', '0deg'); card.classList.remove('flipping'); card.style.animation = ''; void card.offsetWidth;
   card.addEventListener('animationend', () => { card.style.animation = 'none'; }, {once: true});
   const r = RACKETS.find(x => x.id === me.equip.racket), s = SHOES.find(x => x.id === me.equip.shoes), u = UNIFORMS.find(x => x.id === me.equip.uniform);
-  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${tierName(me.tier)}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
+  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${myTierName()}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
     <div class="b-stats"><div><b>${me.wins}</b><small>승</small></div><div><b>${me.losses}</b><small>패</small></div><div><b>${Math.round(me.wins / Math.max(1,me.wins + me.losses) * 100)}%</b><small>승률</small></div><div><b>${me.best}</b><small>최고 연승</small></div></div>
-    <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>승급 포인트 <b>${me.points}</b>/100P</span><span>${me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+(100-me.points)+'P'}</span></div></div>
+    <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>${me.ranked?`랭킹 포인트 <b>${me.points}</b>/100P`:'랭킹 없음 · 로그인하면 기록'}</span><span>${!me.ranked?'':me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+Math.round((100-me.points)*10)/10+'P'}</span></div></div>
     <div class="b-recent">최근 ${me.recent.map(x => `<span class="${x}">${x === 'w' ? '승' : '패'}</span>`).join('')}<span class="b-gear" style="background:none;width:auto;color:#c7d2e6;font-weight:600">${r.name} · ${u.name} · ${s.name}</span></div>`;
   bind();
   const flip = () => { card.classList.add('flipping'); const back = card.style.getPropertyValue('--flip') !== '180deg'; card.style.setProperty('--flip', back ? '180deg' : '0deg'); $('flip').lastChild.textContent = back ? '카드 앞면' : '기록 보기'; setTimeout(() => card.classList.remove('flipping'), 900); };
@@ -687,9 +750,9 @@ function matchLoading(cfg, ticket) {
   const seats = doubles ? [0, 1, 2, 3] : [0, 2], people = room?.players ?? [];
   const known = people.map(p => Number(p.rank) || 0), avg = known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : me.tier;
   const who = seat => {
-    if (seat === room?.seat) return {name: me.name, tier: tierName(me.tier)};
+    if (seat === room?.seat) return {name: me.name, tier: myTierName()};
     const p = people.find(q => q.seat === seat);
-    return p ? {name: p.name, tier: tierName(p.rank ?? 0)} : {name: 'AI 선수', tier: tierName(avg)};   // empty seat: AI at the average tier
+    return p ? {name: p.name, tier: p.guest ? '손님' : tierName(p.rank ?? 0)} : {name: 'AI 선수', tier: tierName(avg)};   // empty seat: AI at the average tier
   };
   const team = t => seats.filter(s => (s >> 1) === t).sort((a, b) => (b === room?.seat) - (a === room?.seat)).map(who);
   let settledFrom = null;
@@ -709,10 +772,39 @@ let rebinding = null, keyNote = '';
 function openSettings() {
   closeOverlays(); $('settings').hidden = false; renderSettings();
 }
+// 12-08 (user): the touch controls in settings are shown as small looping pictures - which control (left) and what
+// it does (right). Buttons sit where game/screen/touch-layout.js puts them: attack bottom right, lift above it, place
+// to its left, jump between. Pure SVG + CSS (park.css .touch-help), still when the phone asks for less motion.
+const TOUCH_HELP = [['move', '이동', '왼쪽 아래 원을 밀어 움직여요'], ['dash', '대시', '같은 방향으로 두 번 빠르게'],
+  ['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더 · 롱 서브'],
+  ['place', '놓기', '드롭 · 커트 · 헤어핀 · 숏 서브'], ['jump', '점프', '높은 콕을 잡을 때']];
+function touchArt(k) {
+  const pad = k === 'move' || k === 'dash'
+    ? `<circle class="base" cx="30" cy="30" r="20"/><circle class="knob" cx="30" cy="30" r="8.5"/>${k === 'dash' ? '<path class="arrow" d="M52 30h10m-4-4 4 4-4 4"/>' : ''}`
+    : [['attack', 44, 43, 12], ['place', 19, 44, 10], ['lift', 44, 15, 10], ['jump', 21, 20, 8]]
+      .map(([b, x, y, r]) => `<circle class="btn${b === k ? ' on' : ''}" cx="${x}" cy="${y}" r="${r}"/>${b === k ? `<circle class="ring" cx="${x}" cy="${y}" r="${r}"/>` : ''}`).join('');
+  const floor = '<path class="floor" d="M4 52h72M40 52V37"/>';
+  const scene = {
+    move: '<path class="floor" d="M4 52h72"/><g class="runner"><circle cx="40" cy="36" r="5"/><path d="M40 41v7"/></g>',
+    dash: '<path class="floor" d="M4 52h72"/><g class="dasher"><path class="speed" d="M14 34h10M10 40h12M14 46h10"/><circle cx="36" cy="36" r="5"/><path d="M36 41v7"/></g>',
+    attack: floor + '<path class="trail" pathLength="1" d="M10 8L66 46"/><circle class="bird" r="3" style="offset-path:path(\'M10 8L66 46\')"/>',
+    lift: floor + '<path class="trail" pathLength="1" d="M10 44Q40 -16 70 44"/><circle class="bird" r="3" style="offset-path:path(\'M10 44Q40 -16 70 44\')"/>',
+    place: floor + '<path class="trail" pathLength="1" d="M10 16Q38 22 48 50"/><circle class="bird" r="3" style="offset-path:path(\'M10 16Q38 22 48 50\')"/>',
+    jump: '<path class="floor" d="M4 52h72"/><g class="jumper"><circle cx="40" cy="38" r="5"/><path d="M40 43v8M40 32l8-10"/><circle class="birdy" cx="51" cy="18" r="3"/></g>',
+  }[k];
+  return `<span class="tc-art" aria-hidden="true"><svg class="tc-pad" viewBox="0 0 60 60">${pad}</svg><svg class="tc-scene" viewBox="0 0 80 60">${scene}</svg></span>`;
+}
 function renderSettings() {
   const st = readSettings(), k = keymap(), acts = KEY_ACTIONS;
   const range = (name, label, min, max, def, fmt) => { const v = st[name] ?? def; return `<label class="range"><span>${label}</span><input type="range" min="${min}" max="${max}" step=".05" value="${v}" data-range="${name}" data-fmt="${fmt}"><output>${fmt === 'x' ? Number(v).toFixed(2) + '×' : Math.round(v * 100) + '%'}</output></label>`; };
-  $('set-body').innerHTML = `
+  // 12-08 (user): phones and the app have no keyboard - instead of the key list they get the touch controls explained
+  // and the button layout editor; the storage line is said in plain words.
+  const touchSec = `<section class="set-sec touch-sec"><h3>터치 조작<small>버튼 위치는 직접 옮길 수 있어요</small></h3>
+      <ul class="touch-help">${TOUCH_HELP.map(([k, name, text]) => `<li class="tc-${k}">${touchArt(k)}<b>${name}</b><span>${text}</span></li>`).join('')}</ul>
+      <button type="button" class="touch-edit" data-touch-edit>터치 버튼 위치 설정</button></section>`;
+  $('set-body').innerHTML = touchCourt ? `${touchSec}
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
+    <div class="set-foot"><span>설정은 이 기기에 저장되고, 로그인하면 계정에도 함께 저장됩니다.</span></div>` : `
     <section class="set-sec"><h3>키 설정<small>칸을 누르고 바꿀 키를 누르세요 · 겹치면 서로 바뀜</small></h3>
       <div class="keymap">${acts.map(([a, n, sub]) => `<div class="kb${['attack', 'lift', 'place'].includes(a) ? ' shot' : ''}"><span>${n}${sub ? `<small>${sub}</small>` : ''}</span><button data-bind-key="${a}" class="${rebinding === a ? 'listening' : ''}">${rebinding === a ? '키 입력…' : esc(keyLabel(k[a]))}</button></div>`).join('')}</div>
       <p class="key-note${keyNote ? ' warn' : ''}">${keyNote || '경기 화면의 설정과 같은 곳에 저장됩니다. 로비에서 바꾸면 경기에도 바로 적용됩니다.'}</p></section>
@@ -727,16 +819,14 @@ function renderSettings() {
     more.onclick=()=>{ $('settings').hidden=true;courtFrame.contentWindow.postMessage({type:'park-settings-advanced'},location.origin);courtFrame.focus();};
     links.prepend(more);
   }
-  if(touchCourt){
-    const edit=document.createElement('button');edit.type='button';edit.textContent='터치 버튼 위치 설정';edit.onclick=editTouchLayout;
-    $('set-body').prepend(edit);
-  }
+  $('set-body').querySelector('[data-touch-edit]')?.addEventListener('click',editTouchLayout);
   $('set-body').append(links);
   for (const b of $('set-body').querySelectorAll('[data-bind-key]')) b.onclick = () => { rebinding = rebinding === b.dataset.bindKey ? null : b.dataset.bindKey; keyNote = ''; renderSettings(); };
   for (const r of $('set-body').querySelectorAll('[data-range]')) r.oninput = () => {
     writeSettings({[r.dataset.range]: Number(r.value)}); r.nextElementSibling.textContent = r.dataset.fmt === 'x' ? Number(r.value).toFixed(2) + '×' : Math.round(r.value * 100) + '%';
   };
-  $('set-body').querySelector('[data-reset]').onclick = () => { writeSettings({keys: {}}); rebinding = null; keyNote = '기본 키로 되돌렸습니다.'; renderSettings(); };
+  const reset = $('set-body').querySelector('[data-reset]');
+  if (reset) reset.onclick = () => { writeSettings({keys: {}}); rebinding = null; keyNote = '기본 키로 되돌렸습니다.'; renderSettings(); };
 }
 function editTouchLayout(){
   const dialog=document.createElement('dialog');dialog.className='touch-editor';
@@ -836,7 +926,7 @@ function mountCourt(config, onlineMode){
   stopMatch();cfg=config;
   const page=touchCourt?'/m/':'/play/';
   const url=new URL(page,location.origin);
-  const options={entry:'park',shell:'1',play:config.fmt,rank:config.tier??me.tier,target:15};
+  const options={entry:'park',shell:'1',play:config.fmt,rank:config.tier??me.single.rank,target:15};
   if(config.mode==='multi')Object.assign(options,{online:onlineMode,format:config.fmt});
   if(config.mode==='practice')Object.assign(options,{mode:'practice',mate:config.tier});
   if(config.mode==='lesson')Object.assign(options,{mode:'tutorial',shot:config.shots[0],shots:config.shots.join(',')});
@@ -887,13 +977,14 @@ function prepareBadges(){
     const entrant=roster?.players.find(p=>p.seat===(roster.seat^id));
     // An empty seat online is the AI at the room's average tier (server/src/room.js averageRank), so its banner says so.
     const ranks=roster?.players.map(p=>Number(p.rank)||0)??[],avgRank=ranks.length?Math.round(ranks.reduce((x,y)=>x+y,0)/ranks.length):3;
-    const rank=roster?(entrant?(Number(entrant.rank)||0):avgRank):(cfg.tier??me.tier);
+    const rank=roster?(entrant?(Number(entrant.rank)||0):avgRank):(cfg.tier??me.single.rank);
     const coach=lessonCoach&&id===2;
     // 12-06 (user): in the academy the far side is the coach - 헌볼 레슨 shows just '코치님', AI 연습 '코치님 / 조'.
     const name=id===0?me.name:coach||(practice&&id>1)?'코치님':entrant?.name||(id===1?'파트너':'');
     badge.querySelector('b').textContent=name;badge.querySelector('b').hidden=!name;badge.querySelector('.nt-sep').hidden=!name;
     const tierEl=badge.querySelector('span'),tier=id===0?me.tier:rank;
-    tierEl.textContent=tierName(tier);tierEl.className='tier-fx';tierEl.dataset.tier=tier;
+    // 12-11: my banner and other people's show the public ranking tier (guests: 손님); AI players their AI tier.
+    tierEl.textContent=id===0?myTierName():entrant?.guest?'손님':tierName(tier);tierEl.className='tier-fx';tierEl.dataset.tier=tier;
     badge.classList.toggle('touch',touchCourt);badge.classList.toggle('coach',coach);badge.classList.remove('flip');
     setLook(badge,'bdeco-',id===0?me.equip.banner:null);   // my banner look from the shop (12-06)
     // In a hand-fed lesson only the player and the coach are on court.
@@ -961,6 +1052,14 @@ function pointRows(m,change){
   if(adjust)rows.push([won?(adjust>0?'최소 보장':'최대 한도'):(adjust>0?'최소 감점 한도':'최대 감점'),adjust,won?(adjust>0?'승리는 최소 +12P':'한 경기 최대 +40P'):(adjust>0?'패배는 최대 −30P':'패배는 최소 −6P')]);
   return rows;
 }
+// 랭킹 (12-11): the single-play amount for the margin, then the tier rate (higher tiers win less, lose more).
+function rankingRows(m,change){
+  const margin=m.forfeit?15:Math.abs((m.score?.[0]??0)-(m.score?.[1]??0)),won=!!m.won,{base,rate,delta}=ladderPoints(m.before.rank,won,margin);
+  if(Math.abs(delta-change)>.05)return [[won?'승리 포인트':'패배 포인트',change]];
+  const rows=[[won?'승리 포인트':'패배 포인트',base,margin+'점 차'+(m.forfeit?' (기권)':'')]],adjust=Math.round((delta-base)*10)/10;
+  if(adjust)rows.push(['급수 보정',adjust,tierName(m.before.rank)+' '+(won?'승리':'패배')+' ×'+rate]);
+  return rows;
+}
 // A number that rolls up to its value ("차르르").
 function rollNumber(el,value,unit){
   const t0=performance.now(),D=520,fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(Number.isInteger(value)?0:1)+unit;
@@ -982,11 +1081,12 @@ function showResult(m){
     const change=Number((m.after.last??0).toFixed(1));
     const promoted=m.after.rank>m.before.rank,demoted=m.after.rank<m.before.rank;
     const nextTier=tierName(m.after.rank+1);
-    const needed=marginToPromote(m.after.points);
-    $('res-now').textContent=m.after.points+' / 100P';
-    $('res-next').textContent=promoted||demoted?'':!nextTier?'최고 등급':needed?'다음 경기 '+needed+'점 차 이상 승리면 '+nextTier+' 승급':nextTier+'까지 '+Number((100-m.after.points).toFixed(1))+'P';
+    // 12-11: a tournament result moves the ranking tier (ladder.js), single play the single-play tier.
+    const needed=m.ranking?ladderMarginToPromote(m.after):marginToPromote(m.after.points);
+    $('res-now').textContent=(m.ranking?'랭킹 ':'싱글 ')+tierName(m.after.rank)+' · '+m.after.points+' / 100P';
+    $('res-next').textContent=promoted?(m.ranking&&m.after.shield?'승급 보호 '+m.after.shield+'판':''):demoted?'':!nextTier?'최고 등급':needed===0?'다음 경기 승리면 '+nextTier+' 승급':needed?'다음 경기 '+needed+'점 차 이상 승리면 '+nextTier+' 승급':nextTier+'까지 '+Number((100-m.after.points).toFixed(1))+'P'+(m.ranking&&m.after.shield?' · 강등 보호 '+m.after.shield+'판':'');
     // 12-07 (user): where the points came from, as a table that rolls in line by line, then the total, then the gauge.
-    const rows=pointRows(m,change),body=$('res-rows'),gain=$('res-gain');
+    const rows=m.ranking?rankingRows(m,change):pointRows(m,change),body=$('res-rows'),gain=$('res-gain');
     body.replaceChildren(...rows.map(([label,value,note])=>{
       const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');
       th.scope='row';th.textContent=label;if(note){const sm=document.createElement('small');sm.textContent=note;th.append(sm);}
@@ -997,15 +1097,25 @@ function showResult(m){
     const totalAt=180+rows.length*STEP;
     setTimeout(()=>{if(!live())return;gain.parentElement.classList.add('in');rollNumber(gain,change,'P');},totalAt);
     if(promoted||demoted)setTimeout(()=>{if(!live())return;
-      const badge=document.createElement('div');badge.className='promo';badge.textContent=tierName(m.after.rank)+(promoted?' 승급!':' 강등');r.querySelector('.res-points').append(badge);},totalAt+1500);
+      const badge=document.createElement('div');badge.className='promo';badge.textContent=(m.ranking?'랭킹 ':'')+tierName(m.after.rank)+(promoted?' 승급!':' 강등');r.querySelector('.res-points').append(badge);},totalAt+1500);
     const bar=$('res-bar'),ghost=$('res-ghost'),end=promoted?100:demoted?0:m.after.points;
     bar.style.transition=ghost.style.transition='none';bar.style.width=m.before.points+'%';ghost.style.left=m.before.points+'%';ghost.style.width='0%';
     void bar.offsetWidth;bar.style.transition=ghost.style.transition='';
     setTimeout(()=>{if(live())ghost.style.width=Math.max(0,end-m.before.points)+'%';},totalAt+150);
     setTimeout(()=>{if(live()){bar.style.width=end+'%';ghost.style.left=end+'%';ghost.style.width='0%';}},totalAt+1100);
   }
+  showGold(m.gold,m.ranking&&m.guest);
   r.hidden=false;document.body.classList.remove('match-paused');$('result').querySelector('button').focus();
-  if(ranked){if(user)user.standing=m.after;me.points=m.after.points;me.tier=m.after.rank;bind();refreshStanding().catch(()=>{});}
+  if(ranked&&m.ranking){if(user)user.ranking={...user.ranking,...m.after};Object.assign(me,{tier:m.after.rank,points:m.after.points,shield:m.after.shield??0});bind();refreshStanding().catch(()=>{});}
+  else if(ranked){if(user)user.standing=m.after;me.single={rank:m.after.rank,points:m.after.points};refreshStanding().catch(()=>{});}
+  else if(m.gold&&!m.gold.guest)refreshStanding().catch(()=>{});
+}
+// 금화 (12-09): single play comes with the result; a tournament game's arrives a moment later as its own 'gold' event.
+function showGold(g,ranking=false){
+  const box=$('res-gold');box.hidden=!g;if(!g)return;
+  box.classList.toggle('guest',!!g.guest);
+  $('res-coin').textContent=g.guest?'로그인하면 '+g.total.toLocaleString()+'금화':'+'+g.total.toLocaleString();
+  $('res-coin-parts').textContent=g.guest?(ranking?'로그인하면 금화와 랭킹 급수가 기록됩니다.':'로그인한 계정만 금화를 받습니다.'):g.parts.map(([label,v])=>label+' '+(v<0?'−':'+')+Math.abs(v).toLocaleString()).join(' · ');
 }
 addEventListener('message',e=>{
   if(e.origin!==location.origin || !courtFrame || e.source!==courtFrame.contentWindow || e.data?.type!=='minton-court')return;
@@ -1025,6 +1135,7 @@ addEventListener('message',e=>{
   }
   if(m.event==='hud' && scene==='match' && $('result').hidden)renderScore(m);
   if(m.event==='result')showResult(m);
+  if(m.event==='gold'){if(!$('result').hidden)showGold(m);refreshStanding().catch(()=>{});}
   if(m.event==='exit')toPark();
   if(m.event==='failed'){toPark();accountPanel('unavailable');}
 });
@@ -1073,7 +1184,7 @@ function startEntry(){
 // taken back straight away; a seat still playing on another device is only taken when the player says so here.
 async function checkActive(){
   if(!user)return false;
-  let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store'});if(r.ok)({game}=await r.json());}catch{}
+  let game=null;try{const r=await fetch('/api/match/active',{cache:'no-store',signal:AbortSignal.timeout?.(8000)});if(r.ok)({game}=await r.json());}catch{}
   if(!game||!/^[A-Z0-9]{5}$/.test(game.code||'')||!game.key)return false;
   const rec={code:game.code,key:game.key,ws:game.ws,seat:game.seat,doubles:game.doubles,target:game.target,quick:game.quick,at:Date.now()};
   // Close any open court first: its mintonLeave clears the stored record, so write the new one after.

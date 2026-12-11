@@ -22,7 +22,8 @@ export const toCourt = (v, seat) => (seat >= 2 ? {...v, x: -v.x, y: -v.y} : v);
 
 async function post(path, body) {
   let r;
-  try { r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+  // 12-08: give up after 12 s (a stalled network otherwise kept the room / queue button waiting with no message).
+  try { r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: AbortSignal.timeout?.(12000)}); }
   catch { throw Error('게임 서버에 연결하지 못했습니다.'); }
   const info = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(info.error || '게임 서버에 연결하지 못했습니다.');

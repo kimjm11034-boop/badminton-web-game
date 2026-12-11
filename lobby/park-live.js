@@ -166,14 +166,20 @@ export function startLive(hooks) {
   document.querySelector('.portrait-park').append(layers.touch);
   const portrait = matchMedia('(orientation:portrait) and (max-width:1024px)');
   const mode = () => portrait.matches ? 'touch' : 'web';
-  // Where the artwork sits in its layer: desktop - the image spans the park width; phone - background `cover`.
+  // Where the artwork sits in its layer: desktop - the image spans the park width; phone - the art spans the width,
+  // fixed to the bottom (12-08, park.css .portrait-park; the continued sky above is not part of the path graph);
+  // a PC window made narrow and upright keeps the older `cover` placement.
   // Measured only when the window changes, never per frame.
   let view = null;
   function measure() {
     const m = mode(), g = GRAPHS[m], layer = layers[m];
     let w, h, s, ox = 0, oy = 0;
     if (m === 'web') { w = document.getElementById('park-cam').clientWidth; h = w * g.h / g.w; s = w / g.w; }
-    else { const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight; s = Math.max(w / g.w, h / g.h); ox = (w - g.w * s) / 2; oy = (h - g.h * s) / 2; }
+    else {
+      const box = layer.parentElement; w = box.clientWidth; h = box.clientHeight;
+      if (document.documentElement.dataset.device === 'touch') { s = w / g.w; oy = h - g.h * s; }
+      else { s = Math.max(w / g.w, h / g.h); ox = (w - g.w * s) / 2; oy = (h - g.h * s) / 2; }   // PC window made narrow: cover
+    }
     view = {m, g, layer, w, h, s, ox, oy};
     if (!w || !h) return;
     layer.style.width = w + 'px'; layer.style.height = h + 'px';
@@ -270,11 +276,14 @@ export function startLive(hooks) {
   /* ───── hover profile, menu, profile card ───── */
   const record = p => p.games ? `${p.games}전 ${p.wins}승 · 승률 ${Math.round(p.wins / p.games * 100)}%` : '기록 없음';
   const device = p => p.device === 'touch' ? '모바일' : '웹';
-  const who = p => `<span class="who"><b>${esc(p.name)}${p.id === myId ? ' (나)' : ''}</b><span class="live-tier tier-fx" data-tier="${p.tier}">${esc(hooks.tierName(p.tier))}</span></span>`;
+  // 12-11: the park shows the ranking tier (tournament games). Guests have none: 손님, no points.
+  const ranked = p => p.bot || p.account;
+  const who = p => `<span class="who"><b>${esc(p.name)}${p.id === myId ? ' (나)' : ''}</b><span class="live-tier tier-fx" data-tier="${ranked(p) ? p.tier : 0}">${esc(ranked(p) ? hooks.tierName(p.tier) : '손님')}</span></span>`;
+  const points = p => ranked(p) ? `랭킹 ${p.points}/100P` : '랭킹 없음';
   let tip = null, menu = null, card = null;
   function showTip(v) {
     hideTip();
-    const p = v.person, node = el('div', 'live-tip', `${who(p)}<small>${p.points}/100P · ${record(p)}</small><small>${device(p)}에서 접속 · ${p.bot ? '시뮬레이션' : p.account ? '계정' : '게스트'}</small><div class="live-gauge"><i style="width:${p.points}%"></i></div>`);
+    const p = v.person, node = el('div', 'live-tip', `${who(p)}<small>${points(p)} · ${record(p)}</small><small>${device(p)}에서 접속 · ${p.bot ? '시뮬레이션' : p.account ? '계정' : '게스트'}</small><div class="live-gauge"><i style="width:${p.points}%"></i></div>`);
     document.body.append(node); tip = {node, v}; follow(node, v);
   }
   function hideTip() { tip?.node.remove(); tip = null; }
@@ -290,7 +299,7 @@ export function startLive(hooks) {
   function openCard(p) {
     card?.remove();
     card = el('div', 'live-card', `<div class="live-avatar" style="--c:${cssColour(p.seed)}"></div>${who(p)}
-      <div class="live-gauge"><i style="width:${p.points}%"></i></div><small>승급 포인트 ${p.points}/100P</small>
+      <div class="live-gauge"><i style="width:${ranked(p) ? p.points : 0}%"></i></div><small>${points(p)}</small>
       <dl><dt>전적</dt><dd>${p.games ? p.games + '전 ' + p.wins + '승' : '기록 없음'}</dd><dt>승률</dt><dd>${p.games ? Math.round(p.wins / p.games * 100) + '%' : '—'}</dd><dt>접속</dt><dd>${device(p)} · ${Math.max(1, Math.round((Date.now() + offset - p.since) / 60000))}분째</dd><dt>계정</dt><dd>${p.bot ? '시뮬레이션' : p.account ? '로그인' : '게스트'}</dd></dl>
       <div class="row">${p.id === myId ? '' : '<button data-a="chat">대화하기</button><button data-a="duel">대결 신청</button>'}<button data-a="close">닫기</button></div>`);
     card.setAttribute('role', 'dialog');
@@ -406,7 +415,8 @@ export function startLive(hooks) {
     connecting = true;
     try {
       const me = hooks.me();
-      const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name})});
+      // 12-08: a request that hangs (half-dead network) is given up after 10 s and retried with the back-off.
+      const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name}), signal: AbortSignal.timeout?.(10000)});
       if (!res.ok) throw Error(res.status);
       const info = await res.json();
       const q = new URLSearchParams({t: info.ticket, device: matchMedia('(pointer:coarse)').matches ? 'touch' : 'web', rank: me.tier, points: me.points, games: me.games || 0, wins: me.wins || 0});
@@ -436,7 +446,8 @@ export function startLive(hooks) {
       }
       if (m.t === 'slow') note('잠시 후 다시 보내 주세요.');
     };
-    ws.onclose = () => { clearInterval(ping); ws = null; if (redo) { redo = false; retry = 0; connect(); } else later(); };
+    ws.onclose = () => { clearInterval(ping); ws = null; if (redo) { redo = false; retry = 0; connect(); } else if (!away) later(); };
+    lastHeard = () => heard;
     // Asked to re-enter while this one was being opened: it still carries the old name.
     if (redo) ws.close();
   }
@@ -450,6 +461,20 @@ export function startLive(hooks) {
   // Back online or back to the tab while disconnected: reconnect now rather than at the end of the back-off.
   const hurry = () => { if (!ws && again && document.visibilityState !== 'hidden') { clearTimeout(again); again = null; retry = 0; connect(); } };
   addEventListener('online', hurry); document.addEventListener('visibilitychange', hurry);
+  // 12-08 (phones / app): hidden for 30 s (app in the background, screen off, another tab) - leave the park, so others
+  // do not see a walker who is not there and the phone keeps no socket open. Coming back enters again at once; a
+  // socket that went quiet while hidden (a phone that slept) is replaced rather than waited on for its 60 s ping.
+  let away = false, awayTimer = null, lastHeard = () => Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      clearTimeout(awayTimer);
+      awayTimer = setTimeout(() => { away = true; clearTimeout(again); again = null; if (ws) ws.close(); }, 30000);
+      return;
+    }
+    clearTimeout(awayTimer);
+    if (away) { away = false; retry = 0; if (!ws && !connecting) connect(); return; }
+    if (ws?.readyState === 1 && Date.now() - lastHeard() > 30000) ws.close();   // onclose reconnects with the back-off from 2 s
+  });
   addBots();
   connect();
 

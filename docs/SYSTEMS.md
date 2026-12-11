@@ -27,11 +27,12 @@
 | 타구음 | `game/audio/` | `impact-audio.js` | 타구음 재생(세기·거리·방향) | |
 | 온라인 | `game/online/` | `online.js` | 방·대회 매칭 소켓 클라이언트, 경기 중 재접속(끊김 감지·다시 붙기·`resume` 키) | `multiplayer` |
 | 모델·소리 | `game/assets/` | `*.glb`, `audio/`, `clip-contacts.json` | 선수·라켓·셔틀 모델, 타구음. 제작 원본은 `player-source/`, `source/` (서버·배포 제외) | |
-| 로비 | `lobby/` | `park.js` · `park.css` · `park-season.js`(사계절 원화·날씨) · `park-avatar.js` · `park-live.js` · `park/` · `home.js` · `sync.js` · `accounts.mjs` | 강변 공원(라이브 공원 아바타·대화·대결 신청은 park-live.js), 입장 영상과 신청서, 상점 피팅·장착, 선수증, 경기 HUD와 결과 카드. 계정·도움말 대화상자는 home.js | `lobby`, `ranks` |
+| 로비 | `lobby/` | `park.js` · `park.css` · `park-season.js`(사계절 원화·날씨) · `park-avatar.js` · `park-live.js` · `park/` · `home.js` · `sync.js` · `accounts.mjs` | 강변 공원(라이브 공원 아바타·대화·대결 신청은 park-live.js, 휴대폰 전용 모양은 `html[data-device=touch]` CSS), 입장 영상과 신청서, 상점 피팅·장착, 선수증, 경기 HUD와 결과 카드. 계정·도움말 대화상자는 home.js | `lobby`, `ranks` |
 | 페이지 진입점 | `index.html` · `play/` · `m/` | | 공원 로비. PC·모바일 경기 주소는 `game/screen/entry.js`에서 공원으로 연결하고 공원 내부 프레임에서 실제 코트를 시작 | |
 | 멀티 서버 | `server/` | `src/*.js`, `migrations/*.sql`, `wrangler.toml` | Cloudflare Worker(계정·등급 기록·방·대기열·라이브 공원 `park.js`). `game/rules/`를 그대로 가져다 쓴다. DB 변경은 `wrangler d1 migrations apply mwg --remote` | `multiplayer`, `tour-rank` |
+| Android 앱 | `app/` | `android/app/src/main/java/.../MainActivity.java` · `www/offline.html` · `capacitor.config.json` | 웹 주소를 여는 Capacitor 앱(정식·테스트), 전체 화면·회전·뒤로가기·진동·오프라인 안내. 설명은 `docs/APP.md` | |
 | 개발·배포 | 루트 · `tools/` | `dev-server.mjs` · `tools/build-playtest.mjs` · `vercel.json` | 로컬 서버(5173) · 배포 빌드 · Vercel 설정. `game/` 아래 런타임 파일은 **자동 허용·자동 배포** | |
-| 제작 도구 | `tools/` | 모델·모션 제작 스크립트 | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
+| 제작 도구 | `tools/` | 모델·모션 제작 스크립트 · `render-door-portrait.py`(시설 세로 문 열림 영상) · `extend-park-sky.py`(공원 세로 원화 하늘 잇기) | 선수 모델·모션 제작. `tools/archive/`는 일회성 스크립트 보관 | |
 | 연구·데이터(보관) | `motion-lab/` · `court-studio/` | | 관절 데이터·모션 연구·Blender 원본. 게임 실행에는 쓰지 않음. `motion-lab/`은 12-07부터 로컬 전용(GitHub에 올리지 않음) | |
 | 보관 | `archive/` | | 1인칭 게임, 초기 프로토타입 (`archive/README.md`) | |
 
@@ -42,6 +43,8 @@
 | 키보드 샷 종류·코스·판정·파워 | `game/rules/simulation.js` → `keyShot`, `laneX`, `gradeFive`, `GRADE_EFFECT`; 키 입력은 `game/screen/match.js` → `keyboardShot` |
 | 랠리 압박·득점 확률 | `game/rules/simulation.js` → `pressure`, `killChance` |
 | 상점 장비·능력치 | `game/rules/gear.js` (목록), `simulation.js` → `gearEffect` (효과), `lobby/park.js` → `openShop`·`renderShop` (화면) |
+| 랭킹 급수(대회 출전, 공개)·시즌 | `game/rules/ladder.js` (규칙·시즌 `seasonOf`/`replayLadder`), `lobby/home.js` → `rankCard`·`seasonRecord`·`rewardList` (계정 창), `server/src/accounts.js` → `ladder` (기록 `ranking_log`), `server/src/room.js` → `finish` (기록), `lobby/park.js` → `me.tier`/`me.single`, `rankingRows` (화면) |
+| 금화(벌기·구매·월급·시즌 보상) | `game/rules/gold.js` (금액·가격표), `server/src/gold.js` (장부 `gold_log`·구매·`settle` 정산), `server/src/room.js` → `payGold` (대회), `lobby/park.js` → `showGold`·`buyBar`·`buyItem` (화면) |
 | 레슨(튜토리얼) | `game/screen/match.js` → `LESSONS`·`startLesson`·`tutTick`, `simulation.js` → `FEEDS`·`coachReturn` |
 | 라켓 준비 자세·추적·스윙 모양·면 각도 | `game/racket/swing.js` (+ 넘겨주는 값은 `game/render/court.js`의 `poseOwn` 아래 `toyMotion.update` 호출부) |
 | 카메라 거리·높이·시야 | `game/render/court.js` → `preset()`, `chase()` |

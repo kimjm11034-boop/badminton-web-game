@@ -1,0 +1,19 @@
+{
+  "name": "shuttlepark-app",
+  "private": true,
+  "description": "Shuttle Park Android app shell (Capacitor). Loads the live web game; see docs/APP.md.",
+  "scripts": {
+    "sync": "cap sync android",
+    "build:test": "cap sync android && cd android && gradlew assembleStagingDebug",
+    "build:release": "cap sync android && cd android && gradlew bundleProdRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/haptics": "8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}
