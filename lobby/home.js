@@ -143,8 +143,9 @@ function showAuth(registering) {
   body.append(form,button(registering ? '기존 계정으로 로그인' : '새 계정 만들기',()=>show(registering ? 'login' : 'register', 'push')));
   fields.name.focus();
 }
-// 12-11: two cards - 랭킹 급수 (tournament games, what everyone sees) and 싱글 급수 (AI games, the player's own).
-function rankCard(standing, label = '싱글 급수 · AI 대전 (나만 보기)') {
+// 12-11 (user): the profile shows only the ranking tier (tournament games). The single-play tier is seen in the game
+// itself (arena single form, lesson AI practice), not here.
+function rankCard(standing, label = '랭킹 급수 · 대회 출전') {
   const card = element('div', undefined, 'rank-card');
   const top = standing.rank === tiers.length - 1;
   const meter = element('div', undefined, 'meter');
@@ -160,16 +161,14 @@ function rankCard(standing, label = '싱글 급수 · AI 대전 (나만 보기)'
 function showProfile() {
 
   if (!user) {
-    let local = { rank: 0, wins: 0 };
-    try { local = career(localStorage); } catch {}
-    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 랭킹 급수로 기록됩니다. 싱글 급수는 이 브라우저에만 저장됩니다.'), rankCard(local), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
+    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 랭킹 급수로 기록됩니다.'), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
     return;
   }
   const heading = element('h3', (user.nickname || user.name) + ' ', 'profile-name');
   const ranking = user.ranking ?? {rank: 0, points: 0};
   heading.append(tierBadge(ranking));
   if (user.master) heading.append(masterBadge());
-  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking, '랭킹 급수 · 대회 출전 (프로필에 표시)'), rankCard(user.standing), element('p','최근 로그인 기록'));
+  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
