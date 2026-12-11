@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { tiers, replay, rankedRecord, legacyEvents } from '../game/rules/ranks.js';
 import { isMaster, minPassword } from '../game/rules/masters.js';
 import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '../game/rules/nickname.js';
+import { replayLadder } from '../game/rules/ladder.js';
 import { balance, ownedItems, settle, paySingle, buy, payRename } from '../server/src/gold.js';
 
 const derive = promisify(scrypt);
@@ -50,6 +51,10 @@ export function createAccounts(file) {
   } catch {}
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_nickname ON accounts(nickname)');
   db.exec("INSERT OR IGNORE INTO play_entries SELECT account,match FROM ranked_wins UNION SELECT account,match FROM ranked_log;");
+  // 랭킹 (12-11, same as server/migrations/0009_ranking.sql). Locally no tournament rooms write here; kept for parity.
+  db.exec(`CREATE TABLE IF NOT EXISTS ranking_log (account INTEGER NOT NULL REFERENCES accounts(id), room TEXT NOT NULL, won INTEGER NOT NULL,
+    margin INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, room))`);
+  db.exec("DELETE FROM ranked_log WHERE match LIKE 'tour:%'");
   // 금화 (12-09, same as server/migrations/0008_gold.sql).
   db.exec(`
     CREATE TABLE IF NOT EXISTS gold_log (
@@ -90,6 +95,11 @@ export function createAccounts(file) {
     if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(standing, { rank: tiers.length - 1, points: 100 });
     return {standing,record:rankedRecord(events)};
   }
+  function ladder(account, until = Number.MAX_SAFE_INTEGER) {
+    const ranking = replayLadder(db.prepare('SELECT won, margin FROM ranking_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until).map(e => ({ won: !!e.won, margin: e.margin })));
+    if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(ranking, { rank: tiers.length - 1, points: 100, shield: 0 });
+    return ranking;
+  }
   async function profile(account) {
     const row = db.prepare('SELECT name, nickname FROM accounts WHERE id=?').get(account);
     const user = { name: row.name, nickname: displayName(row) };
@@ -97,7 +107,8 @@ export function createAccounts(file) {
     Object.assign(user,career(account));
     user.plays = db.prepare('SELECT count(*) AS n FROM play_entries WHERE account=?').get(account).n;
     user.master = isMaster(user.name);
-    if (!user.master) await settle(d1, account, user.standing.rank, Date.now(), async to => career(account, to).standing.rank);
+    user.ranking = ladder(account);
+    if (!user.master) await settle(d1, account, user.ranking.rank, Date.now(), async to => ladder(account, to).rank);
     user.coins = user.master ? MASTER_COINS : await balance(d1, account);
     user.owned = user.master ? [] : await ownedItems(d1, account);
     return user;
@@ -168,7 +179,7 @@ export function createAccounts(file) {
       if (action === 'buy') {
         if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
         const { item } = (await readJson(req)) ?? {};
-        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) await buy(d1, session.account, item, career(session.account).standing.rank, now);
+        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) await buy(d1, session.account, item, ladder(session.account).rank, now);
         return reply(200, { user: await profile(session.account) });
       }
       if (action === 'nickname') {

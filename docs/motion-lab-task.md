@@ -2612,3 +2612,12 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 배포: staging `ea7c30d` → 원격 D1 0008 적용 → Worker Version `40936e51` → main `ea7c30d`. 운영 Worker `/api/account/buy` 손님 401 응답, 운영 사이트 PC 1280×800·휴대폰 360×748 상점 금화 표시·가격, 실패 요청 0.
 - 사용자 지시: 앞으로 기능은 PC 웹·모바일 웹·앱 셋 다 통일(AGENTS.md 새 절). 12-08 'PC 웹은 따로' 대체.
 - 다음(사용자 승인됨, 설계 먼저): 일일·주간 미션, 데이터 집계(개발자 전용 화면), 클럽(팀 소속·초대·클럽 배너), 간편 로그인(구글·카카오), 신고·채팅 관리·고객 문의. 랭킹전·혜택 설계와 함께 정한다. writer: Claude.
+
+## 2026-12-11 랭킹 급수 (Claude, 사용자 지시) · 작업 방식 정정
+
+- 작업 방식(사용자 정정): 기능은 PC 웹과 모바일 웹/앱 양쪽에 넣되, 화면 디자인은 환경별로 따로(AGENTS.md 절 교체, APP.md, 메모리). 이미 다르게 만든 화면(휴대폰 레슨 접수)은 그대로.
+- 간편 로그인: 사용자 보류.
+- 사용자 결정(질문 답): 멀티(대회 출전)에 랭킹 급수 도입, 모두 초심 0P 시작. 곡선 '기본'(승리 배율 1.5→0.6, 패배 배율 0.5→1.5), 강등 + 승급 보호 3판, 손님은 출전 가능·랭킹 없음, 예전 대회 기록 삭제(싱글은 AI 대전만). 싱글 급수는 프로필 배너에 안 보이고 본인만.
+- 구현: `game/rules/ladder.js`, `server/migrations/0009_ranking.sql`(ranking_log, `DELETE FROM ranked_log WHERE match LIKE 'tour:%'`), `server/src/accounts.js`(`ladder`, profile `ranking`, 상점 잠금·혜택 기준), `server/src/index.js`(공원·방 헤더 = 랭킹), `server/src/room.js`(ranking_log 기록, 손님 브라우저 급수 안 받음, 명단 `guest`), `lobby/accounts.mjs`, `game/screen/match.js`(대회 결과 = applyLadder, guestRank 제거), `lobby/home.js`(계정 창 랭킹 카드 + 싱글 카드), `lobby/park.js`(me.tier = 랭킹, me.single = 싱글, 결과 카드 rankingRows, 손님 표시), `lobby/park-live.js`(손님 표시), 테스트 `tests/ladder.test.mjs`, `tests/tour-rank.test.mjs`.
+- 검증: npm test 141/141, build-playtest·wrangler dry-run 통과. 로컬 Worker 8797 + dev 5174(5173·8787·8788은 다른 작업공간 server-stabilization의 서버가 사용 중이라 건드리지 않음. 처음 시험 요청 1회가 그쪽 8787 로컬 DB로 들어가 시험 계정 2개가 남음): 대회 기권승 → 이긴 쪽 랭킹 초심 48.8P·싱글 0P 그대로, 진 쪽 0P. 화면 PC 1280×800·휴대폰 360×748: 계정 창 두 카드, 선수 카드 랭킹 포인트, 결과 카드 '승리 포인트 +19 / 급수 보정 C조 ×1.15 +2.8'.
+- 운영 반영 전 필요(사용자 승인): 원격 D1 0009(예전 대회 기록 삭제 포함) → Worker 배포 → main. writer: Claude.

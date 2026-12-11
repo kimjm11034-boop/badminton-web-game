@@ -21,7 +21,6 @@ import {createMatch, defaults} from '../../game/rules/simulation.js';
 import {gearStats} from '../../game/rules/gear.js';
 import {ownsItem} from '../../game/rules/gold.js';
 import {isMaster} from '../../game/rules/masters.js';
-import {career} from './accounts.js';
 import {payTour} from './gold.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
@@ -46,7 +45,7 @@ export class Room {
   }
   get order() { return this.cfg.doubles ? [0, 2, 1, 3] : [0, 2]; }
   info() {
-    return {exists: this.exists, players: this.order.filter(s => this.seats.has(s)).map(s => ({seat: s, name: this.seats.get(s).name, rank:this.seats.get(s).rank, ready: this.seats.get(s).ready, away: !!this.seats.get(s).away})),
+    return {exists: this.exists, players: this.order.filter(s => this.seats.has(s)).map(s => ({seat: s, name: this.seats.get(s).name, rank:this.seats.get(s).rank, guest: !this.seats.get(s).account, ready: this.seats.get(s).ready, away: !!this.seats.get(s).away})),
       started: !!this.game, over: this.over, target: this.cfg.target, doubles: this.cfg.doubles, quick: this.cfg.quick, capacity: this.order.length};
   }
   async fetch(request) {
@@ -145,9 +144,7 @@ export class Room {
     if (m.t === 'ping') return p.ws.send(JSON.stringify({t: 'pong', c: m.c, s: this.game?.s.time ?? 0}));
     // Equipment (12-04): racket and shoe ids; the stats come from game/rules/gear.js, never from the client.
     if (m.t === 'gear') {
-      if(!p.account&&!this.game&&Number.isInteger(m.guestRank)&&m.guestRank>=0&&m.guestRank<8&&p.rank!==m.guestRank){
-        p.rank=m.guestRank;this.broadcast({t:'lobby',...this.info()});
-      }
+      // 12-11: a guest has no ranking tier (rank 0, shown as 손님); the browser's own tier is no longer taken.
       // Only items the player owns (12-09); anything else plays as the starter racket / basic shoes.
       const want = {racket: String(m.racket ?? ''), shoes: String(m.shoes ?? '')};
       Promise.resolve(p.owned ?? [[], false]).then(([owned, master]) => {
@@ -264,14 +261,11 @@ export class Room {
       const won = (seat >> 1) === winnerTeam ? 1 : 0;
       rows.push(this.env.DB.prepare('INSERT INTO online_results(room, account, won, score, at) VALUES(?,?,?,?,?)')
         .bind(this.ctx.id.toString(), p.account, won, score.join(':'), now));
+      // 랭킹 (12-11): tournament results go to ranking_log only (game/rules/ladder.js), not the single-play tier.
       // A team-mate who stayed when their partner left is not marked down; the leaver is.
-      if (this.cfg.quick && (won || leftSeat == null || seat === leftSeat)) {
-        try {
-          const {standing} = await career(this.env, p.account);
-          rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)')
-            .bind(p.account, 'tour:' + this.ctx.id.toString(), standing.rank, won, now, margin));
-        } catch (e) { console.error('tour standing:', e.message); }
-      }
+      if (this.cfg.quick && (won || leftSeat == null || seat === leftSeat))
+        rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
+          .bind(p.account, this.ctx.id.toString(), won, margin, now));
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
     if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now);
@@ -313,11 +307,8 @@ export class Room {
     if (!p?.account || !this.env.DB) return;
     const now = Date.now(), score = this.game?.s?.score ?? [0, 0], id = this.ctx.id.toString();
     const rows = [this.env.DB.prepare('INSERT INTO online_results(room, account, won, score, at) VALUES(?,?,?,?,?)').bind(id, p.account, 0, score.join(':'), now)];
-    if (this.cfg.quick) try {
-      const {standing} = await career(this.env, p.account);
-      rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)')
-        .bind(p.account, 'tour:' + id, standing.rank, 0, now, this.cfg.target));
-    } catch (e) { console.error('tour standing:', e.message); }
+    if (this.cfg.quick) rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
+      .bind(p.account, id, 0, this.cfg.target, now));
     try { await this.env.DB.batch(rows); } catch (e) { console.error('room leaver:', e.message); }
   }
   leave(seat) {

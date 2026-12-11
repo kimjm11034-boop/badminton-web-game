@@ -3,7 +3,8 @@ import {createImpactAudio} from '../audio/impact-audio.js';
 import {recordShot} from '../../lobby/progress.js';
 import {defaults,createMatch,shotNames,overheadHeight,smashHeight,attackCutHeight,contactRing,keyShot,gradeFive} from '../rules/simulation.js';
 import {createCourt} from '../render/court.js';
-import {career,recordResult,applyResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from '../rules/ranks.js';
+import {career,recordResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from '../rules/ranks.js';
+import {applyLadder} from '../rules/ladder.js';
 import {clamp,integrate} from '../rules/physics.js';
 import {connectOnline,findMatch,toCourt} from '../online/online.js';
 import {queueSync} from '../../lobby/sync.js';
@@ -322,7 +323,7 @@ if(online){
  const target=[11,15,21].includes(Number(query.get('target')))?Number(query.get('target')):21;
  const status=text=>{notifyPark('status',{text});intro.querySelector('.room-status')?.remove();if(!text)return;const st=document.createElement('p');st.className='room-status';st.textContent=text;para.after(st);};
  const handlers={
-  hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes,guestRank:career(localStorage).rank});
+  hello(m){onlineHello=true;if(court)notifyPark('ready');net?.send({t:'gear',racket:equipment.racket,shoes:equipment.shoes});
    setFormat(!m.doubles);settings.width=defaults.width;settings.length=defaults.length;settings.target=m.target;
    const kind=(m.doubles?'복식':'단식')+' · '+m.target+'점';
    document.title=(quick?'빠른 대전':'친구 대전')+' · Shuttle Park';intro.querySelector('h1').textContent=quick?'빠른 대전':'친구 대전';
@@ -399,16 +400,17 @@ if(online){
 function startLabel(text,enabled){$('start').querySelector('span').textContent=text;$('start').disabled=!enabled;}
 function onlineOver(m){
  clearResume();
- // 12-06 (user): a tournament game (quick match) moves the tier points like single play; friend rooms do not.
- // The server writes an account's result (room.js finish); a guest's goes into this browser's record.
+ // 12-11 (user): a tournament game (quick match) moves the ranking tier (game/rules/ladder.js), never the single-play
+ // tier; friend rooms move nothing. The server writes it (room.js finish → ranking_log); the card shows the same
+ // calculation. Guests have no ranking - the card tells them signing in would record it.
  const tour=onlineParam==='quick'&&!m.forfeit||onlineParam==='quick'&&m.won;
  if(tour){
-  const before={...progress},margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
-  let after=applyResult(before,before.rank,m.won,margin);
-  if(!account){try{after=recordResult(localStorage,'tour:'+(net?.code??Date.now()),before.rank,m.won,margin);}catch{}}
+  const margin=m.forfeit?(settings.target??15):Math.abs(m.score[0]-m.score[1]);
+  const before=account?.ranking&&!account.master?{...account.ranking}:null,after=before?applyLadder(before,m.won,margin):null;
+  if(after)account.ranking={...account.ranking,...after};
   // 금화 (12-09): a signed-in player's comes from the room as {t:'gold'} (handlers.gold); a guest sees the would-be amount.
-  const gold=account||m.forfeit&&!m.won?null:{...tourGold({won:m.won,mine:m.score[0],theirs:m.score[1],tier:before.rank,forfeit:m.forfeit}),guest:true};
-  progress=after;notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after,gold});
+  const gold=account||m.forfeit&&!m.won?null:{...tourGold({won:m.won,mine:m.score[0],theirs:m.score[1],tier:0,forfeit:m.forfeit}),guest:true};
+  notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit,before,after,gold,ranking:true,guest:!account});
  }else notifyPark('result',{won:m.won,score:m.score,forfeit:m.forfeit});
  matchId=null;onlineStarted=false;clearInput();if(isLocked())document.exitPointerLock();if(net)net.ended=true;
  $('arena').classList.add('lobby');$('match-hud').hidden=true;$('intro').hidden=false;

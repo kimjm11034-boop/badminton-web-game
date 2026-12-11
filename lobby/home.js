@@ -62,6 +62,9 @@ function tierBadge(standing) {
 function showAccount() {
   window.dispatchEvent(new Event('minton-account'));
 }
+// 랭킹 급수 (12-11): the public tier from tournament games; null for a guest (and before the account answers).
+function currentRanking() { return user?.ranking ?? null; }
+// The single-play tier (AI games): the player's own, not shown to others.
 function currentStanding() {
   if (user?.standing) return user.standing;
   try { return career(localStorage); } catch { return {rank:0}; }
@@ -140,16 +143,17 @@ function showAuth(registering) {
   body.append(form,button(registering ? '기존 계정으로 로그인' : '새 계정 만들기',()=>show(registering ? 'login' : 'register', 'push')));
   fields.name.focus();
 }
-function rankCard(standing) {
+// 12-11: two cards - 랭킹 급수 (tournament games, what everyone sees) and 싱글 급수 (AI games, the player's own).
+function rankCard(standing, label = '싱글 급수 · AI 대전 (나만 보기)') {
   const card = element('div', undefined, 'rank-card');
   const top = standing.rank === tiers.length - 1;
   const meter = element('div', undefined, 'meter');
   meter.style.setProperty('--fill', top ? 1 : (standing.points ?? 0) / PROMOTE_POINTS);
   card.append(
-    element('small', '싱글 플레이 등급'),
+    element('small', label),
     element('strong', tiers[standing.rank].name),
     meter,
-    element('span', top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name)
+    element('span', (top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name) + (standing.shield ? ' · 강등 보호 ' + standing.shield + '판' : ''))
   );
   return card;
 }
@@ -158,13 +162,14 @@ function showProfile() {
   if (!user) {
     let local = { rank: 0, wins: 0 };
     try { local = career(localStorage); } catch {}
-    body.append(element('p','게스트로 플레이 중입니다. 등급은 이 브라우저에만 저장됩니다.'), rankCard(local), button('로그인하고 계정에 등급 저장',()=>show('login', 'push')), rewardList(local));
+    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 랭킹 급수로 기록됩니다. 싱글 급수는 이 브라우저에만 저장됩니다.'), rankCard(local), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
     return;
   }
   const heading = element('h3', (user.nickname || user.name) + ' ', 'profile-name');
-  heading.append(tierBadge(user.standing));
+  const ranking = user.ranking ?? {rank: 0, points: 0};
+  heading.append(tierBadge(ranking));
   if (user.master) heading.append(masterBadge());
-  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(user.standing), element('p','최근 로그인 기록'));
+  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking, '랭킹 급수 · 대회 출전 (프로필에 표시)'), rankCard(user.standing), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
@@ -174,7 +179,7 @@ function showProfile() {
     try { await accountRequest('logout',{}); if (logout.isConnected) show('profile', 'replace'); }
     catch (err) { status.textContent = err.message; logout.disabled = false; }
   });
-  body.append(list,logout,status,rewardList(user.standing, user.master));
+  body.append(list,logout,status,rewardList(ranking, user.master));
 }
 // Profile cosmetics per tier: shown as a roadmap, all locked until the progression update.
 function rewardList(standing, master = false) {
@@ -237,4 +242,4 @@ export async function refreshStanding(){
  if(!response.ok)return;
  user=(await response.json()).user;showAccount();
 }
-export {ready, user, currentStanding, show as accountPanel};
+export {ready, user, currentStanding, currentRanking, show as accountPanel};

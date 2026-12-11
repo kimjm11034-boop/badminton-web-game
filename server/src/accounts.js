@@ -4,6 +4,7 @@
 import {tiers, replay, rankedRecord, legacyEvents} from '../../game/rules/ranks.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
+import {replayLadder} from '../../game/rules/ladder.js';
 import {balance, ownedItems, settle, paySingle, buy, payRename} from './gold.js';
 
 // Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
@@ -55,20 +56,30 @@ export async function career(env, account, until = Number.MAX_SAFE_INTEGER) {
   if (isMaster(owner?.name)) Object.assign(standing, {rank: tiers.length - 1, points: 100});
   return {standing, record: rankedRecord(events)};
 }
+// 랭킹 급수 (12-11): the public tier from tournament games only (game/rules/ladder.js). Masters are 국가대표 here too.
+export async function ladder(env, account, until = Number.MAX_SAFE_INTEGER) {
+  const [{results: log}, owner] = await Promise.all([
+    env.DB.prepare('SELECT won, margin FROM ranking_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
+    env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
+  const ranking = replayLadder(log.map(e => ({won: !!e.won, margin: e.margin})));
+  if (isMaster(owner?.name)) Object.assign(ranking, {rank: tiers.length - 1, points: 100, shield: 0});
+  return ranking;
+}
 async function profile(env, account) {
   // 12-06 (optimisation): all profile reads at once, together with the career.
-  const [user, {results}, online, {plays}, standing] = await Promise.all([
+  const [user, {results}, online, {plays}, standing, ranking] = await Promise.all([
     env.DB.prepare('SELECT name, nickname FROM accounts WHERE id = ?').bind(account).first(),
     env.DB.prepare('SELECT at FROM logins WHERE account = ? ORDER BY id DESC LIMIT 5').bind(account).all(),
     env.DB.prepare('SELECT count(*) AS games, coalesce(sum(won), 0) AS wins FROM online_results WHERE account = ?').bind(account).first(),
     env.DB.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').bind(account).first(),
-    career(env, account)]);
+    career(env, account), ladder(env, account)]);
   const master = isMaster(user.name);
   // 금화 (12-09): grants that are due (sign-up, promotions, last month's salary), then the balance and bought items.
-  if (!master) await settle(env.DB, account, standing.standing.rank, Date.now(), async to => (await career(env, account, to)).standing.rank);
+  // Tier benefits follow the public (ranking) tier.
+  if (!master) await settle(env.DB, account, ranking.rank, Date.now(), async to => (await ladder(env, account, to)).rank);
   const [gold, owned] = master ? [MASTER_COINS, []] : await Promise.all([balance(env.DB, account), ownedItems(env.DB, account)]);
   // name = login ID (keys the saved data), nickname = what everyone sees.
-  return {name: user.name, nickname: displayName(user), plays, master, coins: gold, owned, logins: results.map(r => r.at), ...standing, online: {games: online.games, wins: online.wins}};
+  return {name: user.name, nickname: displayName(user), plays, master, coins: gold, owned, logins: results.map(r => r.at), ...standing, ranking, online: {games: online.games, wins: online.wins}};
 }
 async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
@@ -158,7 +169,7 @@ export async function handleAccount(request, env, action) {
       if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
       const {item} = (await readJson(request)) ?? {};
       const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
-      if (!isMaster(owner?.name)) await buy(env.DB, session.account, item, (await career(env, session.account)).standing.rank, now);
+      if (!isMaster(owner?.name)) await buy(env.DB, session.account, item, (await ladder(env, session.account)).rank, now);
       return json(200, {user: await profile(env, session.account)});
     }
     if (action === 'nickname') {

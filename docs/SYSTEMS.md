@@ -43,6 +43,7 @@
 | 키보드 샷 종류·코스·판정·파워 | `game/rules/simulation.js` → `keyShot`, `laneX`, `gradeFive`, `GRADE_EFFECT`; 키 입력은 `game/screen/match.js` → `keyboardShot` |
 | 랠리 압박·득점 확률 | `game/rules/simulation.js` → `pressure`, `killChance` |
 | 상점 장비·능력치 | `game/rules/gear.js` (목록), `simulation.js` → `gearEffect` (효과), `lobby/park.js` → `openShop`·`renderShop` (화면) |
+| 랭킹 급수(대회 출전, 공개) | `game/rules/ladder.js` (규칙), `server/src/accounts.js` → `ladder` (기록 `ranking_log`), `server/src/room.js` → `finish` (기록), `lobby/park.js` → `me.tier`/`me.single`, `rankingRows` (화면) |
 | 금화(벌기·구매·월급) | `game/rules/gold.js` (금액·가격표), `server/src/gold.js` (장부 `gold_log`·구매), `server/src/room.js` → `payGold` (대회), `lobby/park.js` → `showGold`·`buyBar`·`buyItem` (화면) |
 | 레슨(튜토리얼) | `game/screen/match.js` → `LESSONS`·`startLesson`·`tutTick`, `simulation.js` → `FEEDS`·`coachReturn` |
 | 라켓 준비 자세·추적·스윙 모양·면 각도 | `game/racket/swing.js` (+ 넘겨주는 값은 `game/render/court.js`의 `poseOwn` 아래 `toyMotion.update` 호출부) |

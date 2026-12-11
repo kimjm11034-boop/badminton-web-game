@@ -276,11 +276,14 @@ export function startLive(hooks) {
   /* ───── hover profile, menu, profile card ───── */
   const record = p => p.games ? `${p.games}전 ${p.wins}승 · 승률 ${Math.round(p.wins / p.games * 100)}%` : '기록 없음';
   const device = p => p.device === 'touch' ? '모바일' : '웹';
-  const who = p => `<span class="who"><b>${esc(p.name)}${p.id === myId ? ' (나)' : ''}</b><span class="live-tier tier-fx" data-tier="${p.tier}">${esc(hooks.tierName(p.tier))}</span></span>`;
+  // 12-11: the park shows the ranking tier (tournament games). Guests have none: 손님, no points.
+  const ranked = p => p.bot || p.account;
+  const who = p => `<span class="who"><b>${esc(p.name)}${p.id === myId ? ' (나)' : ''}</b><span class="live-tier tier-fx" data-tier="${ranked(p) ? p.tier : 0}">${esc(ranked(p) ? hooks.tierName(p.tier) : '손님')}</span></span>`;
+  const points = p => ranked(p) ? `랭킹 ${p.points}/100P` : '랭킹 없음';
   let tip = null, menu = null, card = null;
   function showTip(v) {
     hideTip();
-    const p = v.person, node = el('div', 'live-tip', `${who(p)}<small>${p.points}/100P · ${record(p)}</small><small>${device(p)}에서 접속 · ${p.bot ? '시뮬레이션' : p.account ? '계정' : '게스트'}</small><div class="live-gauge"><i style="width:${p.points}%"></i></div>`);
+    const p = v.person, node = el('div', 'live-tip', `${who(p)}<small>${points(p)} · ${record(p)}</small><small>${device(p)}에서 접속 · ${p.bot ? '시뮬레이션' : p.account ? '계정' : '게스트'}</small><div class="live-gauge"><i style="width:${p.points}%"></i></div>`);
     document.body.append(node); tip = {node, v}; follow(node, v);
   }
   function hideTip() { tip?.node.remove(); tip = null; }
@@ -296,7 +299,7 @@ export function startLive(hooks) {
   function openCard(p) {
     card?.remove();
     card = el('div', 'live-card', `<div class="live-avatar" style="--c:${cssColour(p.seed)}"></div>${who(p)}
-      <div class="live-gauge"><i style="width:${p.points}%"></i></div><small>승급 포인트 ${p.points}/100P</small>
+      <div class="live-gauge"><i style="width:${ranked(p) ? p.points : 0}%"></i></div><small>${points(p)}</small>
       <dl><dt>전적</dt><dd>${p.games ? p.games + '전 ' + p.wins + '승' : '기록 없음'}</dd><dt>승률</dt><dd>${p.games ? Math.round(p.wins / p.games * 100) + '%' : '—'}</dd><dt>접속</dt><dd>${device(p)} · ${Math.max(1, Math.round((Date.now() + offset - p.since) / 60000))}분째</dd><dt>계정</dt><dd>${p.bot ? '시뮬레이션' : p.account ? '로그인' : '게스트'}</dd></dl>
       <div class="row">${p.id === myId ? '' : '<button data-a="chat">대화하기</button><button data-a="duel">대결 신청</button>'}<button data-a="close">닫기</button></div>`);
     card.setAttribute('role', 'dialog');
