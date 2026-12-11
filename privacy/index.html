@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10171d">
+<title>개인정보 처리방침 · Shuttle Park</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/lobby/icons/mwg-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/lobby/icons/mwg-192.png">
+<style>
+  :root{--bg:#0d1a1b;--card:#132628;--ink:#fff3dc;--muted:#c7d3cf;--gold:#ffcf73;--mint:#43d4a0;--line:rgba(255,207,115,.22)}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px 56px;background:radial-gradient(circle at 50% 0%,#183b36,var(--bg) 55%);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Malgun Gothic',sans-serif;line-height:1.68}
+  main{max-width:740px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.38)}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:800;font-size:18px}
+  .brand img{width:38px;height:38px;border-radius:10px}
+  .nav-links{display:flex;gap:10px;flex-wrap:wrap}
+  .nav-links a{color:var(--gold);text-decoration:none;font-size:13px;padding:6px 12px;border-radius:999px;border:1px solid var(--line)}
+  .nav-links a:hover{background:rgba(255,207,115,.12)}
+  h1{margin:0 0 6px;font-size:24px;color:var(--gold)}
+  .meta{margin:0 0 20px;font-size:13px;color:var(--muted)}
+  h2{margin:24px 0 8px;font-size:16.5px;color:var(--mint)}
+  p,li{font-size:14.5px;color:#edf2ef}
+  ul{margin:6px 0 14px;padding-left:20px}
+  li{margin:4px 0}
+  a{color:var(--gold)}
+  .box{margin:16px 0;padding:14px 16px;border-radius:12px;background:rgba(13,26,27,.65);border:1px solid var(--line)}
+  footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="/"><img src="/lobby/icons/mwg-192.png" alt="Shuttle Park">Shuttle Park (셔틀파크)</a>
+    <nav class="nav-links">
+      <a href="/">게임으로 돌아가기</a>
+      <a href="/delete-account/">계정 삭제 안내</a>
+    </nav>
+  </header>
+
+  <h1>개인정보 처리방침</h1>
+  <p class="meta">적용 대상: Shuttle Park 웹 서비스(shuttlepark.vercel.app) 및 안드로이드 앱(app.shuttlepark.game) · 시행일: 2026년 12월 11일</p>
+
+  <p><strong>Shuttle Park(셔틀파크)</strong>는 이용자의 개인정보를 최소한으로 수집하며, 게임 서비스 제공과 계정 동기화 목적 외에는 사용하지 않습니다.</p>
+
+  <h2>1. 수집하는 정보</h2>
+  <ul>
+    <li><strong>계정 생성 및 로그인 시(선택):</strong> 아이디, 닉네임, 비밀번호 검증값(계정별 솔트를 적용한 암호화 해시), 가입 시각, 최근 로그인 성공 시각(최대 20건). 비밀번호 원문은 저장하지 않습니다.</li>
+    <li><strong>게임 데이터 동기화(로그인 이용자):</strong> 게임 조작·화면 설정, 튜토리얼 감도, 도전과제 달성 내역, 장비 착용 상태, 온라인 대전 등급 및 전적.</li>
+    <li><strong>게스트 이용자:</strong> 별도의 개인정보를 서버에 수집하지 않으며, 설정과 기록은 이용자 기기(브라우저 저장소)에만 보관됩니다.</li>
+    <li><strong>자동 생성 정보:</strong> 부정 접속 방지(로그인 시도 횟수 제한) 및 온라인 멀티플레이 연결 유지를 위해 접속 IP와 세션 쿠키가 처리됩니다.</li>
+  </ul>
+
+  <h2>2. 이용 목적</h2>
+  <ul>
+    <li>계정 인증 및 로그인 상태 유지(세션 쿠키는 30일간 유효하며 접속 시 갱신, 로그아웃 시 즉시 해제)</li>
+    <li>기기 간 게임 설정·도전과제·온라인 전적 동기화</li>
+    <li>실시간 멀티플레이 방 매칭 및 공원 로비 운영</li>
+    <li>비정상 접근 방지 및 서비스 안정성 유지</li>
+  </ul>
+
+  <h2>3. 보관 위치 및 기간</h2>
+  <ul>
+    <li>계정 및 동기화 데이터는 Cloudflare D1 데이터베이스에 암호화 전송(HTTPS/TLS)으로 저장됩니다.</li>
+    <li>계정 정보는 이용자가 계정 삭제를 요청하거나 서비스가 종료될 때까지 보관하며, 삭제 처리 시 계정·세션·로그인 기록·동기화 데이터를 영구 삭제합니다.</li>
+  </ul>
+
+  <h2>4. 제3자 제공 및 외부 SDK</h2>
+  <p>Shuttle Park는 이용자의 개인정보를 제3자에게 판매하거나 제공하지 않습니다. 현재 버전에는 별도의 외부 광고 추적 SDK가 포함되어 있지 않으며, 향후 광고 등 서비스 변경 시 본 방침을 사전에 갱신하여 안내합니다.</p>
+
+  <h2>5. 이용자의 권리 및 계정 삭제</h2>
+  <div class="box">
+    <p style="margin:0 0 8px">이용자는 언제든지 본인 계정의 조회·수정 또는 영구 삭제를 요청할 수 있습니다.</p>
+    <p style="margin:0"><a href="/delete-account/">계정 및 데이터 삭제 안내 페이지 바로가기 →</a></p>
+  </div>
+
+  <h2>6. 아동의 개인정보 보호</h2>
+  <p>본 서비스는 아이디·닉네임 외 실명·전화번호·주소 등 민감한 개인정보를 요구하지 않으며, 보호자가 아동의 계정 삭제를 요청할 경우 확인 후 지체 없이 삭제합니다.</p>
+
+  <h2>7. 문의처</h2>
+  <p>개인정보 보호 및 계정 관련 문의는 아래 개발자 이메일로 연락해 주세요.</p>
+  <ul>
+    <li>개발자: Shuttle Park (셔틀파크)</li>
+    <li>이메일: <a href="mailto:kimjm11034@gmail.com">kimjm11034@gmail.com</a></li>
+  </ul>
+
+  <footer>
+    © 2026 Shuttle Park. 본 페이지는 Google Play 및 웹 서비스의 공식 개인정보 처리방침입니다.
+  </footer>
+</main>
+</body>
+</html>
