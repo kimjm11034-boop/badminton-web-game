@@ -1069,7 +1069,7 @@ function hud(){
  powerHud();reportCourt();
  $('ours').textContent=s.score[0];$('theirs').textContent=s.score[1];$('rally').textContent=s.rally?'랠리 '+s.rally:'';
  // Third person: the player's own contact is called EARLY / GOOD / PERFECT / BAD / LATE for a moment (+ 삑샷).
- const tip=!paused&&(keyboardMode()?keyHint():s.phase==='serve'&&s.server===0?(mobile?'올리기 롱 서브 · 놓기 쇼트 서브':'위로 흔들기 롱 서브 · 짧게 흔들기 쇼트 서브'):null);
+ const tip=!paused&&(keyboardMode()?keyHint():s.phase==='serve'&&s.server===0?(mobile?'올리기·공격 롱 서브 · 놓기 쇼트 서브':'위로 흔들기 롱 서브 · 짧게 흔들기 쇼트 서브'):null);
  $('detail').textContent=tip||'';
  if(s.lastShot){const sh=s.lastShot;$('last-shot').textContent=strokeLabel(sh.type,sh.power);$('speed').textContent=Math.round(sh.speed)+' km/h'+(sh.id===0?' · 파워 '+Math.floor(sh.power*100)+'%':'')+(s.quality!==null?' · 타이밍 '+game.grade(sh.error)+impactDetail(sh):'');}
  else{$('last-shot').textContent='—';$('speed').textContent='';}

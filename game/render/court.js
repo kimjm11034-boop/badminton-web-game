@@ -58,10 +58,10 @@ export async function createCourt(canvas,settings){
  const netTex=new T.CanvasTexture(c);netTex.wrapS=netTex.wrapT=T.RepeatWrapping;netTex.repeat.set(280,34);
  const net=new T.Mesh(new T.PlaneGeometry(6.1,.76),new T.MeshBasicMaterial({map:netTex,transparent:true,side:T.DoubleSide,depthWrite:false,opacity:.43}));net.position.y=1.14;court.add(net);
  pole(court,V(-3.05,1.55,0),V(0,1.524,0),.014,line);pole(court,V(0,1.524,0),V(3.05,1.55,0),.014,line);
- buildStands(scene);const scoreboard=arenaScoreboard(scene);
+ buildStands(scene);const scoreboard=arenaScoreboard(scene,!!settings.singles);
  for(let i=-2;i<=2;i++){
   box(scene,3.35,.68,.12,V(i*3.48,.34,-9.8),mat('#293648'));
-  banner(scene,i===0?'Shuttle Park':i%2?'DOUBLES    /    01':'SHUTTLE PARK',3.26,.42,i*3.48,.35,-9.73,'#1c2d3d','#d2dddb');
+  banner(scene,i===0?'Shuttle Park':i%2?(settings.singles?'SINGLES    /    01':'DOUBLES    /    01'):'SHUTTLE PARK',3.26,.42,i*3.48,.35,-9.73,'#1c2d3d','#d2dddb');
  }
  const shadow=new T.Mesh(new T.CircleGeometry(.075,20),new T.MeshBasicMaterial({color:'#18382e',transparent:true,opacity:.55,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
  const ringGeometry=new T.RingGeometry(.338,.357,64);
