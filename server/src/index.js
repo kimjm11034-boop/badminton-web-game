@@ -16,7 +16,8 @@ export {Room} from './room.js';
 
 import {ticket, readTicket, newCode, wsBase} from './tickets.js';
 export {Queue} from './queue.js';
-export {Park} from './park.js';
+import {Park, MAX_PEOPLE, MAX_CHANNELS, parkChannelName, parkTicketCode} from './park.js';
+export {Park};
 export {Limiter} from './limiter.js';
 
 // QA-05: hint Cloudflare to place newly created Room/Queue/Park DOs in Asia-Pacific (near Korean players) to reduce RTT.
@@ -89,20 +90,36 @@ export default {
         if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
         const body = await request.json().catch(() => ({}));
         const who = await playerName(env, request, body);
-        return json(200, {name: who.name, ticket: await ticket(env, 'PARK', who.name, who.account), ws: wsBase(request.url) + '/ws/park'});
+        // Proposal C (12-12): shard the live park into channels of MAX_PEOPLE (200) each.
+        // Channel 1 ('main', /ws/park) is checked first; overflow goes to 'main-2' (/ws/park/2), etc.
+        // Players in different channels do not see each other.
+        let ch = 1;
+        if (env.PARK) {
+          ch = 0;
+          for (let n = 1; n <= MAX_CHANNELS; n++) {
+            const st = await env.PARK.get(env.PARK.idFromName(parkChannelName(n)), DO_APAC).fetch('https://park/status').then(r => r.json()).catch(() => ({people: 0}));
+            if ((st?.people ?? 0) < MAX_PEOPLE) { ch = n; break; }
+          }
+          if (!ch) deny(503, '공원이 가득 찼습니다. 잠시 후 다시 시도해 주세요.');
+        }
+        return json(200, {name: who.name, channel: ch, ticket: await ticket(env, parkTicketCode(ch), who.name, who.account), ws: wsBase(request.url) + (ch > 1 ? '/ws/park/' + ch : '/ws/park')});
       }
-      if (path === '/ws/park') {
+      const pm = path.match(/^\/ws\/park(?:\/(\d+))?$/);
+      if (pm) {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        const ch = pm[1] ? Number(pm[1]) : 1;
+        if (!Number.isInteger(ch) || ch < 1 || ch > MAX_CHANNELS) return new Response('bad channel', {status: 404});
         const t = await readTicket(env, url.searchParams.get('t'));
-        if (!t || t.code !== 'PARK') return new Response('bad ticket', {status: 401});
-        const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
+        if (!t || t.code !== parkTicketCode(ch)) return new Response('bad ticket', {status: 401});
+        const headers = new Headers(request.headers);
+        headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-Park-Channel', String(ch));
         // 12-11: the park shows each account's ranking tier and tournament record (game/rules/ladder.js). Guests have
         // no ranking: they show as 손님 (park.js person.account = false), with zeros.
         if (t.account) {
           const r = await ladder(env, t.account);
           headers.set('X-Rank', String(r.rank)); headers.set('X-Points', String(r.points)); headers.set('X-Games', String(r.games)); headers.set('X-Wins', String(r.wins));
         } else for (const k of ['Rank', 'Points', 'Games', 'Wins']) headers.set('X-' + k, '0');
-        return env.PARK.get(env.PARK.idFromName('main'), DO_APAC).fetch(new Request(request, {headers}));
+        return env.PARK.get(env.PARK.idFromName(parkChannelName(ch)), DO_APAC).fetch(new Request(request, {headers}));
       }
       if (path === '/ws/queue') {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});

@@ -140,7 +140,7 @@ const el = (tag, cls, html = '') => { const e = document.createElement(tag); if 
 export function startLive(hooks) {
   document.head.append(el('style', '', css));
   const people = new Map();      // id -> {person, walk:{web,touch}, hit, name, bubble, colour}
-  let myId = null, offset = 0, ws = null, retry = 0, replyTo = null, chatWith = null;
+  let myId = null, myChannel = 1, fullRetries = 0, offset = 0, ws = null, retry = 0, replyTo = null, chatWith = null;
   const logs = new Map();        // id -> [{mine, text}]
 
   /* ───── 3D layer: one renderer, moved between the desktop park and the phone park ───── */
@@ -206,14 +206,14 @@ export function startLive(hooks) {
     hit.addEventListener('click', e => { e.stopPropagation(); hideTip(); mine ? hooks.openMyProfile() : openMenu(v); });
     if (view?.layer) view.layer.append(hit, name);
     people.set(person.id, v);
-    hooks.counter?.(people.size);
+    hooks.counter?.(people.size, myChannel);
   }
   function remove(id) {
     const v = people.get(id); if (!v) return;
     v.hit.remove(); v.name.remove(); v.bubble?.remove(); people.delete(id);
     if (menu?.v === v) closeMenu();
     if (tip?.v === v) hideTip();
-    hooks.counter?.(people.size);
+    hooks.counter?.(people.size, myChannel);
   }
 
   /* ───── each frame ───── */
@@ -419,6 +419,7 @@ export function startLive(hooks) {
       const res = await fetch('/api/park/enter', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: me.name === '게스트' ? '' : me.name}), signal: AbortSignal.timeout?.(10000)});
       if (!res.ok) throw Error(res.status);
       const info = await res.json();
+      myChannel = info.channel || 1;
       const q = new URLSearchParams({t: info.ticket, device: matchMedia('(pointer:coarse)').matches ? 'touch' : 'web', rank: me.tier, points: me.points, games: me.games || 0, wins: me.wins || 0});
       ws = new WebSocket(info.ws + '?' + q);
     } catch { connecting = false; redo = false; return later(); }   // the retry reads the new identity anyway
@@ -431,10 +432,14 @@ export function startLive(hooks) {
       if (e.data === 'pong') return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'welcome') {
-        retry = 0; myId = m.id; offset = m.now - Date.now();
+        retry = 0; fullRetries = 0; myId = m.id; myChannel = m.channel || myChannel || 1; offset = m.now - Date.now();
         for (const [id, v] of [...people]) if (!v.person.bot) remove(id);
         for (const p of m.people) add(p);
+        hooks.counter?.(people.size, myChannel);
       }
+      // Proposal C (12-12): if this channel filled up between /api/park/enter and the WS upgrade, immediately re-enter
+      // to be placed into the next open channel instead of waiting on reconnect back-off.
+      if (m.t === 'full' && fullRetries < 3) { fullRetries++; redo = true; }
       if (m.t === 'join') add(m.person);
       if (m.t === 'leave') remove(m.id);
       if (m.t === 'chat') receiveChat(m.from, m.to, m.text);

@@ -1168,7 +1168,7 @@ let liveStarted=false;
 function startLiveLater(){
   if(liveStarted)return;liveStarted=true;
   import('./park-live.js').then(({startLive})=>{parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile:openProfile,
-    counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});}).catch(e=>console.warn('live park:',e.message));
+    counter:(n,ch)=>{const c=document.getElementById('live-park');if(c)c.innerHTML=(ch>1?ch+'채널 · ':'')+'<b>'+n+'</b>명 공원 접속';}});}).catch(e=>console.warn('live park:',e.message));
 }
 {const art=document.querySelector('.park-img');
  if(art?.getAttribute('src')&&!art.complete)art.addEventListener('load',startLiveLater,{once:true});else setTimeout(startLiveLater,0);

@@ -679,13 +679,9 @@ sequenceDiagram
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
-### 미결 제안 (2026-12-12, 기획 결정 대기 · 구현 안 함)
+### 미결 제안 (2026-12-12, 전 항목 구현 완료)
 
-| 제안 | 지금 | 바꾸면 | 바뀌는 곳 |
-|---|---|---|---|
-| C. 공원 채널 나누기 | Park DO `main` 하나, 200명에서 `full` (입장 알림 O(N²)) | `/api/park/enter`가 `main`이 차면 `main-2`… 로 보내고 ws 주소를 `/ws/park/2`처럼 경로로 돌려줌. 단, **다른 채널 사람은 서로 안 보임** - 기획 결정 필요 | `index.js`, `park.js`(인원 조회) |
-
-*(제안 A Opt-in 스냅샷 델타 전송, 제안 B 서버 RTT 지연 보정 상한, 제안 D 로컬 LAN/에뮬레이터 출처 허용, 제안 E 사인 곡선 대시·경로 길이 이동 검증, 제안 F 빠른 대전 이탈자 대기열 복구는 2026-12-11~12 구현 완료.)*
+*(제안 A Opt-in 스냅샷 델타 전송, 제안 B 서버 RTT 지연 보정 상한, 제안 C 공원 200명 초과 채널 분할 `main`→`main-2`…`main-16`, 제안 D 로컬 LAN/에뮬레이터 출처 허용, 제안 E 사인 곡선 대시·경로 길이 이동 검증, 제안 F 빠른 대전 이탈자 대기열 복구 모두 구현 완료.)*
 
 ---
 
@@ -693,6 +689,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-12 | Antigravity | 제안 C(공원 채널 분할) 구현: `park.js`·`index.js` 200명 초과 시 `main` → `main-2`…`main-16`(`/ws/park/:ch`, 채널별 티켓 스코핑, 상태 조회 시 유령 소켓 선청소), `park-live.js` `full` 경합 시 즉시 다음 채널 재입장, `park.js` 2채널 이상 `N채널 · M명 공원 접속` 표시 (채널 간 유저 분리) |
 | 2026-12-12 | Antigravity | 3개 워크트리 통합(`qa-hotfix` QA-01·03·04 + `server-stabilization` + `staging` `2c1a7a8`, 일일 싱글 1,000금화 초과 0금화) 및 잔여 QA 전량 수정: P1 `QA-07`(`simulation.js` NaN 방어)·`QA-05`(DO `locationHint:'apac'` + 제안 A Opt-in 델타 스냅샷), P2 `QA-09`(동일 닉네임 400·동시 UNIQUE 409)·`QA-10`(상점 `.previewing` 배지 분리)·`QA-13`(문 포스터 `Image` 캐시 프리로드), P3 `QA-14`(`PCFShadowMap`)·`QA-15`(단식 전광판·배너, 모바일 서브 문구, `vercel.json` 보안 헤더). 미션 WIP는 `feat/missions`(`0011_missions.sql`)로 분리 리베이스 |
 | 2026-12-11 | Antigravity | 시뮬레이션 도출 개선안 B·D·E·F 구현: `room.js` 사인 곡선 대시 상한·경로 길이 이동 검증(E)·1회 장비 잠금·서버 RTT(`sping`/`spong`) 기반 지연 보정 상한(B), `online.js` `spong` 응답(B), `queue.js` 빠른 대전 이탈자 대기열 복구(F), `server/package.json`+`accounts.js` 로컬 전용 `DEV_ALLOW_LAN=1` 출처 허용(D). 테스트 +4건 및 10초 60Hz 속도핵 시뮬레이션 검증 |
 | 2026-12-11 | Antigravity | 싱글 결과 어뷰징 방지(QA-02): 일일 1,000금화 한도 초과 시 **0금화**(`capSingle`), 배드민턴 종료 스코어 엄격 검증(`validSingleScore`), 일회용 경기 시작 토큰(`POST /api/account/start`, 최소 20초) 및 계정당 Rate Limit(10분 20회) 적용 |
