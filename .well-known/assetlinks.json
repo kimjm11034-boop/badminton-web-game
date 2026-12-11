@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.shuttlepark.game",
+      "sha256_cert_fingerprints": [
+        "8E:0C:A3:94:69:1F:5E:D9:19:5A:04:62:76:97:71:99:FB:6C:17:78:FC:5B:2D:1C:5A:94:62:C1:D0:0F:D0:24"
+      ]
+    }
+  }
+]

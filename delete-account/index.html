@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10171d">
+<title>계정 및 데이터 삭제 안내 · Shuttle Park</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/lobby/icons/mwg-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/lobby/icons/mwg-192.png">
+<style>
+  :root{--bg:#0d1a1b;--card:#132628;--ink:#fff3dc;--muted:#c7d3cf;--gold:#ffcf73;--mint:#43d4a0;--line:rgba(255,207,115,.22)}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px 56px;background:radial-gradient(circle at 50% 0%,#183b36,var(--bg) 55%);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Malgun Gothic',sans-serif;line-height:1.68}
+  main{max-width:740px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.38)}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:800;font-size:18px}
+  .brand img{width:38px;height:38px;border-radius:10px}
+  .nav-links{display:flex;gap:10px;flex-wrap:wrap}
+  .nav-links a{color:var(--gold);text-decoration:none;font-size:13px;padding:6px 12px;border-radius:999px;border:1px solid var(--line)}
+  .nav-links a:hover{background:rgba(255,207,115,.12)}
+  h1{margin:0 0 6px;font-size:24px;color:var(--gold)}
+  .meta{margin:0 0 20px;font-size:13px;color:var(--muted)}
+  h2{margin:24px 0 8px;font-size:16.5px;color:var(--mint)}
+  p,li{font-size:14.5px;color:#edf2ef}
+  ol,ul{margin:6px 0 14px;padding-left:20px}
+  li{margin:5px 0}
+  a{color:var(--gold)}
+  .cta-box{margin:18px 0;padding:18px;border-radius:14px;background:rgba(13,26,27,.72);border:1px solid var(--line)}
+  .cta-btn{display:inline-block;margin-top:10px;padding:11px 20px;border-radius:999px;background:var(--gold);color:#0d1a1b;font-weight:800;text-decoration:none;font-size:14px}
+  .cta-btn:hover{filter:brightness(1.06)}
+  footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="/"><img src="/lobby/icons/mwg-192.png" alt="Shuttle Park">Shuttle Park (셔틀파크)</a>
+    <nav class="nav-links">
+      <a href="/">게임으로 돌아가기</a>
+      <a href="/privacy/">개인정보 처리방침</a>
+    </nav>
+  </header>
+
+  <h1>계정 및 데이터 삭제 안내</h1>
+  <p class="meta">적용 앱: Shuttle Park (셔틀파크 · app.shuttlepark.game) · 웹 서비스(shuttlepark.vercel.app)</p>
+
+  <p><strong>Shuttle Park(셔틀파크)</strong> 계정을 삭제하면 서버에 저장된 계정 정보와 동기화된 게임 기록을 영구적으로 제거할 수 있습니다.</p>
+
+  <h2>1. 계정 삭제 요청 방법</h2>
+  <div class="cta-box">
+    <ol style="margin-top:0">
+      <li>아래 버튼을 눌러 삭제 요청 이메일을 작성하거나, <a href="mailto:kimjm11034@gmail.com">kimjm11034@gmail.com</a>으로 메일을 보내 주세요.</li>
+      <li>메일 본문에 삭제할 <strong>아이디</strong>와 <strong>닉네임</strong>(선택)을 적어 보내 주세요.</li>
+      <li>요청 접수 후 <strong>영업일 기준 7일 이내</strong>에 계정을 영구 삭제하고 회신해 드립니다.</li>
+    </ol>
+    <a class="cta-btn" href="mailto:kimjm11034@gmail.com?subject=%5BShuttle%20Park%5D%20%EA%B3%84%EC%A0%95%20%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD&body=%EC%82%AD%EC%A0%9C%ED%95%A0%20%EC%95%84%EC%9D%B4%EB%94%94%3A%20%0A%EB%8B%89%EB%84%A4%EC%9E%84%3A%20%0A%EC%9A%94%EC%B2%AD%20%EC%82%AC%ED%95%AD%3A%20%EA%B3%84%EC%A0%95%20%EB%B0%8F%20%EB%8F%99%EA%B8%B0%ED%99%94%20%EB%8D%B0%EC%9D%B4%ED%84%B0%20%EC%98%81%EA%B5%AC%20%EC%82%AD%EC%A0%9C%EB%A5%BC%20%EC%9A%94%EC%B2%AD%ED%95%A9%EB%8B%88%EB%8B%A4.">이메일로 계정 삭제 요청하기</a>
+  </div>
+
+  <h2>2. 삭제되는 데이터 항목</h2>
+  <ul>
+    <li>계정 식별 정보(아이디, 닉네임, 비밀번호 해시 검증값, 가입 시각)</li>
+    <li>로그인 세션 토큰 및 최근 로그인 기록(최대 20건)</li>
+    <li>서버에 동기화된 게임 설정, 튜토리얼 감도, 도전과제, 장비 설정 및 온라인 대전 등급·전적</li>
+  </ul>
+
+  <h2>3. 보관되는 데이터 및 복구 여부</h2>
+  <ul>
+    <li>계정 삭제 완료 후 별도로 보관하는 개인 데이터는 없으며, 삭제된 계정과 전적은 복구할 수 없습니다.</li>
+  </ul>
+
+  <h2>4. 게스트(비로그인) 데이터 삭제 방법</h2>
+  <p>게스트로 플레이한 기록은 서버에 저장되지 않고 기기 내 브라우저/앱 저장소에만 보관됩니다. 안드로이드 <strong>설정 → 앱 → Shuttle Park → 저장공간 → 데이터 삭제</strong> 또는 브라우저 사이트 데이터 삭제로 즉시 초기화할 수 있습니다.</p>
+
+  <footer>
+    © 2026 Shuttle Park · 문의: <a href="mailto:kimjm11034@gmail.com">kimjm11034@gmail.com</a>
+  </footer>
+</main>
+</body>
+</html>

@@ -35,6 +35,10 @@ const server = http.createServer(async (req, res) => {
   if(url.pathname==='/play/')url.pathname+='index.html';
   if(url.pathname==='/m'){res.writeHead(308,{Location:'/m/'+url.search});res.end();return;}
   if(url.pathname==='/m/')url.pathname+='index.html';
+  if(url.pathname==='/privacy'){res.writeHead(308,{Location:'/privacy/'});res.end();return;}
+  if(url.pathname==='/privacy/')url.pathname+='index.html';
+  if(url.pathname==='/delete-account'){res.writeHead(308,{Location:'/delete-account/'});res.end();return;}
+  if(url.pathname==='/delete-account/')url.pathname+='index.html';
   // The old standalone third-person page was archived (archive/third-prototype); keep its address working.
   if(url.pathname==='/play3'||url.pathname==='/play3/'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
   if(review&&url.pathname.startsWith('/motion-lab/review/api/'))return review(req,res,url);
@@ -51,7 +55,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, name);
     // 개발 서버에서는 게임에 필요한 정적 파일만 제공합니다.
     const catalogFile = /^motion-lab\/catalog\/(?:manifest|patterns|(?:pose|motion)-\d+-index|[A-Z]{3}-[A-Z]{3}-R[1-8]-(?:index|patterns|similar|\d+))\.json$/.test(name)
-      || doublesFiles.has(name) || gameFile(name) || /^lobby\/park\/[a-z0-9-]+\.(mp4|jpg|webp|png)$/.test(name) || ['lobby/park.js','lobby/park-season.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js'].includes(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-\d+\.png$/.test(name) || name==='manifest.webmanifest' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
+      || doublesFiles.has(name) || gameFile(name) || /^lobby\/park\/[a-z0-9-]+\.(mp4|jpg|webp|png)$/.test(name) || ['lobby/park.js','lobby/park-season.js','lobby/park.css','lobby/park-avatar.js','lobby/park-live.js','lobby/park-vs.js'].includes(name) || /^lobby\/photos\/(?:[a-z-]+\.webp|credits\.json)$/.test(name) || /^lobby\/icons\/mwg-(?:\d+|512-maskable)\.png$/.test(name) || name==='manifest.webmanifest' || name==='sw.js' || name==='.well-known/assetlinks.json' || name==='privacy/index.html' || name==='delete-account/index.html' || ['game/rules/ranks.js','lobby/spotlight.js','lobby/catalog.js','play/index.html','lobby/home.css','lobby/home.js','lobby/progress.js','vendor/lucide/lobby.svg','motion-lab/review/index.html','motion-lab/review/editor.js','motion-lab/review/editor.css','motion-lab/review/shared.js'].includes(name);
     if (name === 'motion-lab/catalog/motion-library.jsonl.gz') {
       const data = await readFile(file);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="motion-library.jsonl.gz"', 'Content-Length': data.length }); res.end(data); return;
