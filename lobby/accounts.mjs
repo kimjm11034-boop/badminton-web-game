@@ -214,7 +214,10 @@ export function createAccounts(file) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (registering) {
-          const insert = db.prepare('INSERT INTO accounts(name,salt,verifier,nickname) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').run(name,salt,verifier,nickname);
+          // Same as server/src/accounts.js (12-11): only an ID clash is ignored; a nickname clash is its own 409.
+          let insert;
+          try { insert = db.prepare('INSERT INTO accounts(name,salt,verifier,nickname) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING').run(name,salt,verifier,nickname); }
+          catch (error) { if (/UNIQUE constraint failed: accounts\.nickname/i.test(error.message)) deny(409, '이미 사용 중인 닉네임입니다.'); throw error; }
           if (!insert.changes) deny(409, '이미 사용 중인 아이디입니다.');
           account = { id: insert.lastInsertRowid };
         }

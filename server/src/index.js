@@ -10,13 +10,14 @@
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
-import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError} from './accounts.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
 import {ticket, readTicket, newCode, wsBase} from './tickets.js';
 export {Queue} from './queue.js';
 export {Park} from './park.js';
+export {Limiter} from './limiter.js';
 
 async function playerName(env, request, body) {
   const account = await sessionAccount(env, request);
@@ -45,8 +46,13 @@ export default {
         const who = await playerName(env, request, body);
         let code;
         if (path.endsWith('create')) {
-          code = newCode();
-          await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({code, target: Number(body.target) || 21, doubles: !!body.doubles})});
+          // 12-11: a code that is still a live room answers 409 (room.js /init); try another code.
+          for (let tries = 0; ; tries++) {
+            code = newCode();
+            const init = await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({code, target: Number(body.target) || 21, doubles: !!body.doubles})});
+            if (init.ok) break;
+            if (init.status !== 409 || tries >= 4) throw new Error('room init ' + init.status);
+          }
         } else {
           code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (code.length !== 5) deny(400, '방 코드 5자리를 확인해 주세요.');
@@ -119,6 +125,9 @@ export default {
       if (path === '/' || path === '/health') return json(200, {ok: true, service: 'mwg-server'});
       return json(404, {error: 'not found'});
     } catch (error) {
+      // 12-11: unexpected failures (and 5xx such as a missing TICKET_SECRET) leave one structured line in the Worker
+      // log (wrangler tail / Workers Logs) so the cause can be traced; the player still gets a plain message.
+      logError('worker', {method: request.method, path}, error);
       return json(error.status || 500, {error: error.status ? error.message : '요청을 처리하지 못했습니다.'});
     }
   },

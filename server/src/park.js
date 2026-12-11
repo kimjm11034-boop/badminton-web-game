@@ -6,7 +6,7 @@
 // Names, tiers and records come from the account (index.js puts them on the request), never from the client.
 // Sockets use the hibernation API, so an idle park costs nothing; each person rides on their socket's attachment.
 
-const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200, STALE_MS = 90000;
+export const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200, STALE_MS = 90000, SWEEP_GAP_MS = 15000;
 const clean = text => String(text ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, MAX_TEXT);
 const num = (v, lo, hi, d = 0) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
@@ -24,7 +24,10 @@ export class Park {
   async fetch(request) {
     if (request.headers.get('Upgrade') !== 'websocket') return Response.json({people: this.people().length});
     const [client, ws] = Object.values(new WebSocketPair());
-    this.sweep();
+    // 12-11: the sweep reads every socket's ping time, so during a rush of arrivals it runs at most every
+    // SWEEP_GAP_MS - but always before someone would be turned away as full (ghosts must not fill the park).
+    const now = Date.now();
+    if (now - (this.swept ?? 0) >= SWEEP_GAP_MS || this.people().length >= MAX_PEOPLE) this.sweep(now);
     const everyone = this.people();
     this.ctx.acceptWebSocket(ws);
     if (everyone.length >= MAX_PEOPLE) { ws.send(JSON.stringify({t: 'full'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
@@ -61,7 +64,8 @@ export class Park {
   // Clients ping every 25 s (answered by the auto-response, which records the time); when someone joins, anyone
   // silent for 90 s is let go. No alarm, so an idle park still costs nothing.
   sweep(now = Date.now()) {
-    for (const {ws, p} of this.people()) {
+    this.swept = now;
+    for (const {ws, p} of [...this.people()]) {
       if (now - p.since < STALE_MS) continue;
       let last = null; try { last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null; } catch { continue; }
       if (last === null || now - last > STALE_MS) this.leave(ws);

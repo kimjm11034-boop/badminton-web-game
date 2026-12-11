@@ -3,6 +3,7 @@
 #   rooms     - Durable Object per room code    /api/room/*, /ws/room/:code
 #   queue     - one Durable Object for quick match  /api/match/quick, /ws/queue
 #   park      - one Durable Object for the live park lobby  /api/park/enter, /ws/park
+#   limiter   - one small Durable Object per IP for the sign-in / sign-up rate limit (12-11, limiter.js)
 # The website (Vercel) proxies /api/* here so the session cookie stays first-party; game sockets connect directly.
 name = "mwg-server"
 main = "src/index.js"
@@ -29,6 +30,10 @@ class_name = "Queue"
 name = "PARK"
 class_name = "Park"
 
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -40,3 +45,7 @@ new_sqlite_classes = ["Queue"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["Park"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Limiter"]

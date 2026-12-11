@@ -7,7 +7,7 @@
 > - 파일 단위 지도는 [`docs/SYSTEMS.md`](SYSTEMS.md)에 있다. 이 문서는 **기획·설계·로직·서버 연결**을 설명한다.
 > - 작업 이력은 [`docs/motion-lab-task.md`](motion-lab-task.md)에 있다.
 
-최종 갱신: 2026-12-06 (2차)
+최종 갱신: 2026-12-11 (서버 안정화)
 
 ---
 
@@ -94,10 +94,10 @@ flowchart LR
 설계 원칙
 
 - **규칙 코드는 하나.** `game/rules/`를 브라우저(싱글·화면 예측)와 Worker(온라인 판정)가 그대로 같이 쓴다. 규칙을 바꾸면 서버 번들도 바뀐다.
-- **온라인은 서버 판정.** Room Durable Object가 120Hz로 경기를 돌리고 25ms마다 상태를 보낸다. 클라이언트는 입력만 보내고 화면은 보간한다.
+- **온라인은 서버 판정.** Room Durable Object가 120Hz로 경기를 돌리고 초당 60번(`SNAP_MS = 1000/60`, 약 16.7ms) 상태를 보낸다. 클라이언트는 입력만 보내고 화면은 보간한다.
 - **로비와 경기 분리.** 공원(`index.html`)이 경기 화면을 iframe으로 띄우고 `postMessage`로 시작·결과·HUD를 주고받는다.
 - **API는 같은 도메인처럼.** 브라우저는 `/api/*`만 부른다. 배포에서는 Vercel이, 로컬에서는 `dev-server.mjs`가 Worker로 넘긴다. 쿠키가 1st-party로 유지된다.
-- **소켓은 티켓으로.** `/api/...`가 HMAC 서명 티켓(2분 유효)을 주고, 브라우저는 Worker 주소로 WebSocket을 직접 연다(`server/src/tickets.js`).
+- **소켓은 티켓으로.** `/api/...`가 HMAC 서명 티켓(2분 유효)을 주고, 브라우저는 Worker 주소로 WebSocket을 직접 연다(`server/src/tickets.js`). 12-11부터 `TICKET_SECRET`이 없으면 티켓을 만들지도 받지도 않는다(503, Fail-Closed). 로컬은 `npm run dev`가 넘기는 `DEV_INSECURE_TICKETS=1`로만 개발용 고정 키를 쓴다.
 
 ---
 
@@ -107,14 +107,15 @@ flowchart LR
 
 | 무엇 | 명령 | 주소 |
 |---|---|---|
-| Worker(계정·방·대기열·공원) | `cd server && npm run dev` (처음엔 `npm run db:local`) | `http://127.0.0.1:8787` |
+| Worker(계정·방·대기열·공원) | `cd server && npm run dev` (처음엔, 그리고 새 마이그레이션이 생기면 `npm run db:local`) | `http://127.0.0.1:8787` |
 | 웹 서버 + Worker 연결 | `MWG_WORKER=http://127.0.0.1:8787 node dev-server.mjs` | `http://localhost:5173` |
 | 두 번째 웹 서버(선택) | `MOTION_LAB_PORT=5174 MWG_WORKER=… node dev-server.mjs` | `http://localhost:5174` |
 | 휴대폰 확인 | 같은 와이파이에서 PC의 LAN IP:5173 | |
 
 - `MWG_WORKER`가 없으면 `dev-server.mjs`가 `/api/account/*`를 로컬 SQLite(`lobby/accounts.mjs`)로 처리한다. 방·대기열·공원은 Worker가 있어야 한다.
 - `dev-server.mjs`는 **허용 목록** 방식이다. `game/` 아래 런타임 파일은 자동 허용. `lobby/`에 새 파일을 만들면 `dev-server.mjs`와 `tools/build-playtest.mjs` 목록에 추가해야 한다(안 하면 404).
-- Worker의 `ALLOWED_ORIGINS`(`server/wrangler.toml`)에 없는 주소에서 오는 요청은 403이다.
+- Worker의 `ALLOWED_ORIGINS`(`server/wrangler.toml`)에 없는 주소에서 오는 요청은 403이다. Android 에뮬레이터(`http://10.0.2.2:5173`)·휴대폰 LAN IP에서 연 PC 개발 서버도 여기에 없어 공원 입장·계정 요청이 403이다(12-11 확인, 기존 동작 - 화면은 열리지만 라이브 공원·로그인은 안 됨).
+- `npm run dev`(server)는 `wrangler dev --local --port 8787 --var DEV_INSECURE_TICKETS:1`이다. `npx wrangler dev`를 직접 실행하면 이 값이 없어 방·대기열·공원 요청이 503이 된다(의도된 Fail-Closed). `server/.dev.vars`에 `TICKET_SECRET`을 넣어도 된다.
 
 ### 배포
 
@@ -126,6 +127,8 @@ flowchart LR
 | DB | Cloudflare D1 `mwg` | `cd server && npm run db:remote` (새 마이그레이션이 있을 때 **배포 전에**) |
 
 배포 전 확인: `npm test`, `node tools/build-playtest.mjs`, `cd server && npx wrangler deploy --dry-run`.
+
+12-11 서버 안정화를 운영에 올릴 때의 순서(사용자 승인 필요): ① `cd server && npm run db:remote`(0010: `ranked_log` 색인, `ranked_standing`, 트리거) → ② `npx wrangler deploy`(새 Durable Object 클래스 `Limiter`, 마이그레이션 태그 v4가 함께 적용) → ③ `main`. 운영 Worker에는 `TICKET_SECRET`이 설정되어 있다(12-11 `wrangler secret list`로 확인). 0010 없이 새 Worker가 먼저 나가면 `career()`가 없는 테이블을 읽어 계정 화면이 실패한다.
 
 ### Android 앱 (2026-12-08)
 
@@ -345,7 +348,11 @@ sequenceDiagram
   C->>C: applyResult로 같은 계산 → 결과 카드 (게스트는 localStorage에 기록)
 ```
 
-- 등급은 **기록을 처음부터 다시 계산**(`replay`)해서 정한다. 따라서 기록(`ranked_log`)만 있으면 언제든 같은 결과가 나온다.
+- 등급은 **기록을 처음부터 다시 계산**(`replay`)한 것과 같은 값이다. 따라서 기록(`ranked_log`)만 있으면 언제든 같은 결과가 나온다.
+- **누적 스냅샷** (12-11, `server/src/standing.js`, D1 0010): 예전 `career()`는 부를 때마다(me·result·buy·nickname·`/ws/park`·`/ws/room`·`Room.finish`) 그 계정의 `ranked_log` 전부를 읽어 다시 계산했다(기록 수에 비례). 지금은 계정마다 `ranked_standing`에 계산 결과(등급·포인트·last·승패·최고 연승·현재 연승·최근 5경기)와 커서(`last_at`, `last_rowid`)를 두고, 커서 뒤에 새로 생긴 기록만 같은 `applyResult` 순서로 더한다. 읽기는 한 번의 `batch`(계정 이름·스냅샷·커서 뒤 기록)다.
+  - 안전장치: 스냅샷은 캐시일 뿐이다. 커서보다 앞 시각의 기록이 들어오거나(다른 서버의 시계가 늦을 때), `ranked_log`·`ranked_wins`가 수정·삭제되면 트리거가 그 계정의 스냅샷을 지우고 다음 읽기에서 다시 만든다. 저장은 "접은 기록 수 = 지금 DB의 커서까지 기록 수"일 때만 하므로 읽기와 저장 사이에 끼어든 기록도 잃지 않는다.
+  - `until`(월급·싱글 금화의 "그 시각 전" 등급)이 스냅샷 커서보다 앞이면 예전처럼 전체를 다시 계산한다(한 달에 한 번 정도).
+  - 정합성 시험: `tests/server-standing.test.mjs`(무작위 기록 600단계·늦은 기록·레거시 승리·시각 제한에서 예전 계산과 완전히 같은지, 경합 저장, 트리거).
 - 대회 출전 기권: 나간 사람은 목표 점수(15)만큼 진 것으로, 남은 상대 팀은 승리로 기록한다. 같은 팀이 나가서 진 사람은 기록하지 않는다.
 - 12-04 이전 기록(`ranked_wins`)은 승리 1회 = +10P로 다시 계산한다(`legacyEvents`).
 
@@ -391,14 +398,23 @@ sequenceDiagram
   Q-->>B: {t:'matched', code, ticket, ws}
   A->>R: WS /ws/room/CODE?t=
   B->>R: WS /ws/room/CODE?t=
-  R-->>A: hello / lobby / start / state(25ms) / over
+  R-->>A: hello / lobby / start / state(60Hz) / over
   A->>R: input · swing · jump · aim · ping
 ```
 
 - **친구 대전**: `POST /api/room/create`로 방을 만들고 코드(5자리)를 공유한다. 상대는 `POST /api/room/join {code}`로 들어온다. 둘 다 신청서를 제출(ready)하면 시작한다.
 - **대회 출전**: 대기열 이름은 15점 공원 대회 `park-15`, 21점 기본 `global`이다. 단식은 2명, 복식은 4명(20초 뒤 2~3명이면 AI가 채움). **기기 구분 없이** 웹과 모바일이 함께 매칭된다.
 - 스냅샷 크기 (12-06 최적화): 상태 메시지의 숫자는 소수 4자리(0.1mm·0.1ms)로 줄여 보낸다(`room.js` `round4`). 복식 랠리 기준 1.5KB → 1.1KB 정도다.
-- 서버 시뮬레이션: `TICK = 1/120`, 스냅샷 `SNAP_MS = 25`. 서버는 클라이언트 위치를 속도 검사 후 받아들인다(내 화면은 즉시 반응). 스윙에는 보였던 시각을 실어 보내고, 서버가 그 시각의 콕으로 판정한다(지연 보정).
+- 서버 시뮬레이션: `TICK = 1/120`, 스냅샷 `SNAP_MS = 1000/60`(12-07부터 60Hz). 서버는 클라이언트 위치를 속도 검사 후 받아들인다(내 화면은 즉시 반응). 스윙에는 보였던 시각을 실어 보내고, 서버가 그 시각의 콕으로 판정한다(지연 보정).
+- **스냅샷 인코딩** (12-11): 숫자 반올림(소수 4자리)을 스냅샷을 만들 때 하고 `JSON.stringify`를 replacer 없이 부른다(`room.js` `r4`·`pick`·`stateMessage`). 보내는 바이트는 예전과 **완전히 같다**(`tests/server-room.test.mjs`가 경기 전체를 비교). 인코딩 시간은 복식 상태 기준 21.1µs → 8.0µs(2.6배, 방 하나 초당 1.27ms → 0.48ms CPU).
+- **입력 검증** (12-11, `room.js`, 수치는 `game/screen/match.js`의 대시와 같음):
+  - 대시: `boost > 1`은 서버가 본 대시 창(0.3초 + 여유 0.1초) 안에서만 받는다. 다음 대시는 0.55초 − 0.1초 뒤부터(`dashBoost`). 창이 지난 boost는 루프가 1로 되돌린다(끝 신호를 안 보내는 클라이언트). **한계(12-11 시뮬레이션)**: 창 0.4초·간격 0.45초라 boost 2.2를 계속 보내면 시간의 약 89%를 대시로 받는다. 이동 속도 7.4 → 6.9m/s로만 줄었다(정상 대시 약 4.1m/s). 개선안은 아래 '미결 제안' E.
+  - 위치: 예전 검사(이동 가능 거리 + 0.6m)는 그대로 두고, 받아들인 보정을 벡터로 더해 1초에 걸쳐 사라지게 한 합이 1m(`LEAD_CAP`)를 넘는 부분은 적용하지 않는다(`leadStep`). 진짜 클라이언트는 출발할 때 앞서고 멈출 때 돌려주므로 합이 작고, 위치를 앞으로만 속이면 쌓인다. **한계(12-11 시뮬레이션, 처음 적은 '약 1m/s 이하'는 틀림)**: 좌우로 방향을 바꾸며 속이면 합이 계속 되돌아가 거의 막지 못한다. 0.55m 앞 위치 위조는 7.7 → 6.6m/s(정상 3.35m/s), 위조와 상시 boost를 함께 쓰면 11.2 → 9.8~10.1m/s. 80ms 지연의 정상 클라이언트도 보정이 가끔 잘려(10초에 45회) 서버와의 위치 차이 최대값이 0.94 → 1.29m로 늘 수 있다. 개선안은 '미결 제안' E.
+  - 스윙: `at`이 미래이거나 2초보다 과거면 지금 시각으로(최대 지연 보정을 공짜로 받지 못함), 같은 선수의 앞 스윙보다 이르면 그 시각으로(`swingTime`). 80ms보다 가까운 연속 스윙은 버린다.
+  - 메시지: 자리마다 초당 240개를 넘으면 버린다(144Hz 화면도 약 150개).
+- **방 정리** (12-11): `/init`은 아직 살아 있는 방(대기·경기 중)이면 409를 돌려주고 Worker·대기열이 다른 코드로 다시 시도한다. 끝난 방을 다시 쓰면 자리·경기·결과·타이머를 모두 비운다(`reset`). Durable Object 알람: 시작 안 한 방은 10분 뒤(사람이 접속해 있는 친구 방 로비는 최대 30분), 끝난 방은 5분 뒤 저장소·메모리를 지운다. 경기 중인 방은 끊지 않는다. 경기가 끝나면 끊긴 자리의 재접속 타이머도 바로 해제한다(끝난 뒤 60초 동안 `leave`가 끝난 방에 들어오던 문제).
+- **경기 중 코트 수** (12-11): 방이 시작·종료 때와 120초마다(예전 20초) 대기열 `global`에 알린다. 대기열은 300초 동안 소식이 없는 코트를 뺀다. 방마다 집중되던 보고 요청이 6분의 1이 된다.
+- **빠른 대전 매칭** (12-11): 묶은 사람을 대기열에서 잠시 빼 두고 방 `/init`과 입장권이 모두 성공해야 `matched`를 보낸다. 실패하면 같은 순서로 맨 앞에 돌려놓는다(그 사이 나간 사람은 빼고). 같은 종류의 매칭은 한 번에 하나만 돈다(같은 사람이 두 방에 묶이지 않음).
 - **점수판** (12-06): 경기 중 왼쪽 위 점수판이 커졌다. 온라인(친구 대전·대회 출전)에서는 "우리/상대" 대신 닉네임을 쓴다. 복식은 첫 줄 "내 닉네임 / 파트너 닉네임", 둘째 줄 "상대1 / 상대2", 단식은 "내 닉네임" / "상대 닉네임"이다. 빈 자리는 "AI", 경기 중 나간 자리는 "AI 급수"로 바뀐다. 좌석 번호로 팀을 나눈다(`seat>>1`이 팀, 파트너는 `seat^1`). 코드는 `match.js` `roster`·`scoreNames()`(`lobby`·`left` 메시지에서 갱신), 긴 이름은 말줄임(…)으로 줄인다. 오프라인 게임은 그대로 "우리/상대"다. 모바일은 파워 게이지를 점수판 아래로 내렸고(12-08부터 세로 화면은 오른쪽 가운데 세로 게이지, 4절 '휴대폰 화면'), 서브 안내 같은 문구(`#match-hud`)는 웹처럼 화면 아래 가운데에 둔다(세로 화면은 조작 버튼 위).
 - 결과: 계정 플레이어는 `online_results`에 기록한다. 대회 출전이면 `ranking_log`(랭킹 급수, 7절)에도 기록한다. 방의 급수(`X-Player-Rank`, AI 자리 평균 급수, 금화 급수 차)는 랭킹 급수다. 손님은 0으로 계산하고 명단에 `guest: true`(화면에 '손님').
 - **AI 실력** (12-06): 빈 자리와 대신 들어가는 AI는 방에 있는 사람들 급수의 **평균**(반올림, `Room.averageRank`)으로 경기한다. 예전에는 B조 고정이었다.
@@ -465,6 +481,8 @@ flowchart LR
 - 렌더: three.js 직교 카메라 오버레이. **InstancedMesh**를 써서 묶음마다 draw call 1번이다(선수 4묶음 + 그림자, 최대 256명). 매 프레임 그리고 프레임을 건너뛰지 않는다. 픽셀 비율은 최대 1.5다.
 - DOM: 클릭 영역·이름표는 `transform`으로만 움직인다. 화면 크기는 리사이즈 때만 다시 잰다. 휴대폰 세로 화면은 좁아서 내 이름표만 보인다.
 - 서버: 하이버네이션 WebSocket을 써서 접속자가 가만히 있으면 비용이 없다. 클라이언트가 25초마다 보내는 `ping`에는 서버가 깨지 않고 자동으로 `pong`을 응답한다. 3초에 6개를 넘는 메시지는 버리고 `slow`를 돌려준다. 최대 200명이다.
+- `Park.sweep` (12-11): 입장이 몰릴 때 매번 모든 소켓을 읽지 않도록 15초에 한 번만 돈다. 단, 공원이 가득 찼을 때는 항상 먼저 돌려 유령 접속자 때문에 `full`이 나지 않게 한다.
+- 200명을 넘길 때의 채널 나누기는 아직 설계(제안) 단계다. 아래 '미결 제안' 참고.
 
 ### 동시 접속과 부하 시험 (12-06)
 
@@ -474,6 +492,7 @@ flowchart LR
 - 공원 연결(`park-live.js`): 60초 넘게 아무 응답이 없으면 닫고 다시 붙는다. 끊긴 동안 인터넷이 돌아오거나 탭으로 돌아오면 대기 시간을 건너뛰고 바로 다시 붙는다.
 - 부하 시험: 서버를 켠 뒤 `node tools/load-test.mjs --park 100 --rooms 25 --seconds 30`. 공원에 손님 N명을 넣어 입장 시간을 재고, 복식 친구 방 R개(방마다 4명)가 입력을 초당 30번 보내는 동안 각자 받는 스냅샷 간격을 잰다. 계정은 만들지 않는다.
 - 재접속 추가 뒤 다시 잰 결과 (12-06 2차): 공원 100명 모두 입장(p95 0.59초), 방 25개·100명 모두 시작, 스냅샷 초당 41.9회, 간격 p50 23ms · p99 50ms · 최대 83ms, 100ms 넘는 끊김 0회. 3D 경기 화면을 띄운 브라우저를 같은 컴퓨터에서 함께 돌리면 수치가 크게 나빠지므로 시험할 때는 닫는다.
+- 12-11 서버 안정화 전후 (같은 PC, 공원 100명·복식 방 25개·30초, 개선 전 코드(`staging f5fa77b`)를 8789에 함께 띄워 번갈아 측정, 출력에 `errorRate` 추가): 개선 전 3회 스냅샷 초당 56.6/56.1/54.9, 간격 p50 17.9/18.8/19.2ms, p99 37.6/33.4/35.8ms, 평균 1,244/1,231/1,241B, 오류 0 · 개선 후 3회 58.9/55.7/52.9, p50 18.0/18.9/19.6ms, p99 28.8/34.5/41.3ms, 1,240/1,224/1,241B, 오류 0. **종단 수치 차이는 측정 잡음 범위**다(로컬은 방 25개가 한 프로세스를 나눠 씀). 바이트는 같아야 정상(인코딩이 바이트 동일). 효과는 마이크로 측정에서 보인다: 스냅샷 인코딩 21.1µs → 8.0µs(2.6배).
 - 결과 (12-06, 로컬 `wrangler dev` 한 프로세스): 공원 100명 모두 입장(입장 p95 0.5초). 방 25개·100명 모두 시작, 스냅샷 초당 41.6회, 간격 p50 29ms · p99 49ms · 최대 78ms, 100ms 넘는 끊김 0회. 두 배(공원 200명·방 50개·200명)에서도 모두 시작했지만, 방 50개가 한 프로세스를 나눠 써서 초당 31회로 줄었다. 운영 환경에서는 방마다 따로 실행된다.
 
 ### 시뮬레이션(가짜 유저)
@@ -513,6 +532,8 @@ sequenceDiagram
 | 금화 · 산 품목 (12-09) | 없음(경기 뒤 "로그인하면 ○○금화"만 표시) | D1 `gold_log`(잔액 = 합계), `owned_items` |
 
 - 로그인 세션: 쿠키 `astra_session`(30일, 마스터는 1년). 비밀번호는 PBKDF2-SHA256 10만 회로 저장한다.
+- **로그인·가입 횟수 제한** (12-11): IP마다 10분에 25번. 1단은 Worker 메모리(`throttle`, 바로 답하지만 Worker 인스턴스마다 따로 세고 재시작하면 0), 2단은 IP마다 하나인 Durable Object `Limiter`(`server/src/limiter.js`, 모든 인스턴스가 같은 수를 봄, 창이 끝나면 알람이 저장값을 지움). Limiter가 응답하지 않으면 1단만으로 계속한다(로그 `{"at":"limiter"}`). 대규모 공격은 Cloudflare 대시보드 **Security → WAF → Rate limiting rules**에서 `/api/account/login`·`/api/account/register` POST를 IP당 분당 20회 정도로 막는 규칙을 더 두는 것을 권한다(무료 플랜은 규칙 1개, 설정은 소유자 작업).
+- **가입 경합** (12-11): 이미 쓰는 아이디는 비밀번호 해시 전에 409. 두 가입이 동시에 같은 닉네임으로 확인을 통과해도, INSERT는 `ON CONFLICT(name) DO NOTHING`이라 닉네임 유일 색인 위반이 그대로 나고 "이미 사용 중인 닉네임입니다."(409)로 답한다(예전에는 "아이디" 메시지로 잘못 나감). `lobby/accounts.mjs`도 같다.
 - **로그인 유지** (12-06, 사용자 "각 유저들 로그인 저장"): 로비가 열릴 때마다 부르는 `GET /api/account/me`가 세션 기한을 다시 30일(마스터 1년)로 늘리고 쿠키를 새로 보낸다(하루 한 번까지). 한 달에 한 번 이상 들어오는 사람은 그 기기에서 다시 로그인할 일이 없다. 로그인 기록은 계정마다 최근 20회가 `logins`에 남는다. 만료된 세션은 로그인할 때마다 지운다(`sessions(expires)` 색인, 0006).
 - **아이디와 닉네임** (12-06): 아이디(`accounts.name`)는 로그인과 저장 데이터 키에만 쓰고, 다른 사람에게 보이는 이름은 닉네임(`accounts.nickname`)이다.
   - 규칙(`game/rules/nickname.js`): 한글·영문·숫자·밑줄 2~12자, 대소문자 구분 없이 **중복 불가**(DB 유일 인덱스). `게스트…`, `코치님`, `파트너`, `아우라` 같은 게임이 쓰는 말은 금지.
@@ -600,7 +621,7 @@ sequenceDiagram
 
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
-| `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트 |
+| `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트(방이 시작·종료·120초마다 보고, 300초 지나면 제외) |
 | `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
@@ -625,6 +646,7 @@ sequenceDiagram
 | `/ws/queue?mode=&target=&t=` | Queue DO(`global`/`park-15`) | `"ping"` | `matched {code, ticket, ws}`, 대기 상태 |
 | `/ws/park?t=&device=&rank=&points=` | Park DO(`main`) | `chat`, `challenge`, `reply`, `"ping"` | `welcome`, `join`, `leave`, `chat`, `challenge`, `reply`, `slow`, `full`, `"pong"` |
 
+- 오류 응답과 로그 (12-11): 예상하지 못한 실패와 5xx는 Worker 로그(`wrangler tail`, Workers Logs)에 JSON 한 줄을 남긴다. 예: `{"at":"worker","method":"POST","path":"/api/park/enter","status":503,"error":"TICKET_SECRET is not set"}`. 계정 API는 `"at":"accounts"`, 매칭 실패는 `"queue.match"`, 스냅샷 저장 실패는 `"standing.save"`. 플레이어에게는 예전처럼 짧은 한국어 문구만 간다. 4xx(`deny`)는 로그를 남기지 않는다.
 - 모든 소켓은 `ALLOWED_ORIGINS` 검사와 서명 티켓 검사를 거친다(경기 재접속 `?resume=`만 티켓 대신 그 자리의 비밀 키를 방이 확인한다). 이름·계정·등급은 **티켓/서버 기록**에서 오고 클라이언트 값을 믿지 않는다. 게스트의 공원 등급만 브라우저 값을 표시용으로 쓴다.
 
 ### Durable Object (`server/wrangler.toml`)
@@ -634,6 +656,7 @@ sequenceDiagram
 | `ROOMS` | `Room` | 방 코드마다 1개 | v1 |
 | `QUEUE` | `Queue` | `global`, `park-15` | v2 |
 | `PARK` | `Park` | `main` | v3 |
+| `LIMITER` | `Limiter` | IP마다 1개(`auth:<IP>`), 창이 끝나면 저장값 삭제 | v4 (12-11) |
 
 ### D1 테이블 (`server/migrations/`)
 
@@ -645,8 +668,9 @@ sequenceDiagram
 | `ranked_wins` | account, match, rank, at | 12-04 이전 승리 기록 | 0001 |
 | `player_data` | account, data(JSON), updated | 설정·장비 | 0001 |
 | `online_results` | room, account, won, score, at | 온라인 전적 | 0001 |
-| `ranked_log` | account, match, rank, won, at, margin | 싱글 급수 기록(싱글 정규전 `match`=경기 id). 12-11에 예전 대회 출전 행(`tour:…`)은 지움 | 0002, 0003, 0009 |
+| `ranked_log` | account, match, rank, won, at, margin | 싱글 급수 기록(싱글 정규전 `match`=경기 id). 12-11에 예전 대회 출전 행(`tour:…`)은 지움. 색인 `ranked_log_owner_at(account, at)` | 0002, 0003, 0009, 0010 |
 | `ranking_log` | account, room, won, margin, at | 랭킹 급수 기록(대회 출전, 방마다 한 줄) | 0009 |
+| `ranked_standing` | account, rank, points, last, wins, losses, best, streak, recent, legacy, logs, last_at, last_rowid | 싱글 급수 누적 스냅샷(캐시, 지워도 다시 만들어짐). 트리거 6개가 오래된 기록이 바뀌면 지움 | 0010 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
 | `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
 | `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, buy, rename | 0008 |
@@ -654,12 +678,24 @@ sequenceDiagram
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
+### 미결 제안 (2026-12-11, 사용자 승인 대기 · 구현 안 함)
+
+| 제안 | 지금 | 바꾸면 | 바뀌는 곳 |
+|---|---|---|---|
+| A. 스냅샷 델타 전송 | 매 스냅샷이 전체 상태(평균 약 1.2KB × 60/s × 인원) | 점수·서브·페이즈·`lastShot` 등 드물게 바뀌는 값은 바뀔 때만 보내고, 나머지만 매번 보냄(대역폭 약 30~40% 감소 예상, 측정 필요) | `room.js` + `game/online/online.js`·`match.js`(클라이언트가 이전 값을 이어 붙임). 배포 시 구버전 탭과 프로토콜 호환 처리 필요 |
+| B. 서버 측 RTT로 지연 보정 상한 | 스윙의 `at`은 서버가 범위만 검사(최대 0.25초 되감기를 누구나 주장 가능) | 서버가 `{t:'sping'}`을 보내고 클라이언트가 즉시 되돌려 서버가 RTT를 잼 → 되감기 상한 = 측정 RTT + 여유 | `room.js` + `online.js`(응답 한 줄) |
+| C. 공원 채널 나누기 | Park DO `main` 하나, 200명에서 `full` | `/api/park/enter`가 `main`이 차면 `main-2`… 로 보내고 ws 주소를 `/ws/park/2`처럼 경로로 돌려줌(클라이언트 변경 없음). 단, **다른 채널 사람은 서로 안 보임** - 기획 결정 필요 | `index.js`, `park.js`(인원 조회) |
+| E. 이동 검증 교체 (12-11 시뮬레이션) | 위 '한계' 참고. 위조 이득이 거의 남음 | 대시: boost 상한을 클라이언트와 같은 사인 곡선(+0.2)으로, 다음 대시는 창 시작부터 0.5초 뒤. 위치: `leadStep` 대신 '주장한 이동 경로 길이 ≤ 서버가 허락한 거리(걷기 속도 × 허락한 boost × 신발 1.07, 0.25~2초 전 기준) + 0.35m'일 때만 위치 보정을 받음. 시뮬레이션(10초, 개선 전 → 지금 → 개선안): 위치 위조 7.7 → 6.6 → 3.5m/s, 상시 boost 7.4 → 6.9 → 5.0, 둘 다 11.2 → 9.8 → 5.5, 정상 클라이언트(80·200ms) 보정 거절 0회 | `room.js`만. 서버 시뮬레이션 기준이라 실제 기기 확인 필요 |
+| F. 빠른 대전 이탈자 처리 | 방을 만드는 사이에 한 명이 나가도 남은 사람에게 `matched`를 보냄 → 단식이면 혼자 방에 들어가 24초 뒤 취소 | 단식 묶음에서 누가 나갔으면 남은 사람을 대기열 맨 앞으로 되돌림(복식은 2명 이상이면 진행) | `queue.js` |
+| D. 개발 서버 출처 허용 | 에뮬레이터 `10.0.2.2:5173`·폰 LAN IP에서 연 PC 개발 서버는 API가 403 | 로컬 `npm run dev`에만 `--var ALLOWED_ORIGINS:...`로 개발 주소를 더함(운영 목록은 그대로) | `server/package.json` |
+
 ---
 
 ## 12. 변경 이력
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-11 | Claude | 서버 안정화(사용자 지시 1~4단계, `origin/main` `2c1a7a8` 기준 통합): 티켓 Fail-Closed·HMAC verify, 구조화 오류 로그, 가입 닉네임 경합 409, 대기열 `/init` 실패 시 복구·중복 매칭 방지, 방 `/init` 초기화·살아 있는 방 409·알람 정리·종료 시 재접속 타이머 해제, `career()` 누적 스냅샷(D1 0010, `standing.js`), 스냅샷 인코딩 2.6배(바이트 동일), 코트 보고 120초, 대시·위치·스윙·메시지 검증, 분산 로그인 제한(`Limiter` DO, v4), 공원 sweep 15초 간격. 운영 반영 전 `npm run db:remote` 필요(3절). 미배포 |
 | 2026-12-11 | Claude | 경제 조정·랭킹 시즌(사용자): 싱글 금화 40+2×차/10+0.5×점수·하루 1,000, 대회 200+8×차/60+3×점수. 급수 혜택 켬(승급 축하금은 계정당 한 번). 시즌 2개월(2027-01-01 시즌 1, 그 전 프리시즌), 시즌 끝 한 급수 강등·0P, 시즌 보상 금화(4판 이상), 급수 보상은 이번·지난 시즌 최고 급수 기준. 월급은 따로. 마이그레이션 없음 |
 | 2026-12-11 | Claude | 운영 배포(사용자 지시): 원격 D1 0009(삭제 대상 예전 대회 행 0건) → Worker Version `a6579dc4` → main `977b9c5`. 운영 PC·휴대폰 공원 실패 요청 0, 손님 배지 '손님' 확인 |
 | 2026-12-11 | Claude | 랭킹 급수(사용자): 대회 출전 전용 공개 급수 `game/rules/ladder.js`(올라갈수록 승리 포인트↓ 패배↑, 승급 보호 3판), D1 0009(`ranking_log`, 예전 대회 기록 삭제). 프로필·배너·공원·방·상점 잠금·금화 급수는 랭킹, 싱글 급수는 AI 대전 전용(본인만). 운영 반영 전 `npm run db:remote` |

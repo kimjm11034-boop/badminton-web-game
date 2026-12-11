@@ -1,7 +1,8 @@
 // Accounts on Cloudflare D1 - the same API as lobby/accounts.mjs (me, register, login, logout, result) plus
 // `data`, the player's saved settings / tutorial calibration / achievements (12-02).
 // Passwords: PBKDF2-SHA256 (Workers' WebCrypto; 100k iterations is the platform maximum), per-account salt.
-import {tiers, replay, rankedRecord, legacyEvents} from '../../game/rules/ranks.js';
+import {tiers} from '../../game/rules/ranks.js';
+import {career} from './standing.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
 import {replayLadder} from '../../game/rules/ladder.js';
@@ -20,16 +21,39 @@ async function derive(password, salt) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   return hex(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 100000}, key, 256));
 }
+// SQLite / D1: "UNIQUE constraint failed: accounts.nickname" (the accounts_nickname index, migration 0005).
+export const uniqueNickname = e => /UNIQUE constraint failed: accounts\.nickname/i.test(String(e?.message ?? e));
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 export const deny = (status, message) => { throw Object.assign(new Error(message), {status}); };
+// 12-11: one JSON line per server-side failure (no status, or 5xx) for `wrangler tail` / Workers Logs. Expected
+// refusals (4xx from deny) are not logged. `config` is the operator-facing cause of a configuration 503.
+export function logError(at, fields, error) {
+  if (error?.status && error.status < 500) return;
+  console.error(JSON.stringify({at, ...fields, status: error?.status || 500, error: error?.config || error?.message || String(error),
+    stack: error?.status ? undefined : String(error?.stack || '').split('\n').slice(1, 4).map(s => s.trim()).join(' | ')}));
+}
 export const json = (status, value, headers = {}) => new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers}});
 
+// Sign-in / sign-up attempts: 25 per IP per 10 minutes.
+// Layer 1 (this isolate's memory) answers at once but each Worker isolate has its own count, and a restart clears it.
+// Layer 2 (12-11) is shared by every isolate: the Limiter Durable Object for this IP (limiter.js). If the limiter
+// cannot be reached the request goes on (layer 1 still applies) - see DEVELOPER_GUIDE 10절 for the WAF rule on top.
+const AUTH_LIMIT = 25, AUTH_WINDOW_MS = 600000;
 const attempts = new Map();
 function throttle(ip) {
   const now = Date.now();
   for (const [k, e] of attempts) if (e.until <= now) attempts.delete(k);
-  const u = attempts.get(ip) ?? {count: 0, until: now + 600000}; attempts.set(ip, u);
-  if (++u.count > 25) deny(429, '잠시 후 다시 시도해 주세요.');
+  const u = attempts.get(ip) ?? {count: 0, until: now + AUTH_WINDOW_MS}; attempts.set(ip, u);
+  if (++u.count > AUTH_LIMIT) deny(429, '잠시 후 다시 시도해 주세요.');
+}
+async function sharedThrottle(env, ip) {
+  if (!env.LIMITER) return;
+  let verdict = null;
+  try {
+    const r = await env.LIMITER.get(env.LIMITER.idFromName('auth:' + ip)).fetch('https://limiter/hit', {method: 'POST', body: JSON.stringify({limit: AUTH_LIMIT, windowMs: AUTH_WINDOW_MS})});
+    verdict = await r.json();
+  } catch (e) { console.error(JSON.stringify({at: 'limiter', error: e.message})); return; }
+  if (!verdict.ok) deny(429, '잠시 후 다시 시도해 주세요.');
 }
 export function sessionToken(request) {
   return (request.headers.get('Cookie') || '').split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
@@ -40,22 +64,8 @@ export async function sessionAccount(env, request) {
   // `name` here is what other players see: the nickname.
   return row ? {id: row.id, name: displayName(row)} : null;
 }
-export async function career(env, account, until = Number.MAX_SAFE_INTEGER) {
-  // Wins recorded before 12-04 (ranked_wins), then every ranked result in order (ranked_log) - see ranks.js replay.
-  // `until` (12-09, monthly salary): only results before that time.
-  const wins = tiers.map(() => 0);
-  // 12-06 (optimisation): the three reads go out together (one wait instead of three in a row).
-  const [{results}, {results: log}, owner] = await Promise.all([
-    env.DB.prepare('SELECT rank, count(*) AS n FROM ranked_wins WHERE account = ? GROUP BY rank').bind(account).all(),
-    env.DB.prepare('SELECT rank, won, margin FROM ranked_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
-    env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
-  for (const r of results) if (tiers[r.rank]) wins[r.rank] = r.n;
-  const events=[...legacyEvents(wins), ...log.map(e => ({rank: e.rank, won: !!e.won, margin: e.margin ?? undefined}))];
-  const standing = replay(events);
-  // Master accounts are 국가대표 (user 12-06).
-  if (isMaster(owner?.name)) Object.assign(standing, {rank: tiers.length - 1, points: 100});
-  return {standing, record: rankedRecord(events)};
-}
+// career() lives in standing.js (12-11: snapshot + rows since, instead of replaying the whole log on every call).
+export {career};
 // 랭킹 급수 (12-11): the public tier from tournament games only (game/rules/ladder.js). Masters are 국가대표 here too.
 export async function ladder(env, account, until = Number.MAX_SAFE_INTEGER) {
   const [{results: log}, owner] = await Promise.all([
@@ -188,7 +198,8 @@ export async function handleAccount(request, env, action) {
       else await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run();
       return json(200, {user: await profile(env, session.account)});
     }
-    throttle(request.headers.get('CF-Connecting-IP') || 'local');
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
+    throttle(ip); await sharedThrottle(env, ip);
     const data = await readJson(request);
     const name = typeof data?.name === 'string' ? data.name.trim().normalize('NFC') : '', password = data?.password;
     if (!/^[가-힣a-zA-Z0-9_]{2,20}$/u.test(name) || typeof password !== 'string' || password.length < minPassword(name) || password.length > 128)
@@ -201,11 +212,22 @@ export async function handleAccount(request, env, action) {
       if (await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first()) deny(409, '이미 사용 중인 닉네임입니다.');
     }
     let account = await env.DB.prepare('SELECT * FROM accounts WHERE name = ?').bind(name).first();
+    // A taken ID is refused before the (deliberately slow) password hash.
+    if (registering && account) deny(409, '이미 사용 중인 아이디입니다.');
     const salt = registering ? random(16) : account?.salt ?? '0'.repeat(32);
     const verifier = await derive(password, salt);
     if (!registering && (!account || !same(verifier, account.verifier))) deny(401, '아이디 또는 비밀번호를 확인하세요.');
     if (registering) {
-      const ins = await env.DB.prepare('INSERT INTO accounts(name, salt, verifier, created, nickname) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING').bind(name, salt, verifier, now, nickname).run();
+      // 12-11 (race): two sign-ups at once can pass the checks above together. Only an ID clash is "nothing to do"
+      // (ON CONFLICT(name)); a nickname clash still raises the accounts_nickname UNIQUE error and gets its own 409
+      // (it used to be swallowed by a bare ON CONFLICT DO NOTHING and reported as a taken ID).
+      let ins;
+      try {
+        ins = await env.DB.prepare('INSERT INTO accounts(name, salt, verifier, created, nickname) VALUES(?,?,?,?,?) ON CONFLICT(name) DO NOTHING').bind(name, salt, verifier, now, nickname).run();
+      } catch (e) {
+        if (uniqueNickname(e)) deny(409, '이미 사용 중인 닉네임입니다.');
+        throw e;
+      }
       if (!ins.meta.changes) deny(409, '이미 사용 중인 아이디입니다.');
       account = {id: ins.meta.last_row_id};
     }
@@ -218,7 +240,7 @@ export async function handleAccount(request, env, action) {
     ]);
     return json(registering ? 201 : 200, {user: await profile(env, account.id)}, cookie(fresh, age));
   } catch (error) {
-    if (!error.status) console.error('accounts:', error.message);
+    logError('accounts', {action, method: request.method}, error);
     return json(error.status || 500, {error: error.status ? error.message : '계정 요청을 처리하지 못했습니다.'});
   }
 }

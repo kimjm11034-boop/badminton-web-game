@@ -53,7 +53,9 @@ const t0 = performance.now();
 const rooms = await Promise.all(Array.from({length: ROOMS}, (_, r) => room(r).catch(e => [{error: e.message}])));
 const players = rooms.flat(), gaps = players.flatMap(x => x.gaps || []).sort((a, b) => a - b);
 const late = gaps.filter(g => g > 100).length;
-console.log('rooms', JSON.stringify({rooms: ROOMS, players: players.length, started: players.filter(x => x.started).length, errors: players.filter(x => x.error).length,
+const roomErrors = players.filter(x => x.error).length;
+// 12-11: errorRate = players whose room could not be made, joined or connected / all players.
+console.log('rooms', JSON.stringify({rooms: ROOMS, players: players.length, started: players.filter(x => x.started).length, errors: roomErrors, errorRate: +(roomErrors / Math.max(1, players.length)).toFixed(3),
   snapshotsPerSecond: +(players.reduce((s, x) => s + (x.states || 0), 0) / players.length / SECONDS).toFixed(1),
   gapMs: {p50: +pct(gaps, .5).toFixed(1), p95: +pct(gaps, .95).toFixed(1), p99: +pct(gaps, .99).toFixed(1), max: +gaps.at(-1)?.toFixed(1)}, gapsOver100ms: late,
   avgSnapshotBytes: Math.round(players.reduce((s, x) => s + (x.bytes || 0), 0) / Math.max(1, players.reduce((s, x) => s + (x.states || 0), 0))), seconds: Math.round((performance.now() - t0) / 1000)}));

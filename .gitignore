@@ -113,6 +113,7 @@ __pycache__/
 !/tools/extend-park-sky.py
 !/tools/render-door-portrait.py
 !/tests/*.test.mjs
+!/tests/d1-sqlite.mjs
 
 # 12-07: player model with compressed animation (game/assets is already allowed) and its test
 !/tests/player-compressed.test.mjs

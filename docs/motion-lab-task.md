@@ -2633,3 +2633,28 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 위험: 운영에서 혜택을 켜면 랭킹 역대 최고 급수까지의 승급 축하금이 나간다(지금 모두 초심이라 지급 0).
 - 운영 반영(사용자 승인 필요): Worker 배포 → main. writer: Claude.
 - 다음: 일일·주간 미션(서버 기록·화면 PC/모바일 따로).
+
+## 2026-12-11 서버 최적화·안정화 1~4단계 (Claude, 사용자 지시)
+
+- 기준선: `origin/staging` `f5fa77b`(금화 포함). 워크트리 브랜치 `kimjm11034-boop/server-stabilization`은 커밋이 없어서 `405f161`에서 `f5fa77b`로 옮긴 뒤 작업(금화가 `accounts.js`·`room.js`를 이미 바꿔 충돌 방지). 문서 기준: DEVELOPER_GUIDE·SYSTEMS·APP.
+- 0단계 환경: 로컬 D1 마이그레이션, Worker 8787(`npm run dev`), 웹 5173(`MWG_WORKER`), `/m/`·`?device=touch` 200, 에뮬레이터 `shuttle` + 테스트 앱(서버 `http://10.0.2.2:5173`) 공원 표시 확인.
+- 변경 파일: `server/src/{tickets,index,accounts,queue,room,park}.js`, 새 `server/src/standing.js`·`server/src/limiter.js`, 새 `server/migrations/0009_ranked_standing.sql`, `server/wrangler.toml`(LIMITER, v4), `server/package.json`(dev 플래그), `lobby/accounts.mjs`(가입 경합 동일 처리), `tools/load-test.mjs`(errorRate), 테스트 `tests/server-{standing,room,queue,security}.test.mjs`·`tests/d1-sqlite.mjs`·`tests/tour-rank.test.mjs`(가짜 DB batch), `.gitignore`, 문서 3개.
+- 검증:
+  - `npm test` 160/160(기존 136 + 신규 24). 변이 확인: 스냅샷 저장 조건·가입 `ON CONFLICT(name)`을 되돌리면 해당 시험이 실패.
+  - `cd server && npx wrangler deploy --dry-run` 통과(바인딩 ROOMS·QUEUE·PARK·LIMITER·DB).
+  - 로컬 D1에 0009 적용(트리거 6개 생성). 실제 로컬 스택 통합 점검: 동시 가입 201/409("이미 사용 중인 닉네임입니다."), 싱글 결과 6회 등급·포인트·전적과 `ranked_standing.logs=6`, 방 만들기·참가, 대기열 두 명 같은 방, `lobby/status`.
+  - dev 플래그 없이 Worker를 띄우면 `/api/park/enter`·`/ws/park` 503 + 로그 `{"at":"worker",...,"error":"TICKET_SECRET is not set"}`.
+  - 운영 Worker `wrangler secret list`에 `TICKET_SECRET` 있음(읽기만).
+  - 부하 시험 전후(DEVELOPER_GUIDE 9절): 종단 수치는 잡음 범위, 스냅샷 인코딩 2.6배 빠름(바이트 동일).
+- 발견(기존 문제, 고치지 않음): 에뮬레이터·폰 LAN IP에서 연 PC 개발 서버의 API가 `ALLOWED_ORIGINS` 때문에 403(개선 전 로그에도 있음). 제안 D.
+- 안 한 것 / 제안(승인 대기): A 스냅샷 델타 전송, B 서버 RTT 기반 지연 보정 상한, C 공원 채널 나누기, D 개발 서버 출처 허용 - DEVELOPER_GUIDE 11절 '미결 제안'. WAF 규칙 설정(소유자 작업).
+- 커밋·배포 안 함(사용자 지시 대기). 운영 반영 순서: `npm run db:remote`(0009) → `wrangler deploy` → main.
+- 실행 중: Worker 8787, 웹 5173, 에뮬레이터. writer: Claude(이 워크트리).
+
+### 2026-12-11 (2) 문제점 시뮬레이션 (Claude, 사용자 지시 "여러 방향으로 돌려서 정리")
+
+- 방법: ① 프로세스 안 시뮬레이션 - 개선 전(`staging f5fa77b`)·지금·개선안 Room/Queue에 같은 클라이언트 행동(실제 경기 규칙, 60Hz 루프, 10초) ② 로컬 Worker 3개(8789 개선 전, 8790 지금+dev 키, 8788 지금+시크릿 없음) 대상 네트워크 시나리오. 스크립트는 세션 임시 폴더(`sim-room.mjs`, `sim-net.mjs`), 저장소 밖.
+- 고쳐진 것 확인: 시크릿 없는 배포에서 위조 입장권으로 계정 사칭(개선 전 성공 → 503), 방 `/init` 실패 시 대기자 2명 증발(→ 복구 후 매칭), 끝난 경기의 재접속 타이머가 `left`를 보내 자리 삭제(→ 없음), 끝난 방 재사용 시 이전 자리·`over`·`recorded`가 남아 방이 못 쓰임(→ 초기화), 코드 충돌 시 진행 중 방 설정이 바뀜(→ 409), 안 쓴 방 저장소가 남음(→ 알람이 삭제), 위조 `at=0` 스윙 되감기 0.30초(→ 0.12초=기본 여유만), 스윙 50연타 50회 처리(→ 1회 이하), 대기 중 이탈자 때문에 혼자 방에 들어간 사람 4명(→ 1명).
+- 남은 문제(내 구현의 한계, 문서 정정함): 위치 위조 7.7 → 6.6m/s만(정상 3.35), 상시 boost 7.4 → 6.9, 둘 다 11.2 → 9.8~10.1. 80ms 정상 클라이언트 보정 일부 잘림. 개선안 E(경로 길이 검사 + 사인 곡선 boost 상한)는 임시 폴더 프로토타입으로 3.5 / 5.0 / 5.5m/s, 정상 클라이언트 거절 0회 - 저장소에는 넣지 않음(승인 대기). 빠른 대전 이탈자 처리 개선안 F.
+- 바뀌지 않은 것: 공원 205명 → 200명 입장·5명 `full`, 대화 10연타 → 6개 전달·4개 `slow`(전후 같음). 입장 알림이 200명 기준 19,900건(O(N²)). 방·API 예외 경로 13가지 전후 같음. 같은 IP 로그인 26번째부터 429(전후 같음, 여러 인스턴스 공유 효과는 로컬 한 프로세스라 확인 불가). 동시 가입 경합은 로컬 `wrangler dev`에서 개선 전에도 재현 안 됨(단위 시험으로만 재현). 방 50개 부하는 전후 모두 로컬 포화(스냅샷 초당 11~14회).
+- 환경 주의: 09:32부터 메인 체크아웃(다른 세션)의 Worker도 127.0.0.1:8787을 잡고 있음 → 5173 → 8787 요청이 어느 Worker로 갈지 보장 안 됨. 앞선 측정은 모두 그 이전.

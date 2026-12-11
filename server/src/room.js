@@ -1,6 +1,6 @@
 // One online room = one Durable Object (12-02). The room runs the real match (game/rules/simulation.js); clients only
-// send inputs and receive state, so neither side can cheat and nobody has a host advantage. Snapshots go out 30 times
-// a second; the match itself steps at 120 Hz.
+// send inputs and receive state, so neither side can cheat and nobody has a host advantage. Snapshots go out 60 times
+// a second (SNAP_MS); the match itself steps at 120 Hz.
 //   singles: seats 0 (first in) and 2.
 //   doubles: seats 0, 2, 1, 3 in joining order - team A = seats 0 and 1, team B = seats 2 and 3. Seats nobody took
 //            are played by the AI.
@@ -30,21 +30,74 @@ import {payTour} from './gold.js';
 // 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
 // this costs only bandwidth (~0.76 KB x 60/s per player); it shortens the wait for a snapshot (avg 12.5 -> 8 ms) and for
 // an input to be applied (up to 25 -> 17 ms), and lets the clients keep a shorter smoothing buffer.
-const TICK = 1 / 120, SNAP_MS = 1000 / 60, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
+export const TICK = 1 / 120, SNAP_MS = 1000 / 60, QUICK_WAIT_MS = 12000, GRACE_MS = 60000, SILENT_MS = 6000;
+// 12-11 (stability): rooms clean up after themselves with a Durable Object alarm. A room nobody started is wiped
+// IDLE_TTL_MS after /init (a friend-room lobby with someone still connected lives up to LOBBY_MAX_MS); a finished
+// room keeps its result for OVER_TTL_MS (late reconnects get `over`), then its storage and memory are cleared.
+export const IDLE_TTL_MS = 10 * 60000, LOBBY_MAX_MS = 30 * 60000, OVER_TTL_MS = 5 * 60000;
+// Court count for GET /api/lobby/status (queue.js): start, end, and a heartbeat this often (was every 20 s).
+export const COURT_BEAT_MS = 120000;
+// 12-11 (anti-cheat, numbers from game/screen/match.js): a dash lasts 0.3 s with a 0.55 s cooldown (match time), the
+// boost peaks at 2.1. DASH_SLACK covers network jitter. A client's position may lead the server's by at most
+// LEAD_CAP metres of corrections that have not been "given back" (decaying over LEAD_TAU s) - a real client leads
+// when it starts moving and gives it back when it stops; a forged one only ever pulls ahead.
+const DASH_TIME = .3, DASH_GAP = .55, DASH_SLACK = .1, BOOST_MAX = 2.2, LEAD_CAP = 1, LEAD_TAU = 1;
+// At most this many messages a second per seat (a 144 Hz screen sends ~150); swings at least SWING_GAP_MS apart.
+const MSG_RATE = 240, SWING_GAP_MS = 80;
 // 12-06 (optimisation): snapshots carry numbers to 4 decimals (0.1 mm, 0.1 ms) - full doubles like 0.38267870995020453
-// made a snapshot ~1.6 KB; rounded it is about half, sent 40 times a second to every player in the room.
+// made a snapshot ~1.6 KB; rounded it is about half, sent 60 times a second to every player in the room.
 const round4 = (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v;
-const pick = (o, keys) => o ? Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) : null;
+// 12-11 (optimisation): the same rounding done while the snapshot is built, so JSON.stringify runs without a replacer
+// (a JS call per key, 60 times a second per room) and without the fromEntries/filter/map arrays. Byte-identical to
+// JSON.stringify(snapshot, round4) - tests/server-room.test.mjs compares both on a whole match.
+const r4 = v => typeof v === 'number' ? (Number.isInteger(v) ? v : Math.round(v * 1e4) / 1e4)
+  : v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(r4) : r4obj(v);
+function r4obj(o) { if (typeof o.toJSON === 'function') return r4(o.toJSON()); const out = {}; for (const k of Object.keys(o)) out[k] = r4(o[k]); return out; }
+function pick(o, keys) {
+  if (!o) return null;
+  const out = {};
+  for (let i = 0; i < keys.length; i++) { const v = o[keys[i]]; if (v !== undefined) out[keys[i]] = r4(v); }
+  return out;
+}
 const PLAYER_KEYS = ['id', 'x', 'y', 'vx', 'vy', 'jump', 'swing', 'strikeAt', 'hand', 'shot', 'hit', 'aim', 'cutSign', 'dash'];
 // 12-04: grade, mishit and the rally-pressure fields travel with the shot so every client shows the same call.
 const SHOT_KEYS = ['id', 'type', 'hand', 'power', 'speed', 'angle', 'error', 'at', 'boost', 'pushed', 'grade', 'mishit', 'kill', 'pressure', 'beaten', 'seq'];
+const BALL_KEYS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'drag', 'brake', 'early', 'dir'], PLAN_KEYS = ['x', 'y', 'z', 'at', 'standX', 'standY'];
+export {round4};
 
 export class Room {
   constructor(ctx, env) {
-    this.ctx = ctx; this.env = env; this.seats = new Map(); this.game = null; this.timer = null;
-    this.cfg = {target: 21, doubles: false, quick: false, need: 2}; this.exists = false; this.lastSnap = 0; this.over = false; this.recorded = false;
+    this.ctx = ctx; this.env = env; this.seats = new Map(); this.timer = null; this.waitTimer = null;
+    this.reset();
     // A room exists once /init ran (kept in storage so it survives the object being unloaded before anyone joins).
-    ctx.blockConcurrencyWhile(async () => { const c = await ctx.storage.get('cfg'); if (c) { this.exists = true; this.cfg = c; } });
+    // Rooms made before the 12-11 alarms have none: give them one, so their storage is cleared too.
+    ctx.blockConcurrencyWhile(async () => {
+      const c = await ctx.storage.get('cfg'); if (!c) return;
+      this.exists = true; this.cfg = c;
+      try { if (ctx.storage.getAlarm && await ctx.storage.getAlarm() == null) await ctx.storage.setAlarm(Date.now() + IDLE_TTL_MS); } catch {}
+    });
+  }
+  // Every per-match field back to a fresh room (12-11: /init on a reused room id used to keep the last game's
+  // seats, game, result and timers). Sockets still open are closed.
+  reset() {
+    clearTimeout(this.timer); clearInterval(this.waitTimer);
+    for (const p of this.seats?.values() ?? []) { clearTimeout(p.awayTimer); try { p.ws?.close(4002, 'expired'); } catch {} }
+    this.seats = new Map(); this.game = null; this.timer = null; this.waitTimer = null; this.settings = null; this.humans = null;
+    this.gears = null; this.aiRank = null; this.firstJoin = null; this.checked = 0; this.lastSnap = 0;
+    this.over = false; this.recorded = false; this.overMsg = null; this.created = null;
+    this.cfg = {target: 21, doubles: false, quick: false, need: 2}; this.exists = false;
+  }
+  setAlarm(ms) {
+    try { const r = this.ctx.storage.setAlarm?.(Date.now() + ms); r?.catch?.(e => console.error(JSON.stringify({at: 'room.alarm', error: e.message}))); } catch {}
+  }
+  // Clean-up (12-11). A running match is never cut: it just looks again later.
+  async alarm() {
+    const now = Date.now(), connected = [...this.seats.values()].some(p => p.ws);
+    if (this.game && !this.over) return this.setAlarm(IDLE_TTL_MS);
+    if (!this.game && !this.over && connected && now - (this.created ?? now) < LOBBY_MAX_MS) return this.setAlarm(IDLE_TTL_MS);
+    if (!this.over) this.broadcast({t: 'error', code: 'expired', message: '오래 시작하지 않은 방이라 닫았습니다. 다시 만들어 주세요.'});
+    this.reset();
+    try { await this.ctx.storage.deleteAlarm?.(); await this.ctx.storage.deleteAll(); } catch (e) { console.error(JSON.stringify({at: 'room.cleanup', error: e.message})); }
   }
   get order() { return this.cfg.doubles ? [0, 2, 1, 3] : [0, 2]; }
   // The friend room's host: whoever has been in the room longest (seat order breaks a tie).
@@ -57,9 +110,13 @@ export class Room {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/init') {
+      // A code that is still a live room (waiting or playing) is not taken over - the caller picks another code.
+      if (this.exists && !this.over) return Response.json({error: 'busy'}, {status: 409});
       const b = await request.json();
+      this.reset();
       this.cfg = {code: /^[A-Z0-9]{5}$/.test(b.code || '') ? b.code : null, target: [11, 15, 21].includes(b.target) ? b.target : 21, doubles: !!b.doubles, quick: !!b.quick, need: Math.max(2, Math.min(4, Number(b.need) || 2))};
       this.exists = true; this.created = Date.now(); await this.ctx.storage.put('cfg', this.cfg);
+      this.setAlarm(IDLE_TTL_MS);
       return Response.json(this.info());
     }
     if (url.pathname === '/info') return Response.json(this.info());
@@ -128,7 +185,7 @@ export class Room {
     if (wasAway && this.game && !this.over) { this.game.claim?.(seat); if (!this.humans.includes(seat)) this.humans.push(seat); }
     ws.send(JSON.stringify({...this.info(), t: 'hello', seat, resume: p.key, resumed: true, started: !!this.game}));
     if (this.overMsg) ws.send(this.overMsg);
-    else if (this.game) ws.send(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
+    else if (this.game) ws.send(this.stateMessage());
     if (wasAway) this.broadcast({t: 'back', seat, ...this.info()});
     return new Response(null, {status: 101, webSocket: client});
   }
@@ -138,7 +195,7 @@ export class Room {
     if (this.cfg.quick) {
       const waited = Date.now() - (this.firstJoin ?? Date.now());
       if (present.every(p=>p.ready) && (present.length >= this.cfg.need || (present.length >= 2 && waited > QUICK_WAIT_MS))) this.start();
-      else if (present.length < 2 && waited > QUICK_WAIT_MS * 2) { this.over = true; this.broadcast({t: 'error', message: '상대가 들어오지 않아 매칭을 취소했습니다. 다시 찾아 주세요.'}); clearInterval(this.waitTimer); this.waitTimer = null; }
+      else if (present.length < 2 && waited > QUICK_WAIT_MS * 2) { this.over = true; this.broadcast({t: 'error', message: '상대가 들어오지 않아 매칭을 취소했습니다. 다시 찾아 주세요.'}); clearInterval(this.waitTimer); this.waitTimer = null; this.setAlarm(OVER_TTL_MS); }
       return;
     }
     if (present.length < 2 || !present.every(p => p.ready)) return;
@@ -166,35 +223,84 @@ export class Room {
       p.ready = true; this.startNow = true; this.broadcast({t: 'lobby', ...this.info()}); this.maybeStart(); return;
     }
     if (!this.game || this.over) return;
+    // 12-11: a flood of messages is dropped (one second window per seat) instead of costing the room's CPU.
+    const wall = Date.now();
+    if (wall - (p.rateAt ?? 0) >= 1000) { p.rateAt = wall; p.rateN = 0; }
+    if (++p.rateN > MSG_RATE) { p.dropped = (p.dropped ?? 0) + 1; return; }
     const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
     if (m.t === 'input') {
-      p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost: Math.max(1, num(m.boost, 1, 2.2))};   // 12-04: eased dash curve
+      // 12-04: eased dash curve. 12-11: a boost only inside a dash window the server has seen open (dashBoost).
+      p.input = {x: num(m.x, -1, 1), y: num(m.y, -1, 1), boost: this.dashBoost(p, Math.max(1, num(m.boost, 1, BOOST_MAX)))};
       // 12-03: the player's own screen leads its movement. Its position is taken when it is plausible - within what
       // a dash could cover since the last message plus a margin - and stays on the player's half of the court.
       const q = this.game.s.players[seat], s = this.game.s;
       const canWalk=s.phase==='rally'||(s.phase==='serve'&&seat!==s.server&&seat!==s.receiver);
+      const gap = (wall - (p.posAt ?? wall)) / 1000;
       if (Number.isFinite(m.px) && Number.isFinite(m.py) && q && canWalk) {
-        const since = Math.min(.5, (Date.now() - (p.posAt ?? 0)) / 1000), limit = .6 + 4.65 * 2.2 * .72 * since;
+        const since = Math.min(.5, (wall - (p.posAt ?? 0)) / 1000), limit = .6 + 4.65 * 2.2 * .72 * since;
         if (Math.hypot(m.px - q.x, m.py - q.y) <= limit) {
           const sd = seat >= 2 ? 1 : -1;
           const edge=this.settings.width*.5*(this.settings.singles?5.18/6.10:1)+.36;
           const blend=1-Math.exp(-Math.min(since,.1)*9);
-          q.x += (Math.max(-edge,Math.min(edge,m.px))-q.x)*blend;
-          q.y += (sd*Math.max(.35,Math.min(this.settings.length*.5+.43,sd*m.py))-q.y)*blend;
+          const step = this.leadStep(p, (Math.max(-edge,Math.min(edge,m.px))-q.x)*blend, (sd*Math.max(.35,Math.min(this.settings.length*.5+.43,sd*m.py))-q.y)*blend, gap);
+          q.x += step.x; q.y += step.y;
         }
       }
-      p.posAt = Date.now();
+      p.posAt = wall;
     }
     else if (m.t === 'jump') this.game.jump(seat);
     else if (m.t === 'aim') this.game.aimShot(seat, Math.round(num(m.lane, -1, 1)));
     else if (m.t === 'swing') {
+      // 12-11: no machine-gun swings (a person cannot press faster than this).
+      if (wall - (p.swingWall ?? 0) < SWING_GAP_MS) return;
+      p.swingWall = wall;
       const force = m.force && typeof m.force.type === 'string' ? {type: m.force.type, power: num(m.force.power, 0, 1), aim: num(m.force.aim, -1, 1), lane: !!m.force.lane, auto: !!m.force.auto} : null;
       const points = Array.isArray(m.points) ? m.points.slice(0, 96).map(q => ({x: num(q.x, -2000, 2000), y: num(q.y, -2000, 2000), t: num(q.t, -1e9, 1e12)})) : [];
       // Lag compensation (12-03): m.at is the match time the shuttle was shown at on the player's screen; the swing may
       // meet the shuttle where it was then (up to 0.3 s back), plus the usual keyboard / mouse allowance.
-      const at = num(m.at, 0, 1e7), late = Math.max(0, Math.min(.25, this.game.s.time - at));
+      const at = this.swingTime(p, m.at), late = Math.max(0, Math.min(.25, this.game.s.time - at));
       this.game.swing(m.hand === 'back' ? 'back' : 'fore', points.length ? points : [{x: 0, y: 0, t: 0}], num(m.seconds, .012, 2), {id: seat, distance: 0, force, at, lookback: late + (force ? .12 : .06)});
     }
+  }
+  // Dash check (12-11): a boost above 1 opens a window of DASH_TIME (+ slack) at the server's match time; another
+  // window opens only after the cooldown. Outside a window the input moves at walking speed. The loop also ends a
+  // boost that outlives its window (a client that never sends the boost:1 that ends a dash).
+  dashBoost(p, want) {
+    if (want <= 1) return 1;
+    const now = this.game.s.time;
+    if (now <= (p.dashUntil ?? -1)) return want;
+    if (now >= (p.dashReady ?? -1)) { p.dashUntil = now + DASH_TIME + DASH_SLACK; p.dashReady = now + DASH_GAP - DASH_SLACK; return want; }
+    p.dashRefused = (p.dashRefused ?? 0) + 1;
+    return 1;
+  }
+  // Lead budget (12-11): the corrections taken from the client's position are summed as a vector that fades over
+  // LEAD_TAU seconds; the part of a correction that would push the sum past LEAD_CAP is not applied. A real client
+  // gives its lead back when it stops or turns (the sum stays small); a position forged ahead of the inputs only
+  // ever adds up. Limit (12-11 simulation): a forger who keeps turning gets most of it back - 7.7 -> 6.6 m/s only
+  // (honest 3.35). See DEVELOPER_GUIDE 11절 '미결 제안' E for the path-length check that replaces it.
+  leadStep(p, dx, dy, gap) {
+    const fade = Math.exp(-Math.max(0, gap) / LEAD_TAU);
+    const nx = (p.leadX ?? 0) * fade, ny = (p.leadY ?? 0) * fade;
+    let k = 1;
+    const dd = dx * dx + dy * dy;
+    if (dd > 0 && (nx + dx) ** 2 + (ny + dy) ** 2 > LEAD_CAP * LEAD_CAP) {
+      // largest k in [0, 1] with |n + k d| <= cap (|n| <= cap always holds)
+      const b = nx * dx + ny * dy, c = nx * nx + ny * ny - LEAD_CAP * LEAD_CAP;
+      k = Math.max(0, Math.min(1, (-b + Math.sqrt(Math.max(0, b * b - dd * c))) / dd));
+      p.leadClipped = (p.leadClipped ?? 0) + 1;
+    }
+    p.leadX = nx + dx * k; p.leadY = ny + dy * k;
+    return {x: dx * k, y: dy * k};
+  }
+  // Swing time (12-11): the match time the client says the shuttle was shown at. Not in the future, not more than
+  // 2 s back (a real client is always within ~0.3 s), and never earlier than the same player's previous swing.
+  swingTime(p, raw) {
+    const now = this.game.s.time;
+    let at = Number.isFinite(raw) ? raw : now;
+    if (at > now || at < now - 2) at = now;
+    if (at < (p.swingAt ?? -Infinity)) at = p.swingAt;
+    p.swingAt = at;
+    return at;
   }
   reportCourt(active){
     const lobby=this.env.QUEUE.get(this.env.QUEUE.idFromName('global'));
@@ -213,8 +319,9 @@ export class Room {
     this.listActive();
     this.reportCourt(true);
     let last = Date.now(), acc = 0, reported=last;
-    // 12-07: a self-timed loop on a fixed 25 ms grid - each round is scheduled for its own slot, so the work done in a
-    // round (simulation + snapshot) does not push the next one later (measured: setInterval(25) gave ~31 ms gaps).
+    // 12-07: a self-timed loop on a fixed SNAP_MS grid (1000/60 ms since 12-07; first written for 25 ms) - each round
+    // is scheduled for its own slot, so the work done in a round (simulation + snapshot) does not push the next one
+    // later (measured: setInterval(25) gave ~31 ms gaps).
     let slot = Date.now();
     const round = () => {
       if (!this.timer) return;
@@ -226,31 +333,39 @@ export class Room {
     };
     const loop = () => {
       const now = Date.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
-      if(now-reported>=20000){reported=now;this.reportCourt(true);}
+      if(now-reported>=COURT_BEAT_MS){reported=now;this.reportCourt(true);}
       // Silent sockets count as dropped; with nobody connected the match waits instead of playing AI against AI.
       if (now - (this.checked ?? 0) >= 1000) { this.checked = now; for (const [seat, q] of this.seats) if (q.ws && now - q.seen > SILENT_MS) this.drop(seat); }
       if (!this.game || this.over) return;
       if (![...this.seats.values()].some(q => q.ws)) return;
       acc += dt * settings.pace;
       const s = this.game.s, others = {};
+      // 12-11: a dash boost ends with its window even if the client never says so (room.dashBoost).
+      for (const q of this.seats.values()) if (q.input.boost > 1 && s.time > (q.dashUntil ?? -1)) q.input = {...q.input, boost: 1};
       for (const seat of this.humans) if (seat !== 0) others[seat] = this.seats.get(seat)?.input ?? {x: 0, y: 0};
       while (acc >= TICK) { this.game.tick(TICK, this.seats.get(0)?.input ?? {x: 0, y: 0}, others); acc -= TICK; }
-      // 12-07: one steady snapshot per loop (every 25 ms). The loop used to run at 60 Hz and send when 25 ms had passed,
-      // so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing had to
-      // cover the long gaps.
-      this.lastSnap = now; this.broadcastRaw(JSON.stringify({t: 'state', s: this.snapshot()}, round4));
+      // 12-07: one steady snapshot per loop (every SNAP_MS). The loop used to run at 60 Hz and send when 25 ms had
+      // passed, so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing
+      // had to cover the long gaps.
+      this.lastSnap = now; this.broadcastRaw(this.stateMessage());
       if (s.phase === 'over') this.keep(this.finish(null));
     };
     this.timer = setTimeout(round, SNAP_MS);
   }
+  // The state as it goes on the wire: {t:'state', s} with numbers already rounded (see r4 above).
+  stateMessage() { return JSON.stringify({t: 'state', s: this.snapshot()}); }
   snapshot() {
     const s = this.game.s;
-    return {phase: s.phase, time: s.time, score: s.score, server: s.server, receiver: s.receiver, last: s.last, rally: s.rally,
-      serviceFlight: s.serviceFlight, deadline: s.deadline, event: s.event,
-      ball: s.ball ? pick(s.ball, ['x', 'y', 'z', 'vx', 'vy', 'vz', 'drag', 'brake', 'early', 'dir']) : null,
-      landing: s.landing, gauge: s.gauge, gauges: s.gauges,
-      plan: s.plan ? {actor: s.plan.actor, humans: s.plan.humans ? Object.fromEntries(Object.entries(s.plan.humans).map(([k, v]) => [k, pick(v, ['x', 'y', 'z', 'at', 'standX', 'standY'])])) : {}} : null,
-      players: s.players.map(p => pick(p, PLAYER_KEYS)), lastShot: pick(s.lastShot, SHOT_KEYS)};
+    let humans = null;
+    if (s.plan) { humans = {}; if (s.plan.humans) for (const k of Object.keys(s.plan.humans)) humans[k] = pick(s.plan.humans[k], PLAN_KEYS); }
+    const players = new Array(s.players.length);
+    for (let i = 0; i < players.length; i++) players[i] = pick(s.players[i], PLAYER_KEYS);
+    return {phase: s.phase, time: r4(s.time), score: r4(s.score), server: s.server, receiver: s.receiver, last: r4(s.last), rally: r4(s.rally),
+      serviceFlight: r4(s.serviceFlight), deadline: r4(s.deadline), event: r4(s.event),
+      ball: s.ball ? pick(s.ball, BALL_KEYS) : null,
+      landing: r4(s.landing), gauge: r4(s.gauge), gauges: r4(s.gauges),
+      plan: s.plan ? {actor: r4(s.plan.actor), humans} : null,
+      players, lastShot: pick(s.lastShot, SHOT_KEYS)};
   }
   // QA-01 (12-11 hotfix): everything finish() needs from the room is fixed here, before the first await - the
   // seats, the AI tier and each team's average tier. A leaver's seat is deleted right after this call (leave), and
@@ -260,6 +375,11 @@ export class Room {
     const roster = [...this.seats.entries()], ai = this.averageRank();
     this.reportCourt(false);
     this.over = true; clearTimeout(this.timer); this.timer = null;
+    // 12-11: nothing of the match keeps running - the reconnect timers of away seats go too (they used to fire
+    // leave() into a finished room up to GRACE_MS later). Away players can still resume and get `over`.
+    clearInterval(this.waitTimer); this.waitTimer = null;
+    for (const p of this.seats.values()) { clearTimeout(p.awayTimer); p.awayTimer = null; }
+    this.setAlarm(OVER_TTL_MS);
     const s = this.game?.s, score = s ? s.score : [0, 0];
     // Team 0 = seats 0 and 1, team 1 = seats 2 and 3. A player who leaves forfeits for the team.
     const winnerTeam = leftSeat != null ? 1 - (leftSeat >> 1) : score[0] > score[1] ? 0 : 1;
