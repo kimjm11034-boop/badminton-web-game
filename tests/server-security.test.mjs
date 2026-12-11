@@ -130,12 +130,12 @@ test('single-play result anti-abuse: token, min duration, score check, 0-gold da
   const okRes = await post('result', { match: '1-1-1-3', rank: 0, won: true, score: [15, 9], token: agedTok }, cookie);
   assert.equal(okRes.status, 200);
   const okBody = await okRes.json();
-  assert.equal(okBody.gold.total, 130);
+  assert.equal(okBody.gold.total, 52);
   const replayRes = await post('result', { match: '1-1-1-3', rank: 0, won: true, score: [15, 9], token: agedTok }, cookie);
   assert.equal((await replayRes.json()).gold, null);
 
-  // Once 3,000 daily single gold is reached, additional single wins pay 0 gold (not half).
-  db.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 3000, 'single', 'single:cap-fill', ?)").run(uid, Date.now());
+  // Once 1,000 daily single gold is reached, additional single wins pay 0 gold (not half).
+  db.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 1000, 'single', 'single:cap-fill', ?)").run(uid, Date.now());
   const capTok = await singleToken(env, uid, '1-1-1-4', Date.now() - 30000);
   const capped = await post('result', { match: '1-1-1-4', rank: 0, won: true, score: [15, 0], token: capTok }, cookie);
   assert.equal(capped.status, 200);

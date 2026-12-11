@@ -84,29 +84,19 @@ test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts,
   const made = await fetch(root + 'register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'gold_one', password: 'abcdefgh', nickname: '금화왕' }) });
   const cookie = made.headers.get('set-cookie').split(';')[0];
   assert.equal((await made.json()).user.coins, 500);
-<<<<<<< HEAD
-  // Single play win 15:9 at 초심: +52, paid once per match.
-  const win = await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], doubles: false }, cookie);
-  assert.equal(win.gold.total, 52);
-  assert.equal(win.user.coins, 552);
-  assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9] }, cookie)).gold, null);
-  // A score that does not match the result pays nothing.
-  assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 1, score: [9, 15] }, cookie)).gold, null);
-=======
-  // Single play win 15:9 at 초심: +130, paid once per match (requires start token).
+  // Single play win 15:9 at 초심: +52, paid once per match (requires start token).
   const start4 = await send('start', { match: '1-2-3-4' }, cookie);
   assert.equal(start4.status, 200);
   assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9] }, cookie)).status, 403);
   const win = await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], doubles: false, token: start4.token }, cookie);
-  assert.equal(win.gold.total, 130);
-  assert.equal(win.user.coins, 630);
+  assert.equal(win.gold.total, 52);
+  assert.equal(win.user.coins, 552);
   assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], token: start4.token }, cookie)).gold, null);
   // A score that does not match the result or is a tie / inflated score is rejected (400).
   const start5 = await send('start', { match: '1-2-3-5' }, cookie);
   assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 1, score: [9, 15], token: start5.token }, cookie)).status, 400);
   assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: false, margin: 0, score: [15, 15], token: start5.token }, cookie)).status, 400);
   assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 30, score: [30, 0], token: start5.token }, cookie)).status, 400);
->>>>>>> 28a2c2e (Single-play anti-abuse (QA-02): 0-gold daily cap, start token, 20s min duration, strict score check, rate limit)
   // Buying: a 500 uniform, then a racket that costs more than what is left.
   const bought = await send('buy', { item: 'uniform:blue' }, cookie);
   assert.equal(bought.user.coins, 52);
