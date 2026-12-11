@@ -87,9 +87,14 @@ export async function buy(db, account, item, rank, now) {
 // 닉네임 변경권: pay and rename in one transaction (the name changes only if the payment row went in).
 export async function payRename(db, account, nickname, now) {
   const price = catalogItem('rename').price, ref = 'rename:' + now;
-  await db.batch([
-    db.prepare('INSERT OR IGNORE INTO gold_log(account, amount, reason, ref, at) SELECT ?,?,?,?,? WHERE (SELECT coalesce(sum(amount), 0) FROM gold_log WHERE account = ?) >= ?')
-      .bind(account, -price, 'rename', ref, now, account, price),
-    db.prepare('UPDATE accounts SET nickname = ? WHERE id = ? AND EXISTS (SELECT 1 FROM gold_log WHERE account = ? AND ref = ?)').bind(nickname, account, account, ref)]);
+  try {
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO gold_log(account, amount, reason, ref, at) SELECT ?,?,?,?,? WHERE (SELECT coalesce(sum(amount), 0) FROM gold_log WHERE account = ?) >= ?')
+        .bind(account, -price, 'rename', ref, now, account, price),
+      db.prepare('UPDATE accounts SET nickname = ? WHERE id = ? AND EXISTS (SELECT 1 FROM gold_log WHERE account = ? AND ref = ?)').bind(nickname, account, account, ref)]);
+  } catch (e) {
+    if (/unique|constraint/i.test(String(e?.message))) fail(409, '이미 사용 중인 닉네임입니다.');
+    throw e;
+  }
   if (!await paid(db, account, ref)) fail(402, '금화가 부족합니다. 닉네임 변경권은 ' + price.toLocaleString() + ' 금화입니다.');
 }

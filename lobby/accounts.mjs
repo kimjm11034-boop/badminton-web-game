@@ -213,13 +213,17 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       if (action === 'nickname') {
         // 12-09: paid with gold (1,000); masters change it for free.
         if (!session) deny(401, '로그인이 필요합니다.');
-        const paying = !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name);
+        const owner = db.prepare('SELECT name, nickname FROM accounts WHERE id=?').get(session.account);
+        const paying = !isMaster(owner?.name);
         const nickname = cleanNickname((await readJson(req))?.nickname), back = nickname === MASTER_NICKNAME;
         if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
+        // QA-09: reject renaming to the current nickname before charging 1,000 gold.
+        if (owner && nickname.toLowerCase() === displayName(owner).toLowerCase()) deny(400, '현재 사용 중인 닉네임과 같습니다.');
         if (!back && db.prepare('SELECT 1 FROM accounts WHERE nickname=? AND id<>?').get(nickname, session.account)) deny(409, '이미 사용 중인 닉네임입니다.');
         if (paying && back) deny(400, '사용할 수 없는 닉네임입니다.');
         if (paying) await payRename(d1, session.account, nickname, now);
-        else db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account);
+        else try { db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account); }
+          catch (e) { if (/unique|constraint/i.test(String(e?.message))) deny(409, '이미 사용 중인 닉네임입니다.'); throw e; }
         return reply(200, { user: await profile(session.account) });
       }
       throttle(req.socket.remoteAddress);

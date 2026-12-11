@@ -172,12 +172,12 @@ let busy = false, dest = null;
 const film = $('film'), inside = $('inside'), cam = $('cam');
 let visit = 0, cancelDoor = null;
 // 12-07: pointing at a building starts fetching its door picture (this season's), so the door shows at once.
-const prefetched=new Set();
+// QA-13: preload via Image() cache instead of <link rel="prefetch"> so clicking right after hover does not trigger a
+// second parallel download of the same 400+ KB door poster.
+const prefetched=new Map();
 function prefetchDoor(k){
-  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;prefetched.add(k);
-  // Only the door picture: a <video> does not reuse a prefetched film (it fetches by byte ranges), so prefetching the
-  // film downloaded it twice. The films are ~1.3 MB now and start loading when the building is chosen.
-  const a=destArt(k),l=document.createElement('link');l.rel='prefetch';l.as='image';l.href=a.poster;document.head.append(l);
+  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;
+  const a=destArt(k),img=new Image();img.decoding='async';img.src=a.poster;prefetched.set(k,img);
 }
 for(const el of document.querySelectorAll('.sign,.hit,.portrait-park [data-go]'))for(const ev of ['pointerenter','focus','touchstart'])el.addEventListener(ev,()=>prefetchDoor(el.dataset.go),{passive:true});
 function prepareDoor(k) {
@@ -650,7 +650,9 @@ function renderShop() {
     const [slot,id]=it.dataset.eq.split(':');
     const owned=owns(slot+':'+id);
     it.title=owned?'장착':'캐릭터에 미리보기';
-    it.classList.toggle('equipped',fitting[slot]===id);
+    // QA-10: only owned items show '장착 중'; unowned previews get a distinct '미리보기' badge.
+    it.classList.toggle('equipped',owned&&me.equip[slot]===id);
+    it.classList.toggle('previewing',!owned&&fitting[slot]===id);
     it.onclick=()=>tryItem(slot,id,owned,it.querySelector('strong').textContent);
   }
   const ticket=panel.querySelector('[data-rename]');

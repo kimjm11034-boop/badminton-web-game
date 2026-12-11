@@ -213,16 +213,19 @@ export async function handleAccount(request, env, action) {
     if (action === 'nickname') {
       // 닉네임 변경권 (shop, 12-06). 12-09: paid with gold (1,000); masters change it for free.
       if (!session) deny(401, '로그인이 필요합니다.');
-      const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
+      const owner = await env.DB.prepare('SELECT name, nickname FROM accounts WHERE id = ?').bind(session.account).first();
       const paying = !isMaster(owner?.name);
       const nickname = cleanNickname((await readJson(request))?.nickname);
       const back = nickname === MASTER_NICKNAME;   // a master may go back to 아우라
       if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
+      // QA-09: reject renaming to the current nickname before charging 1,000 gold.
+      if (owner && nickname.toLowerCase() === displayName(owner).toLowerCase()) deny(400, '현재 사용 중인 닉네임과 같습니다.');
       const taken = back ? null : await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ? AND id <> ?').bind(nickname, session.account).first();
       if (taken) deny(409, '이미 사용 중인 닉네임입니다.');
       if (paying && back) deny(400, '사용할 수 없는 닉네임입니다.');
       if (paying) await payRename(env.DB, session.account, nickname, now);
-      else await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run();
+      else try { await env.DB.prepare('UPDATE accounts SET nickname = ? WHERE id = ?').bind(back ? null : nickname, session.account).run(); }
+        catch (e) { if (/unique|constraint/i.test(String(e?.message))) deny(409, '이미 사용 중인 닉네임입니다.'); throw e; }
       return json(200, {user: await profile(env, session.account)});
     }
     const ip = request.headers.get('CF-Connecting-IP') || 'local';

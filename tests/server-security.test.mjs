@@ -159,3 +159,49 @@ test('proposal D: DEV_ALLOW_LAN=1 allows Android emulator and private LAN dev or
   assert.equal(allowedOrigin(dev, req('https://evil.example.com')), false);
   assert.equal(allowedOrigin(dev, req('http://8.8.8.8:5173')), false);
 });
+
+test('QA-09: renaming to current nickname is refused (400, 0 gold spent) and UNIQUE race maps to 409', async () => {
+  const { d1, db } = migratedD1();
+  const env = { DB: d1, TICKET_SECRET: 'test-secret' };
+  const post = (action, body, cookie = '') => handleAccount(new Request('http://w/api/account/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.0.0.2', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body)
+  }), env, action);
+
+  const reg1 = await post('register', { name: 'nick_one', password: 'abcdefgh', nickname: '기존닉네임' });
+  assert.equal(reg1.status, 201);
+  const c1 = reg1.headers.get('set-cookie').split(';')[0];
+  const u1 = db.prepare("SELECT id FROM accounts WHERE name = 'nick_one'").get().id;
+  db.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 2000, 'test', 't1', ?)").run(u1, Date.now());
+
+  // Renaming to the exact same nickname must return 400 and NOT deduct 1,000 gold.
+  const same = await post('nickname', { nickname: '기존닉네임' }, c1);
+  assert.equal(same.status, 400);
+  const bal = db.prepare('SELECT sum(amount) AS total FROM gold_log WHERE account = ?').get(u1).total;
+  assert.equal(bal, 2500);
+
+  // Concurrent UNIQUE violation inside payRename maps cleanly to 409 (not 500).
+  const reg2 = await post('register', { name: 'nick_two', password: 'abcdefgh', nickname: '둘째닉네임' });
+  assert.equal(reg2.status, 201);
+  const c2 = reg2.headers.get('set-cookie').split(';')[0];
+  const u2 = db.prepare("SELECT id FROM accounts WHERE name = 'nick_two'").get().id;
+  db.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 2000, 'test', 't2', ?)").run(u2, Date.now());
+  // Simulate race where SELECT passes before the other user commits, then UPDATE hits UNIQUE constraint.
+  const raceEnv = {
+    ...env,
+    DB: {
+      prepare: sql => {
+        const stmt = d1.prepare(sql);
+        if (sql.includes('SELECT 1 FROM accounts WHERE nickname = ? AND id <> ?')) {
+          return { bind: () => ({ first: async () => null }) };
+        }
+        return stmt;
+      },
+      batch: stmts => d1.batch(stmts),
+    },
+  };
+  const raceRes = await handleAccount(new Request('http://w/api/account/nickname', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: c2 }, body: JSON.stringify({ nickname: '기존닉네임' })
+  }), raceEnv, 'nickname');
+  assert.equal(raceRes.status, 409);
+  assert.equal(db.prepare('SELECT sum(amount) AS total FROM gold_log WHERE account = ?').get(u2).total, 2500);
+});

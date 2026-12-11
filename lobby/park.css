@@ -287,6 +287,8 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
 .item:hover{transform:translateY(-3px)}
 .item.equipped{border-color:#2fb67c}
 .item.equipped::after{content:"장착 중";position:absolute;right:8px;top:8px;padding:2px 7px;border-radius:99px;background:#2fb67c;color:#fff;font-size:10px;font-weight:800}
+.item.previewing{border-color:#d89b28}
+.item.previewing::after{content:"미리보기";position:absolute;right:8px;top:8px;padding:2px 7px;border-radius:99px;background:#d89b28;color:#fff;font-size:10px;font-weight:800}
 .item .pic{height:92px;border-radius:10px;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#fff,#ead9b4)}
 .item .pic svg{height:84px;width:auto;filter:drop-shadow(0 4px 4px rgba(0,0,0,.2))}
 .item strong{font-size:14px}.item small{font-size:11px;color:#7a6446}
