@@ -23,37 +23,41 @@ test('points by score margin: bigger wins move further, 100 points promote, reco
 
 test('signed-in wins are stored on the account and shown as the tier after the name', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'minton-rank-'));
-  const accounts = createAccounts(path.join(dir, 'accounts.sqlite'));
+  const accounts = createAccounts(path.join(dir, 'accounts.sqlite'), { minMatchMs: 0 });
   const server = http.createServer((req, res) => accounts.handle(req, res, new URL(req.url, 'http://localhost')));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { await new Promise(resolve => server.close(resolve)); accounts.close(); await rm(dir, { recursive: true, force: true }); });
   const root = 'http://127.0.0.1:' + server.address().port + '/api/account/';
   const post = (action, data, cookie = '') => fetch(root + action, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(data) });
+  const finish = async (data, cookie) => {
+    const { token } = await (await post('start', { match: data.match }, cookie)).json();
+    return (await post('result', { ...data, token }, cookie)).json();
+  };
 
-  assert.equal((await post('result', { match: '9-9-9-9', rank: 0, won: true })).status, 401);
+  assert.equal((await post('result', { match: '9-9-9-9', rank: 0, won: true, score: [15, 5] })).status, 401);
   const created = await post('register', { name: '승급러', password: 'test-password-123' });
   const cookie = created.headers.get('set-cookie').split(';')[0];
   const st = u => ({ rank: u.standing.rank, points: u.standing.points });
   assert.deepEqual(st((await created.json()).user), { rank: 0, points: 0 });
 
   let user;
-  for (let i = 0; i < 10; i++) user = (await (await post('result', { match: '1-2-3-' + i, rank: 0, won: true }, cookie)).json()).user;
+  for (let i = 0; i < 4; i++) user = (await finish({ match: '1-2-3-' + i, rank: 0, won: true, score: [15, 5] }, cookie)).user;
   assert.deepEqual(st(user), { rank: 1, points: 0 });
   assert.equal(tiers[user.standing.rank].name, 'D조');
 
-  // Replays of a match and results at another tier do not count; the margin sets the points.
-  user = (await (await post('result', { match: '1-2-3-0', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  // Replays of a match and results at another tier do not count; the score margin sets the points.
+  user = (await finish({ match: '1-2-3-0', rank: 1, won: true, score: [15, 5] }, cookie)).user;
   assert.deepEqual(st(user), { rank: 1, points: 0 });
-  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  user = (await finish({ match: '1-2-3-10', rank: 1, won: true, score: [15, 5] }, cookie)).user;
   assert.deepEqual(st(user), { rank: 1, points: 25 });
-  user = (await (await post('result', { match: '1-2-3-10', rank: 1, won: true, margin: 10 }, cookie)).json()).user;
+  user = (await finish({ match: '1-2-3-10', rank: 1, won: true, score: [15, 5] }, cookie)).user;
   assert.equal(user.standing.points, 25);
-  user = (await (await post('result', { match: '2-2-2-1', rank: 1, won: false, margin: 5 }, cookie)).json()).user;
+  user = (await finish({ match: '2-2-2-1', rank: 1, won: false, score: [10, 15] }, cookie)).user;
   assert.equal(user.standing.points, 14);
-  assert.deepEqual(user.record,{wins:11,losses:1,best:11,recent:['l','w','w','w','w']});
-  user = (await (await post('result', { match: '2-2-2-2', rank: 5, won: true, margin: 20 }, cookie)).json()).user;
+  assert.deepEqual(user.record, { wins: 5, losses: 1, best: 5, recent: ['l', 'w', 'w', 'w', 'w'] });
+  user = (await finish({ match: '2-2-2-2', rank: 5, won: true, score: [21, 1] }, cookie)).user;
   assert.deepEqual(st(user), { rank: 1, points: 14 });
-  assert.equal((await post('result', { match: 'bad id', rank: 1, won: true }, cookie)).status, 400);
+  assert.equal((await post('result', { match: 'bad id', rank: 1, won: true, score: [15, 5] }, cookie)).status, 400);
 
   const me = await (await fetch(root + 'me', { headers: { cookie } })).json();
   assert.deepEqual(st(me.user), { rank: 1, points: 14 });

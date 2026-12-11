@@ -6,7 +6,9 @@ import {career} from './standing.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
 import {replayLadder} from '../../game/rules/ladder.js';
+import {validSingleScore} from '../../game/rules/gold.js';
 import {balance, ownedItems, settle, paySingle, buy, payRename} from './gold.js';
+import {singleToken, readSingleToken, SINGLE_MIN_MS} from './tickets.js';
 
 // Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
 // Everyone else stays signed in for 30 days, renewed whenever they come back (user 12-06: "각 유저들 로그인 저장") -
@@ -39,18 +41,19 @@ export const json = (status, value, headers = {}) => new Response(JSON.stringify
 // Layer 2 (12-11) is shared by every isolate: the Limiter Durable Object for this IP (limiter.js). If the limiter
 // cannot be reached the request goes on (layer 1 still applies) - see DEVELOPER_GUIDE 10절 for the WAF rule on top.
 const AUTH_LIMIT = 25, AUTH_WINDOW_MS = 600000;
+const START_LIMIT = 60, RESULT_LIMIT = 20, RESULT_WINDOW_MS = 600000;
 const attempts = new Map();
-function throttle(ip) {
-  const now = Date.now();
-  for (const [k, e] of attempts) if (e.until <= now) attempts.delete(k);
-  const u = attempts.get(ip) ?? {count: 0, until: now + AUTH_WINDOW_MS}; attempts.set(ip, u);
-  if (++u.count > AUTH_LIMIT) deny(429, '잠시 후 다시 시도해 주세요.');
+function throttle(ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
+  const now = Date.now(), k = bucket + ':' + ip;
+  for (const [key, e] of attempts) if (e.until <= now) attempts.delete(key);
+  const u = attempts.get(k) ?? {count: 0, until: now + windowMs}; attempts.set(k, u);
+  if (++u.count > limit) deny(429, '잠시 후 다시 시도해 주세요.');
 }
-async function sharedThrottle(env, ip) {
+async function sharedThrottle(env, ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
   if (!env.LIMITER) return;
   let verdict = null;
   try {
-    const r = await env.LIMITER.get(env.LIMITER.idFromName('auth:' + ip)).fetch('https://limiter/hit', {method: 'POST', body: JSON.stringify({limit: AUTH_LIMIT, windowMs: AUTH_WINDOW_MS})});
+    const r = await env.LIMITER.get(env.LIMITER.idFromName(bucket + ':' + ip)).fetch('https://limiter/hit', {method: 'POST', body: JSON.stringify({limit, windowMs})});
     verdict = await r.json();
   } catch (e) { console.error(JSON.stringify({at: 'limiter', error: e.message})); return; }
   if (!verdict.ok) deny(429, '잠시 후 다시 시도해 주세요.');
@@ -131,7 +134,7 @@ export async function handleAccount(request, env, action) {
       const taken = await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first();
       return json(200, taken ? {available: false, message: '이미 사용 중인 닉네임입니다.'} : {available: true, message: '사용할 수 있는 닉네임입니다.'});
     }
-    if (!['register', 'login', 'logout', 'result', 'data', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+    if (!['register', 'login', 'logout', 'start', 'result', 'data', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
     if (!['POST', 'PUT'].includes(request.method)) deny(405, '지원하지 않는 요청 방식입니다.');
     if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
     if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -154,19 +157,38 @@ export async function handleAccount(request, env, action) {
       await env.DB.prepare('INSERT OR IGNORE INTO play_entries VALUES(?,?)').bind(session.account,match).run();
       return json(200, await env.DB.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').bind(session.account).first());
     }
+    if (action === 'start') {
+      // Single-play match start token (12-11, QA-02): signed with account + match + start time.
+      if (!session) deny(401, '로그인이 필요합니다.');
+      throttle(String(session.account), 'start', START_LIMIT, RESULT_WINDOW_MS);
+      await sharedThrottle(env, String(session.account), 'start', START_LIMIT, RESULT_WINDOW_MS);
+      const {match} = (await readJson(request)) ?? {};
+      if (typeof match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(match)) deny(400, '경기 번호를 확인해 주세요.');
+      return json(200, {token: await singleToken(env, session.account, match, now)});
+    }
     if (action === 'result') {
       if (!session) deny(401, '로그인 후 계정에 등급이 저장됩니다.');
+      throttle(String(session.account), 'result', RESULT_LIMIT, RESULT_WINDOW_MS);
+      await sharedThrottle(env, String(session.account), 'result', RESULT_LIMIT, RESULT_WINDOW_MS);
       const r = await readJson(request);
-      if (typeof r?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(r.match) || !Number.isInteger(r.rank) || !tiers[r.rank] || typeof r.won !== 'boolean') deny(400, '경기 결과를 확인해 주세요.');
+      if (typeof r?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(r.match) || !Number.isInteger(r.rank) || !tiers[r.rank] || typeof r.won !== 'boolean' || !validSingleScore(r.score, r.won))
+        deny(400, '경기 결과를 확인해 주세요.');
+      // One-time match token & minimum play duration check (12-11, QA-02).
+      const tok = await readSingleToken(env, r.token, now);
+      if (!tok || tok.account !== String(session.account) || tok.match !== r.match) deny(403, '경기 시작 확인이 필요합니다.');
+      const rawMin = env?.SINGLE_MIN_MS;
+      const minMs = rawMin !== undefined && rawMin !== null && rawMin !== '' && Number.isFinite(Number(rawMin)) ? Number(rawMin) : SINGLE_MIN_MS;
+      if (now - tok.issuedAt < minMs) deny(403, '경기 시간이 너무 짧아 결과를 저장할 수 없습니다.');
       // Every result is logged once per match (wins and losses - losses can demote, 12-04).
-      const old = await env.DB.prepare('SELECT 1 FROM ranked_wins WHERE account = ? AND match = ?').bind(session.account, r.match).first();
-      // 12-04 points: the score margin decides how far the result moves the standing.
-      const margin = Number.isInteger(r.margin) && r.margin >= 0 && r.margin <= 30 ? r.margin : null;
+      const [oldWin, oldLog] = await Promise.all([
+        env.DB.prepare('SELECT 1 FROM ranked_wins WHERE account = ? AND match = ?').bind(session.account, r.match).first(),
+        env.DB.prepare('SELECT 1 FROM ranked_log WHERE account = ? AND match = ?').bind(session.account, r.match).first()]);
+      const old = !!(oldWin || oldLog);
+      const [mine, theirs] = r.score, margin = Math.abs(mine - theirs);
       if (!old) await env.DB.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').bind(session.account, r.match, r.rank, r.won ? 1 : 0, now, margin).run();
-      // 금화 (12-09): paid once per match, at the tier played (never above the player's tier before this result).
+      // 금화 (12-09, 12-11 0-gold daily cap): paid once per match, at the tier played (never above the player's tier before this result).
       let gold = null;
-      const mine = r.score?.[0], theirs = r.score?.[1];
-      if (!old && [mine, theirs].every(v => Number.isInteger(v) && v >= 0 && v <= 30) && r.won === mine > theirs && Math.max(mine, theirs) >= 11) {
+      if (!old) {
         const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
         if (!isMaster(owner?.name)) {
           const {standing} = await career(env, session.account, now);

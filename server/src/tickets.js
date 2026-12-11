@@ -30,6 +30,23 @@ export async function readTicket(env, t) {
   const [code, name, account, exp] = body.split('|');
   return Number(exp) > Date.now() ? {code, name: decodeURIComponent(name), account: account || null} : null;
 }
+// Single-play match token (12-11, QA-02): issued on POST /api/account/start and verified on POST /api/account/result.
+// Binds account + match id + start timestamp with HMAC-SHA256 so fabricated/instant single-play results are refused.
+export const SINGLE_MIN_MS = 20_000, SINGLE_MAX_MS = 4 * 3600_000;
+export async function singleToken(env, account, match, now = Date.now()) {
+  const body = ['SINGLE', String(account), String(match), String(now)].join('|');
+  return toB64(body) + '.' + b64url(await crypto.subtle.sign('HMAC', await key(env), enc.encode(body)));
+}
+export async function readSingleToken(env, t, now = Date.now()) {
+  const k = await key(env);
+  const [b, sig] = String(t || '').split('.'); if (!b || !sig) return null;
+  let body, mac; try { body = fromB64(b); mac = unb64url(sig); } catch { return null; }
+  if (!await crypto.subtle.verify('HMAC', k, mac, enc.encode(body))) return null;
+  const [kind, account, match, issued] = body.split('|'), issuedAt = Number(issued);
+  if (kind !== 'SINGLE' || !account || !match || !Number.isFinite(issuedAt)) return null;
+  if (issuedAt > now + 5000 || now - issuedAt > SINGLE_MAX_MS) return null;
+  return {account, match, issuedAt};
+}
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
 export const wsBase = url => { const u = new URL(url); return (u.protocol === 'https:' ? 'wss://' : 'ws://') + u.host; };

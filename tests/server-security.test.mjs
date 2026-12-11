@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/src/index.js';
-import { ticket, readTicket } from '../server/src/tickets.js';
+import { ticket, readTicket, singleToken, readSingleToken } from '../server/src/tickets.js';
 import { handleAccount } from '../server/src/accounts.js';
 import { Limiter } from '../server/src/limiter.js';
 import { migratedD1 } from './d1-sqlite.mjs';
@@ -94,4 +94,55 @@ test('sign-in is refused (429) when the shared limiter says so, and goes on if t
   let open; try { open = await register({ DB: d1, LIMITER: limiter(null) }, { name: 'open_one', password: 'abcdefgh', nickname: '열림' }, '9.9.9.2'); } finally { cap.done(); }
   assert.equal(open.status, 201);
   assert.equal(JSON.parse(cap.lines[0]).at, 'limiter');
+});
+
+test('single-play result anti-abuse: token, min duration, score check, 0-gold daily cap, rate limit', async () => {
+  const { d1, db } = migratedD1();
+  const env = { DB: d1, TICKET_SECRET: 'test-secret' };
+  const post = (action, body, cookie = '', extraEnv = env) => handleAccount(new Request('http://w/api/account/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.0.0.1', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body)
+  }), extraEnv, action);
+
+  const reg = await post('register', { name: 'single_qa', password: 'abcdefgh', nickname: '싱글검증' });
+  assert.equal(reg.status, 201);
+  const cookie = reg.headers.get('set-cookie').split(';')[0];
+  const uid = db.prepare("SELECT id FROM accounts WHERE name = 'single_qa'").get().id;
+
+  // Missing / forged / wrong-account / wrong-match tokens are refused (403).
+  assert.equal((await post('result', { match: '1-1-1-1', rank: 0, won: true, score: [15, 9] }, cookie)).status, 403);
+  assert.equal((await post('result', { match: '1-1-1-1', rank: 0, won: true, score: [15, 9], token: 'bad.sig' }, cookie)).status, 403);
+  const wrongUserTok = await singleToken(env, uid + 999, '1-1-1-1', Date.now() - 60000);
+  assert.equal((await post('result', { match: '1-1-1-1', rank: 0, won: true, score: [15, 9], token: wrongUserTok }, cookie)).status, 403);
+
+  // Start endpoint issues a real token, but submitting immediately (< 20s) is refused (403).
+  const started = await post('start', { match: '1-1-1-2' }, cookie);
+  assert.equal(started.status, 200);
+  const freshTok = (await started.json()).token;
+  assert.ok(await readSingleToken(env, freshTok));
+  assert.equal((await post('result', { match: '1-1-1-2', rank: 0, won: true, score: [15, 9], token: freshTok }, cookie)).status, 403);
+
+  // Invalid scores (tie [15,15], inflated [30,0]) are refused (400).
+  const agedTok = await singleToken(env, uid, '1-1-1-3', Date.now() - 30000);
+  assert.equal((await post('result', { match: '1-1-1-3', rank: 0, won: false, score: [15, 15], token: agedTok }, cookie)).status, 400);
+  assert.equal((await post('result', { match: '1-1-1-3', rank: 0, won: true, score: [30, 0], token: agedTok }, cookie)).status, 400);
+
+  // Valid aged token succeeds once; replay of same match pays nothing.
+  const okRes = await post('result', { match: '1-1-1-3', rank: 0, won: true, score: [15, 9], token: agedTok }, cookie);
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.gold.total, 130);
+  const replayRes = await post('result', { match: '1-1-1-3', rank: 0, won: true, score: [15, 9], token: agedTok }, cookie);
+  assert.equal((await replayRes.json()).gold, null);
+
+  // Once 3,000 daily single gold is reached, additional single wins pay 0 gold (not half).
+  db.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 3000, 'single', 'single:cap-fill', ?)").run(uid, Date.now());
+  const capTok = await singleToken(env, uid, '1-1-1-4', Date.now() - 30000);
+  const capped = await post('result', { match: '1-1-1-4', rank: 0, won: true, score: [15, 0], token: capTok }, cookie);
+  assert.equal(capped.status, 200);
+  assert.equal((await capped.json()).gold.total, 0);
+
+  // Shared limiter blocks result spam (429).
+  const blockedEnv = { ...env, LIMITER: { idFromName: k => k, get: () => ({ fetch: async () => Response.json({ ok: false }) }) } };
+  const limTok = await singleToken(env, uid, '1-1-1-5', Date.now() - 30000);
+  assert.equal((await post('result', { match: '1-1-1-5', rank: 0, won: true, score: [15, 9], token: limTok }, cookie, blockedEnv)).status, 429);
 });

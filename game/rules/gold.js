@@ -13,7 +13,7 @@ export const PROMOTE_GOLD = [0, 300, 500, 800, 1200, 2000, 3000, 5000];   // fir
 export const SALARY = [0, 0, 0, 0, 800, 1600, 2800, 4000];               // monthly, A조 and up
 export const SALARY_GAMES = 4;                                            // tournament games needed last month
 export const SIGNUP_GOLD = 500;
-export const SINGLE_DAILY = 1000;                                         // single play: past this, half pay
+export const SINGLE_DAILY = 1000;                                         // single play: past this, 0 gold (user 12-12)
 export const FIRST_WIN = 100, STREAK_FROM = 3, STREAK_BONUS = 30;
 const KST = 9 * 3600000, DAY = 86400000;
 
@@ -28,10 +28,23 @@ export function singleGold({won, mine, theirs, doubles = false, tier = 0}) {
   const [a, b] = score(mine, theirs), k = rate(tier) * (doubles ? .8 : 1);
   return finish(won ? [['승리 기본', 40 * k], ['점수 차', 2 * Math.max(0, a - b) * k]] : [['패배 기본', 10 * k], ['내 점수', .5 * a * k]]);
 }
-// Daily limit for single play: what was already paid today counts; past SINGLE_DAILY only half is paid.
+// Daily limit for single play (user 12-11: 0 gold past SINGLE_DAILY).
+// What was already paid today counts; once SINGLE_DAILY is reached, single play pays 0 gold.
 export function capSingle(result, paidToday = 0) {
-  const room = Math.max(0, SINGLE_DAILY - paidToday), cut = result.total > room ? Math.ceil((result.total - room) / 2) : 0;
-  return cut ? finish([...result.parts, ['하루 한도 초과 절반', -cut]]) : result;
+  const room = Math.max(0, SINGLE_DAILY - paidToday), cut = Math.max(0, result.total - room);
+  return cut ? finish([...result.parts, ['하루 한도 도달', -cut]]) : result;
+}
+// Exact badminton finishing score check for single play (15-point park match capped at 21, or 21-point match capped at 30).
+// Rejects ties (e.g. [15, 15]), inflated scores (e.g. [30, 0]), and score/won mismatches.
+export function validSingleScore(score, won) {
+  if (!Array.isArray(score) || score.length !== 2) return false;
+  const [mine, theirs] = score;
+  if (!Number.isInteger(mine) || !Number.isInteger(theirs) || mine < 0 || theirs < 0 || mine === theirs) return false;
+  if (won !== (mine > theirs)) return false;
+  const hi = Math.max(mine, theirs), lo = Math.min(mine, theirs), diff = hi - lo;
+  const ok15 = (hi === 15 && diff >= 2) || (hi > 15 && hi < 21 && diff === 2) || (hi === 21 && (lo === 19 || lo === 20));
+  const ok21 = (hi === 21 && diff >= 2) || (hi > 21 && hi < 30 && diff === 2) || (hi === 30 && (lo === 28 || lo === 29));
+  return ok15 || ok21;
 }
 // Tournament game. gap = opponent team's average tier - my team's average tier (rounded).
 // A forfeit win (the other side left) pays the base only.

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createAccounts } from '../lobby/accounts.mjs';
-import { singleGold, capSingle, tourGold, catalogItem, ownsItem, monthStart, monthKey, dayStart } from '../game/rules/gold.js';
+import { singleGold, capSingle, validSingleScore, tourGold, catalogItem, ownsItem, monthStart, monthKey, dayStart } from '../game/rules/gold.js';
 import { settle } from '../server/src/gold.js';
 
 // 12-11 (user): single play is a challenge and pays little; tournament games carry the economy.
@@ -34,11 +34,19 @@ test('gold amounts follow the confirmed table', () => {
   assert.equal(r.parts.reduce((t, [, v]) => t + v, 0), r.total);
 });
 
-test('single play: past 1,000 a day only half is paid', () => {
+test('single play: past 1,000 a day pays 0 gold (user 12-12)', () => {
   const g = singleGold({ won: true, mine: 15, theirs: 0, tier: 7 });   // 140
   assert.equal(capSingle(g, 0).total, 140);
-  assert.equal(capSingle(g, 900).total, 100 + 20);
-  assert.equal(capSingle(g, 5000).total, 70);
+  assert.equal(capSingle(g, 900).total, 100);
+  assert.equal(capSingle(g, 1000).total, 0);
+  assert.equal(capSingle(g, 5000).total, 0);
+});
+
+test('single play score validation blocks ties, inflated scores and mismatches', () => {
+  for (const [score, won] of [[[15, 9], true], [[9, 15], false], [[16, 14], true], [[21, 20], true], [[21, 0], true], [[30, 29], true]])
+    assert.equal(validSingleScore(score, won), true, JSON.stringify({ score, won }));
+  for (const [score, won] of [[[15, 15], false], [[30, 30], false], [[30, 0], true], [[25, 0], true], [[15, 14], true], [[9, 15], true], [[14, 10], true], [null, true]])
+    assert.equal(validSingleScore(score, won), false, JSON.stringify({ score, won }));
 });
 
 test('shop catalogue: prices, free items, consumable ticket', () => {
@@ -66,7 +74,7 @@ test('Korean days and months', () => {
 test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts, salary', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'astra-gold-'));
   const file = path.join(dir, 'accounts.sqlite');
-  const accounts = createAccounts(file);
+  const accounts = createAccounts(file, { minMatchMs: 0 });
   const server = http.createServer((req, res) => accounts.handle(req, res, new URL(req.url, 'http://localhost')));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const raw = new DatabaseSync(file);
@@ -76,6 +84,7 @@ test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts,
   const made = await fetch(root + 'register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'gold_one', password: 'abcdefgh', nickname: '금화왕' }) });
   const cookie = made.headers.get('set-cookie').split(';')[0];
   assert.equal((await made.json()).user.coins, 500);
+<<<<<<< HEAD
   // Single play win 15:9 at 초심: +52, paid once per match.
   const win = await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], doubles: false }, cookie);
   assert.equal(win.gold.total, 52);
@@ -83,6 +92,21 @@ test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts,
   assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9] }, cookie)).gold, null);
   // A score that does not match the result pays nothing.
   assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 1, score: [9, 15] }, cookie)).gold, null);
+=======
+  // Single play win 15:9 at 초심: +130, paid once per match (requires start token).
+  const start4 = await send('start', { match: '1-2-3-4' }, cookie);
+  assert.equal(start4.status, 200);
+  assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9] }, cookie)).status, 403);
+  const win = await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], doubles: false, token: start4.token }, cookie);
+  assert.equal(win.gold.total, 130);
+  assert.equal(win.user.coins, 630);
+  assert.equal((await send('result', { match: '1-2-3-4', rank: 0, won: true, margin: 6, score: [15, 9], token: start4.token }, cookie)).gold, null);
+  // A score that does not match the result or is a tie / inflated score is rejected (400).
+  const start5 = await send('start', { match: '1-2-3-5' }, cookie);
+  assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 1, score: [9, 15], token: start5.token }, cookie)).status, 400);
+  assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: false, margin: 0, score: [15, 15], token: start5.token }, cookie)).status, 400);
+  assert.equal((await send('result', { match: '1-2-3-5', rank: 0, won: true, margin: 30, score: [30, 0], token: start5.token }, cookie)).status, 400);
+>>>>>>> 28a2c2e (Single-play anti-abuse (QA-02): 0-gold daily cap, start token, 20s min duration, strict score check, rate limit)
   // Buying: a 500 uniform, then a racket that costs more than what is left.
   const bought = await send('buy', { item: 'uniform:blue' }, cookie);
   assert.equal(bought.user.coins, 52);

@@ -571,7 +571,7 @@ sequenceDiagram
 - 싱글 복식은 80%. 대회 복식은 두 사람 모두 같은 금액.
 - 내 급수 배율을 곱한다: 초심 1.0 · D 1.1 · C 1.2 · B 1.3 · A 1.45 · 자강 1.6 · 실업 1.8 · 국가대표 2.0.
 - 대회 출전: 오늘의 첫 승 +100, 3연승부터 승리마다 +30. 상대가 나가서 이긴 경우는 기본금만(점수 차·급수 차 보너스 없음).
-- 싱글 하루 한도: 하루 1,000(12-11, 전 3,000)을 넘으면 그 뒤로는 절반만 준다(싱글 결과는 브라우저가 보내므로). 대회 출전은 한도 없음.
+- 싱글 하루 한도: 하루 1,000(12-11, 전 3,000)을 넘으면 그 뒤로는 **0금화**(12-12 사용자 결정: 싱글 결과는 브라우저가 보내므로). 대회 출전은 한도 없음.
 
 **급수 차이 보정(대회 출전)**: 급수 차 = 상대 급수 − 내 급수, 복식은 팀 평균 급수.
 
@@ -626,7 +626,8 @@ sequenceDiagram
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
 | `POST /api/account/nickname` | `{nickname}` | 닉네임 변경, 1,000금화(마스터 무료, 모자라면 402), `{user}` |
-| `POST /api/account/result` | `{match, rank, won, margin, score:[내, 상대], doubles}` | 싱글 정규전 결과 → `ranked_log`, `standing`. 금화 지급 → `{user, gold:{total, parts}}`(이미 받았거나 점수가 안 맞으면 `gold: null`) |
+| `POST /api/account/start` | `{match}` | 싱글 정규전 시작 토큰 발급(HMAC 서명, 10분당 60회 제한) → `{token}` |
+| `POST /api/account/result` | `{match, rank, won, score:[내, 상대], doubles, token}` | 싱글 정규전 결과 → `ranked_log`, `standing`. 시작 토큰·최소 경기 시간(20초)·배드민턴 종료 스코어·10분당 20회 제한 검증 후 금화 지급(하루 3,000 초과 시 0금화) → `{user, gold:{total, parts}}`(중복 제출 시 `gold: null`) |
 | `POST /api/account/buy` | `{item}` 예: `racket:thunder`, `grip:#e23b3b` | 금화로 품목 구매 → `{user}`. 400 없는 품목 · 401 손님 · 403 급수 부족 · 409 이미 보유 · 402 금화 부족 |
 | `GET/POST /api/account/data` | JSON(최대 32KB) | 설정·장비 저장 |
 | `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
@@ -695,6 +696,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-11 | Antigravity | 싱글 결과 어뷰징 방지(QA-02): 일일 1,000금화 한도 초과 시 **0금화**(`capSingle`), 배드민턴 종료 스코어 엄격 검증(`validSingleScore`), 일회용 경기 시작 토큰(`POST /api/account/start`, 최소 20초) 및 계정당 Rate Limit(10분 20회) 적용 |
 | 2026-12-11 | Claude | 서버 안정화(사용자 지시 1~4단계, `origin/main` `2c1a7a8` 기준 통합): 티켓 Fail-Closed·HMAC verify, 구조화 오류 로그, 가입 닉네임 경합 409, 대기열 `/init` 실패 시 복구·중복 매칭 방지, 방 `/init` 초기화·살아 있는 방 409·알람 정리·종료 시 재접속 타이머 해제, `career()` 누적 스냅샷(D1 0010, `standing.js`), 스냅샷 인코딩 2.6배(바이트 동일), 코트 보고 120초, 대시·위치·스윙·메시지 검증, 분산 로그인 제한(`Limiter` DO, v4), 공원 sweep 15초 간격. 운영 반영 전 `npm run db:remote` 필요(3절). 미배포 |
 | 2026-12-11 | Claude | 경제 조정·랭킹 시즌(사용자): 싱글 금화 40+2×차/10+0.5×점수·하루 1,000, 대회 200+8×차/60+3×점수. 급수 혜택 켬(승급 축하금은 계정당 한 번). 시즌 2개월(2027-01-01 시즌 1, 그 전 프리시즌), 시즌 끝 한 급수 강등·0P, 시즌 보상 금화(4판 이상), 급수 보상은 이번·지난 시즌 최고 급수 기준. 월급은 따로. 마이그레이션 없음 |
 | 2026-12-11 | Claude | 운영 배포(사용자 지시): 원격 D1 0009(삭제 대상 예전 대회 행 0건) → Worker Version `a6579dc4` → main `977b9c5`. 운영 PC·휴대폰 공원 실패 요청 0, 손님 배지 '손님' 확인 |

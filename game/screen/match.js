@@ -226,7 +226,7 @@ window.addEventListener('keydown',e=>{
 if($('control')){$('control').value=settings.control;$('control').onchange=()=>{settings.control=$('control').value;persist();flick=null;
  if(keyboardMode()&&isLocked())document.exitPointerLock();controlLabels();keyPanel();$('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});};}
 keyPanel();
-let progress={rank:0,wins:0},matchId=null,playedRank=0,account=null,saveFailed=false;
+let progress={rank:0,wins:0},matchId=null,matchToken=null,playedRank=0,account=null,saveFailed=false;
 try{progress=career(localStorage);}catch{}
 // Signed-in players keep their tier on the account; guests keep it in this browser.
 async function accountCall(action,body,full=false){
@@ -241,7 +241,7 @@ let earned=null;
 async function saveResult(id,rank,won,margin,score){
  earned=null;const doubles=!settings.singles,[mine,theirs]=score;
  if(!account){earned={...singleGold({won,mine,theirs,doubles,tier:Math.min(rank,progress.rank)}),guest:true};try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
- try{const data=await accountCall('result',{match:id,rank,won,margin,score,doubles},true);account=data.user;earned=data.gold??null;return account.standing;}
+ try{const token=await matchToken;const data=await accountCall('result',{match:id,rank,won,margin,score,doubles,token},true);account=data.user;earned=data.gold??null;return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -832,6 +832,7 @@ function begin(fromPark = false){
  if(menu.open)menu.close();menuOrigin=null;
  if(online&&!onlineStarted){audio.activate();if(net){net.send({t:'ready'});startLabel('상대 준비를 기다리는 중…',false);}return;}
  playedRank=chosen;matchId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+ matchToken=!online&&!practice&&!tutorial?accountReady.then(()=>account?accountCall('start',{match:matchId},true).then(d=>d.token).catch(()=>null):null):null;
  if(!online)game.start(playedRank,practice&&!settings.singles?chosenMate:playedRank);court.resetView();
  if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
  document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
