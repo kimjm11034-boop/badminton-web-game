@@ -633,6 +633,8 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-11 | Claude | 운영 배포(사용자 지시): 원격 D1 0008 적용 → Worker `mwg-server` Version `40936e51` → main `ea7c30d`. 운영 PC·휴대폰 상점 금화 표시, 실패 요청 0 확인 |
+| 2026-12-11 | Claude | 작업 원칙(사용자): 기능은 PC 웹·모바일 웹·앱 셋 다 같이 넣는다(AGENTS.md). 12-08 'PC 웹은 따로' 대체 |
 | 2026-12-11 | Claude | 금화 운영 배포 준비(사용자 지시): 급수 혜택(승급 축하금·월급)은 `game/rules/gold.js` `TIER_BENEFITS = false`로 끔. 버는 곳·가입 축하금 500·상점·닉네임 결제만 켬 |
 | 2026-12-09 | Claude | 금화 구현: `game/rules/gold.js`, `server/src/gold.js`, D1 0008(`gold_log`, `owned_items`), `/api/account/buy`, 결과 카드 금화 줄, 상점 구매 바, 닉네임 변경권 1,000금화, 대회 `gold` 메시지. 운영 반영 전 `npm run db:remote` 필요 |
 | 2026-12-09 | Claude | 금화 설계 확정(사용자): 10절 '금화' - 버는 곳, 한 판 금액, 급수 배율, 급수 차이 보정, 싱글 하루 한도(초과분 절반), 승급 축하금·월급·시그니처 배너·카드. 구현 전 |
