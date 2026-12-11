@@ -6,6 +6,9 @@
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, BANNER_LOOKS, PROFILE_LOOKS, GRIP_COLORS, GRIP_PRICE, RENAME_TICKET} from './gear.js';
 
 export const TIER_RATE = [1, 1.1, 1.2, 1.3, 1.45, 1.6, 1.8, 2];
+// 12-11 (user): the tier benefits (promotion gifts, monthly salary) are not final yet - off until they are. Earning per
+// game, the sign-up gift and the shop are on.
+export const TIER_BENEFITS = false;
 export const PROMOTE_GOLD = [0, 300, 500, 800, 1200, 2000, 3000, 5000];   // first time a tier is reached
 export const SALARY = [0, 0, 0, 0, 800, 1600, 2800, 4000];               // monthly, A조 and up
 export const SALARY_GAMES = 4;                                            // tournament games needed last month

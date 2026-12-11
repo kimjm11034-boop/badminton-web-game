@@ -95,16 +95,23 @@ test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts,
   const renamed = await send('nickname', { nickname: '새금화왕' }, cookie);
   assert.equal(renamed.user.nickname, '새금화왕');
   assert.equal(renamed.user.coins, 130 + 2000 - 1000);
-  // Promotion gift: four big wins at 초심 reach D조 -> +300 once.
+  // 12-11 (user): tier benefits are off for now - reaching D조 pays no promotion gift.
   for (let i = 0; i < 4; i++) raw.prepare('INSERT INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').run(id, 'p' + i, 0, 1, Date.now() + i, 15);
   const me = async () => (await (await fetch(root + 'me', { headers: { cookie } })).json()).user;
   const promoted = await me();
   assert.equal(promoted.standing.rank, 1);
-  assert.equal(promoted.coins, 1130 + 300);
-  assert.equal((await me()).coins, 1430);
+  assert.equal(promoted.coins, 1130);
+  assert.equal((await me()).coins, 1130);
 });
 
-test('monthly salary: A조 and up, 4 tournament games last month, tier at the end of last month', async () => {
+test('tier benefits switched off: only the sign-up gift', async () => {
+  const rows = [];
+  const db = { prepare: sql => ({ bind: (...a) => ({ first: async () => null, run: async () => rows.push(a), all: async () => ({ results: [] }) }) }), batch: async () => assert.fail('no batch') };
+  await settle(db, 1, 7, Date.UTC(2027, 0, 5), async () => 7);
+  assert.deepEqual(rows.map(a => a[2]), ['signup']);
+});
+
+test('monthly salary (when tier benefits are on): A조 and up, 4 tournament games last month, tier at the end of last month', async () => {
   const rows = [], now = Date.UTC(2027, 0, 5), last = monthStart(now, 1);
   const db = {
     prepare: sql => ({ bind: (...a) => ({
@@ -113,7 +120,7 @@ test('monthly salary: A조 and up, 4 tournament games last month, tier at the en
       run: async () => {}, sql, a }) }),
     batch: async list => rows.push(...list),
   };
-  await settle(db, 1, 4, now, async to => { assert.equal(to, monthStart(now)); return 4; });
+  await settle(db, 1, 4, now, async to => { assert.equal(to, monthStart(now)); return 4; }, true);
   const refs = rows.map(r => r.a[3]);
   assert.ok(refs.includes('signup'));
   assert.ok(refs.includes('salary:' + monthKey(last)));

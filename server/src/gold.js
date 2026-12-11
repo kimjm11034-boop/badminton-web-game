@@ -1,6 +1,6 @@
 // 금화 ledger (12-09, server/migrations/0008_gold.sql). Works on the D1 API (prepare().bind().first/all/run, batch);
 // lobby/accounts.mjs gives node:sqlite the same shape for local development. The amounts come from game/rules/gold.js.
-import {singleGold, capSingle, tourGold, PROMOTE_GOLD, SALARY, SALARY_GAMES, SIGNUP_GOLD, dayStart, monthStart, monthKey, catalogItem}
+import {singleGold, capSingle, tourGold, TIER_BENEFITS, PROMOTE_GOLD, SALARY, SALARY_GAMES, SIGNUP_GOLD, dayStart, monthStart, monthKey, catalogItem}
   from '../../game/rules/gold.js';
 import {tiers} from '../../game/rules/ranks.js';
 
@@ -18,9 +18,11 @@ export async function ownedItems(db, account) {
 
 // Grants that are due whenever the profile is read: sign-up gift, promotion gifts up to the current tier (each tier
 // once, also for players who were already there when gold started), and last month's salary. `tierAt(time)` gives
-// the tier the player had at that time (for the salary: the tier at the end of last month).
-export async function settle(db, account, rank, now, tierAt) {
+// the tier the player had at that time (for the salary: the tier at the end of last month). Promotion gifts and the
+// salary only when `benefits` (TIER_BENEFITS, off since 12-11 until the user confirms them).
+export async function settle(db, account, rank, now, tierAt, benefits = TIER_BENEFITS) {
   const from = monthStart(now, 1), to = monthStart(now), salaryRef = 'salary:' + monthKey(from);
+  if (!benefits) { if (!(await paid(db, account, 'signup'))) await grant(db, account, SIGNUP_GOLD, 'signup', 'signup', now).run(); return; }
   const have = new Set((await db.prepare("SELECT ref FROM gold_log WHERE account = ? AND reason IN ('signup', 'promote', 'salary')").bind(account).all()).results.map(r => r.ref));
   const rows = [];
   if (!have.has('signup')) rows.push(grant(db, account, SIGNUP_GOLD, 'signup', 'signup', now));
