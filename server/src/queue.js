@@ -90,7 +90,7 @@ export class Queue {
   async openRoom(mode, group) {
     for (let tries = 0; ; tries++) {
       const code = newCode();
-      const res = await this.env.ROOMS.get(this.env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST',
+      const res = await this.env.ROOMS.get(this.env.ROOMS.idFromName(code), {locationHint: 'apac'}).fetch('https://room/init', {method: 'POST',
         body: JSON.stringify({code, target: group[0].target, doubles: mode === 'doubles', quick: true, need: group.length})});
       if (res.ok) {
         const tickets = new Map(await Promise.all(group.map(async p => [p, await ticket(this.env, code, p.name, p.account)])));

@@ -197,3 +197,42 @@ test('swings closer than 80 ms and message floods are dropped', () => {
   for (let i = 0; i < 400; i++) send({t: 'input', x: 0, y: 0, boost: 1});
   assert.ok(p.dropped >= 400 - 240);
 });
+
+test('QA-05 (proposal A): opt-in delta snapshots reconstruct exact state and save wire bytes', () => {
+  const {room, p: deltaP, send} = playing(0);
+  const rawSock = () => ({sent: [], send(m) { this.sent.push(m); }});
+  deltaP.ws = rawSock();
+  const legacyWs = rawSock();
+  room.seats.set(2, {ws: legacyWs, input: {x: 0, y: 0, boost: 1}, seen: Date.now()});
+  send({t: 'caps', delta: 1});
+  room.game.start(3, 3);
+  let reconstructed = null, fullBytes = 0, deltaBytes = 0;
+  for (let i = 0; i < 240; i++) {
+    room.game.tick(1 / 120, {x: 0, y: 0}, {2: {x: 0, y: 0}});
+    room.sendState();
+    const legRaw = legacyWs.sent.at(-1), delRaw = deltaP.ws.sent.at(-1);
+    fullBytes += legRaw.length; deltaBytes += delRaw.length;
+    const leg = JSON.parse(legRaw), del = JSON.parse(delRaw);
+    assert.equal(leg.t, 'state');
+    if (del.t === 'state') reconstructed = del.s;
+    else { assert.equal(del.t, 'delta'); reconstructed = {...reconstructed, ...del.s}; }
+    assert.deepEqual(reconstructed, leg.s, 'frame ' + i);
+  }
+  assert.ok(deltaBytes < fullBytes * 0.78, `expected >22% savings: delta=${deltaBytes} full=${fullBytes}`);
+});
+
+test('QA-07: simulation guards against NaN/Infinity inputs in swing, aimShot and tick', () => {
+  const g = createMatch({...defaults, singles: true, view: 'third', humans: [0]}, () => 0.5, true);
+  g.start(3, 3);
+  g.tick(NaN, {x: NaN, y: Infinity, boost: NaN});
+  g.swing('fore', [{x: NaN, y: NaN, t: NaN}], NaN, {id: 0, force: {type: 'smash', power: NaN, aim: NaN}});
+  assert.ok(Number.isFinite(g.s.players[0].x) && Number.isFinite(g.s.players[0].y));
+  // During a live rally, NaN force/aim/dt must never poison ball velocity.
+  g.swing('fore', [{x: 0, y: 0, t: 0}], 0.1, {id: 0, force: {type: 'short', power: 0.5, aim: 0}});
+  for (let i = 0; i < 60; i++) g.tick(1 / 120, {x: NaN, y: NaN, boost: Infinity});
+  g.aimShot(0, NaN);
+  g.swing('fore', [{x: NaN, y: NaN, t: NaN}], NaN, {id: 0, force: {type: 'smash', power: NaN, aim: Infinity}});
+  if (g.s.ball) {
+    assert.ok(Number.isFinite(g.s.ball.x) && Number.isFinite(g.s.ball.vx) && Number.isFinite(g.s.ball.vy) && Number.isFinite(g.s.ball.vz));
+  }
+});

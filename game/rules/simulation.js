@@ -588,7 +588,10 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   // (online play) - timing is judged from it, up to 0.2 s back, so network delay does not turn PERFECT into LATE.
   // Keyboard swings look a little further ahead and back than mouse swings (user 12-03: keyboard players timing it
   // right were missing). view.lookback (online) adds the network delay, up to 0.3 s.
-  const id=view.id??0,p=s.players[id],b=s.ball,sample=s.phase==='rally'?contactSample(id,view.force?24:12):{ball:b,delay:0};
+  const fin=(v,fb=0)=>Number.isFinite(v)?v:fb;
+  const id=view.id??0,p=s.players[id],b=s.ball;
+  if(!p||!b)return;
+  const sample=s.phase==='rally'?contactSample(id,view.force?24:12):{ball:b,delay:0};
   let projected=sample.ball;const t0=Number.isFinite(view.at)?clamp(view.at,s.time-.2,s.time):s.time;
   if(s.phase==='rally'&&team(s.last)!==team(id)&&!reachable(p,projected)&&!reachable(p,b)){
    const back=clamp((Number.isFinite(view.lookback)?view.lookback:view.force?.12:.06)*gearOf(id).lookback,0,.32),seen=rewind(p,back);
@@ -596,9 +599,14 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
    if(seen){Object.assign(b,seen);projected=b;sample.ball=b;sample.delay=0;}
   }
   // view.force = {type, power, aim}: a keyboard shot - the stroke is chosen by key, not read from a gesture.
+  // QA-07: guard against non-finite inputs (NaN/Infinity) so bad caller data can never poison ball velocity.
   const f=view.force,front=Math.abs(projected.y)<shortLine()&&Math.abs(p.y)<shortLine()+.48;
-  const g=f?{type:s.phase==='serve'?(f.type==='long'?'long':'short'):keyShot(f.type,projected.z,front,b.z,f.aim||0,Math.abs(p.y)>rearLine()),power:clamp(f.power,0,1),aim:clamp(f.aim||0,-1,1),
-   dx:f.aim||(f.type==='crossNet'?1:.001),dy:0,distance:60,curve:false,keyboard:true,lane:Boolean(f.lane)}:preview(points,seconds,projected,id);
+  const fAim=f?clamp(fin(f.aim,0),-1,1):0,fPow=f?clamp(fin(f.power,.7),0,1):0;
+  const safePts=Array.isArray(points)&&points.length?points.map(q=>({x:fin(q?.x,0),y:fin(q?.y,0),t:fin(q?.t,0)})):[{x:0,y:0,t:0}];
+  const g=f?{type:s.phase==='serve'?(f.type==='long'?'long':'short'):keyShot(f.type,projected.z,front,b.z,fAim,Math.abs(p.y)>rearLine()),power:fPow,aim:fAim,
+   dx:fAim||(f.type==='crossNet'?1:.001),dy:0,distance:60,curve:false,keyboard:true,lane:Boolean(f.lane)}:preview(safePts,Math.max(.001,fin(seconds,.1)),projected,id);
+  if(!g)return;
+  g.power=clamp(fin(g.power,.7),0,1);g.aim=clamp(fin(g.aim,0),-1,1);g.dx=fin(g.dx,.001)||.001;
   p.aim=g.aim;p.cutSign=Math.sign(g.dx)||1;
   if(s.phase==='serve'){if(s.server===id){s.swings++;serve(id,hand,g.type==='long',g.power);}return;}
   p.swing=s.time;p.strikeAt=t0+.065;p.hand=hand;p.shot=g.type;p.hit=null;s.swings++;
@@ -657,7 +665,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  // course can still change; at the net it also switches between the straight and the cross-court hairpin.
  function aimShot(id,lane){
   const P=s.pending;if(!P||(P.id??0)!==id||!P.g.keyboard)return false;
-  const g=P.g;g.aim=clamp(lane,-1,1);g.dx=g.aim||.001;s.players[id].aim=g.aim;
+  const g=P.g;g.aim=Number.isFinite(lane)?clamp(lane,-1,1):0;g.dx=g.aim||.001;s.players[id].aim=g.aim;
   if(g.type==='net'&&g.aim)g.type='crossNet';else if(g.type==='crossNet'&&!g.aim)g.type='net';
   return true;
  }
@@ -726,6 +734,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
  }
  function jump(id=0){const p=s.players[id];if(['serve','rally'].includes(s.phase)&&p.jump<=0)p.jumpV=3.65;}
  function tick(dt,input={},others={}){
+  if(!Number.isFinite(dt)||dt<=0)return;
   if(s.phase==='ready'||s.phase==='over')return;s.time+=dt;
   if(s.phase==='point'){if(s.time>=s.deadline)setup();return;}
   // input.boost: dash (user 2026-12-01, double-tap a direction) - a short burst of extra speed.
@@ -734,7 +743,7 @@ export function createMatch(settings={...defaults},random=Math.random,practice=f
   for(const id of HUMANS){
    const q=s.players[id];
    if(s.phase==='serve'&&(id===s.server||id===s.receiver)){q.vx=q.vy=q.jump=q.jumpV=0;continue;}
-   const inp=id===0?input:others[id]??{},dx=inp.x||0,dy=inp.y||0,n=Math.max(1,Math.hypot(dx,dy)),boost=inp.boost||1,sd=side(id);
+   const inp=id===0?(input??{}):(others?.[id]??{}),dx=Number.isFinite(inp.x)?inp.x:0,dy=Number.isFinite(inp.y)?inp.y:0,n=Math.max(1,Math.hypot(dx,dy)),boost=Number.isFinite(inp.boost)?clamp(inp.boost,1,2.5):1,sd=side(id);
    const shoes=gearOf(id);   // shoes: side-to-side and front-back pace
    let x=clamp(q.x+dx/n*4.65*boost*shoes.lateral*dt,-half()-.36,half()+.36),y=q.y+dy/n*4.65*boost*shoes.forward*dt;
    y=sd<0?clamp(y,-deep()-.43,-.35):clamp(y,.35,deep()+.43);

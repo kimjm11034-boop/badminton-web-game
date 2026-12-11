@@ -68,6 +68,8 @@ const PLAYER_KEYS = ['id', 'x', 'y', 'vx', 'vy', 'jump', 'swing', 'strikeAt', 'h
 // 12-04: grade, mishit and the rally-pressure fields travel with the shot so every client shows the same call.
 const SHOT_KEYS = ['id', 'type', 'hand', 'power', 'speed', 'angle', 'error', 'at', 'boost', 'pushed', 'grade', 'mishit', 'kill', 'pressure', 'beaten', 'seq'];
 const BALL_KEYS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'drag', 'brake', 'early', 'dir'], PLAN_KEYS = ['x', 'y', 'z', 'at', 'standX', 'standY'];
+// Proposal A (QA-05): slow-changing snapshot fields omitted on opt-in delta ticks unless changed.
+const SLOW_KEYS = ['phase', 'score', 'server', 'receiver', 'last', 'rally', 'serviceFlight', 'deadline', 'event', 'landing', 'gauge', 'gauges', 'plan', 'lastShot'];
 export {round4};
 
 export class Room {
@@ -184,7 +186,7 @@ export class Room {
       ws.close(4002, 'expired'); return new Response(null, {status: 101, webSocket: client});
     }
     const p = this.seats.get(seat), old = p.ws, wasAway = !!p.away;
-    clearTimeout(p.awayTimer); p.away = null; p.ws = ws; p.seen = Date.now(); p.posAt = 0;
+    clearTimeout(p.awayTimer); p.away = null; p.ws = ws; p.seen = Date.now(); p.posAt = 0; p.deltaBase = null;
     this.listen(seat, ws);
     try { old?.close(4003, 'replaced'); } catch {}
     if (wasAway && this.game && !this.over) { this.game.claim?.(seat); if (!this.humans.includes(seat)) this.humans.push(seat); }
@@ -211,6 +213,7 @@ export class Room {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'bye') return this.leave(seat);
     if (m.t === 'ping') return p.ws.send(JSON.stringify({t: 'pong', c: m.c, s: this.game?.s.time ?? 0}));
+    if (m.t === 'caps') { p.delta = !!m.delta; p.deltaBase = null; return; }
     if (m.t === 'spong') {
       const now = Date.now();
       if (p.spingAt && m.c === p.spingAt && now >= m.c && now - m.c < 5000) {
@@ -357,7 +360,7 @@ export class Room {
     return at;
   }
   reportCourt(active){
-    const lobby=this.env.QUEUE.get(this.env.QUEUE.idFromName('global'));
+    const lobby=this.env.QUEUE.get(this.env.QUEUE.idFromName('global'),{locationHint:'apac'});
     this.ctx.waitUntil(lobby.fetch('https://lobby/courts',{method:'POST',body:JSON.stringify({room:this.ctx.id.toString(),active})}).catch(()=>{}));
   }
   start() {
@@ -407,10 +410,33 @@ export class Room {
       // 12-07: one steady snapshot per loop (every SNAP_MS). The loop used to run at 60 Hz and send when 25 ms had
       // passed, so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing
       // had to cover the long gaps.
-      this.lastSnap = now; this.broadcastRaw(this.stateMessage());
+      this.lastSnap = now; this.sendState();
       if (s.phase === 'over') this.keep(this.finish(null));
     };
     this.timer = setTimeout(round, SNAP_MS);
+  }
+  // Proposal A (QA-05): opt-in delta snapshots for updated clients; legacy tabs keep full {t:'state'} frames.
+  // Periodic full keyframe every 60 ticks (~1 s) guarantees self-healing even after missed frames.
+  sendState() {
+    const snap = this.snapshot();
+    const seq = (this.snapSeq = (this.snapSeq ?? 0) + 1);
+    let fullRaw = null, slowStr = null;
+    const getFull = () => fullRaw ?? (fullRaw = JSON.stringify({t: 'state', s: snap}));
+    const getSlow = () => {
+      if (!slowStr) { slowStr = {}; for (const k of SLOW_KEYS) slowStr[k] = JSON.stringify(snap[k]); }
+      return slowStr;
+    };
+    for (const p of this.seats.values()) {
+      if (!p.ws) continue;
+      if (!p.delta || !p.deltaBase || seq % 60 === 0) {
+        try { p.ws.send(getFull()); } catch {}
+        if (p.delta) p.deltaBase = {...getSlow()};
+        continue;
+      }
+      const cur = getSlow(), patch = {time: snap.time, ball: snap.ball, players: snap.players};
+      for (const k of SLOW_KEYS) if (cur[k] !== p.deltaBase[k]) { patch[k] = snap[k]; p.deltaBase[k] = cur[k]; }
+      try { p.ws.send(JSON.stringify({t: 'delta', s: patch})); } catch {}
+    }
   }
   // The state as it goes on the wire: {t:'state', s} with numbers already rounded (see r4 above).
   stateMessage() { return JSON.stringify({t: 'state', s: this.snapshot()}); }
