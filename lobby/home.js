@@ -1,5 +1,6 @@
 import { achievements, readProgress } from './progress.js';
 import {career,tiers,PROMOTE_POINTS} from '../game/rules/ranks.js';
+import {seasonName} from '../game/rules/ladder.js';
 
 import { rewards } from './catalog.js';
 import { markSignedIn, pullAccountData } from './sync.js';
@@ -168,7 +169,7 @@ function showProfile() {
   const ranking = user.ranking ?? {rank: 0, points: 0};
   heading.append(tierBadge(ranking));
   if (user.master) heading.append(masterBadge());
-  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking), element('p','최근 로그인 기록'));
+  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking, '랭킹 급수 · 대회 출전 · ' + seasonName(ranking.season ?? 0)), seasonRecord(ranking), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
@@ -180,17 +181,23 @@ function showProfile() {
   });
   body.append(list,logout,status,rewardList(ranking, user.master));
 }
-// Profile cosmetics per tier: shown as a roadmap, all locked until the progression update.
-function rewardList(standing, master = false) {
+// 시즌 기록 (12-11): the best tier of each finished season with enough games ("S1 A조"), newest first.
+function seasonRecord(ranking) {
+  const done = (ranking.history ?? []).filter(h => h.season >= 1 && h.season < ranking.season && h.games >= 4).reverse();
+  return element('p', done.length ? '시즌 기록 · ' + done.slice(0, 4).map(h => 'S' + h.season + ' ' + tiers[h.best].name).join(' · ') : '시즌 기록 · 시즌이 끝나면 그 시즌 최고 급수가 남습니다 (대회 4판 이상)', 'profile-id');
+}
+// Profile cosmetics per tier (lobby/catalog.js). 12-11 (user): by season - the best ranking tier reached this season
+// or last season (ranking.rewardTier) opens them; the cosmetics themselves come in a later update.
+function rewardList(ranking, master = false) {
   const box = element('section', undefined, 'rewards');
-  box.append(element('h3', '등급 보상 · 프로필 꾸미기'),
-    element('p', master ? '마스터 계정 · 모든 등급 보상이 열려 있습니다.' : '승급할 때마다 프로필을 꾸밀 수 있는 보상을 얻습니다. 아직 모든 보상이 잠겨 있으며 추후 업데이트할 예정입니다.'));
+  box.append(element('h3', '급수 보상 · 프로필 꾸미기'),
+    element('p', master ? '마스터 계정 · 모든 급수 보상이 열려 있습니다.' : '이번 시즌이나 지난 시즌에 도달한 랭킹 급수까지의 보상을 쓸 수 있습니다. 다음 시즌이 지나면 그 시즌에 도달한 급수 기준으로 바뀝니다. 보상 꾸미기는 추후 업데이트할 예정입니다.'));
   const list = element('ol', undefined, 'reward-list');
   for (const reward of rewards) {
-    const item = element('li', undefined, master || standing.rank >= reward.tier ? 'reached' : '');
+    const item = element('li', undefined, master || (ranking.rewardTier ?? ranking.rank ?? 0) >= reward.tier ? 'reached' : '');
     const tile = element('span', undefined, 'reward-icon'); tile.append(icon(reward.icon));
     const copy = element('span', undefined, 'reward-copy');
-    copy.append(element('strong', reward.name), element('small', tiers[reward.tier].name + ' 승급 시 획득 · ' + reward.detail));
+    copy.append(element('strong', reward.name), element('small', tiers[reward.tier].name + ' 도달 시즌과 다음 시즌 · ' + reward.detail));
     item.append(tile, copy, master ? element('em', '사용 가능', 'open-chip') : lockChip('추후 업데이트'));
     list.append(item);
   }

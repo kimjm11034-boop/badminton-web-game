@@ -96,7 +96,7 @@ export function createAccounts(file) {
     return {standing,record:rankedRecord(events)};
   }
   function ladder(account, until = Number.MAX_SAFE_INTEGER) {
-    const ranking = replayLadder(db.prepare('SELECT won, margin FROM ranking_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until).map(e => ({ won: !!e.won, margin: e.margin })));
+    const ranking = replayLadder(db.prepare('SELECT won, margin, at FROM ranking_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until).map(e => ({ won: !!e.won, margin: e.margin, at: e.at })), Math.min(until, Date.now()));
     if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(ranking, { rank: tiers.length - 1, points: 100, shield: 0 });
     return ranking;
   }
@@ -108,7 +108,7 @@ export function createAccounts(file) {
     user.plays = db.prepare('SELECT count(*) AS n FROM play_entries WHERE account=?').get(account).n;
     user.master = isMaster(user.name);
     user.ranking = ladder(account);
-    if (!user.master) await settle(d1, account, user.ranking.rank, Date.now(), async to => ladder(account, to).rank);
+    if (!user.master) await settle(d1, account, user.ranking, Date.now(), async to => ladder(account, to).rank);
     user.coins = user.master ? MASTER_COINS : await balance(d1, account);
     user.owned = user.master ? [] : await ownedItems(d1, account);
     return user;

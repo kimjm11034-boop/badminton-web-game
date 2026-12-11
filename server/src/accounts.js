@@ -59,9 +59,10 @@ export async function career(env, account, until = Number.MAX_SAFE_INTEGER) {
 // 랭킹 급수 (12-11): the public tier from tournament games only (game/rules/ladder.js). Masters are 국가대표 here too.
 export async function ladder(env, account, until = Number.MAX_SAFE_INTEGER) {
   const [{results: log}, owner] = await Promise.all([
-    env.DB.prepare('SELECT won, margin FROM ranking_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
+    env.DB.prepare('SELECT won, margin, at FROM ranking_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
-  const ranking = replayLadder(log.map(e => ({won: !!e.won, margin: e.margin})));
+  // `until` (the salary's month end) is also the moment the season is read at.
+  const ranking = replayLadder(log.map(e => ({won: !!e.won, margin: e.margin, at: e.at})), Math.min(until, Date.now()));
   if (isMaster(owner?.name)) Object.assign(ranking, {rank: tiers.length - 1, points: 100, shield: 0});
   return ranking;
 }
@@ -76,7 +77,7 @@ async function profile(env, account) {
   const master = isMaster(user.name);
   // 금화 (12-09): grants that are due (sign-up, promotions, last month's salary), then the balance and bought items.
   // Tier benefits follow the public (ranking) tier.
-  if (!master) await settle(env.DB, account, ranking.rank, Date.now(), async to => (await ladder(env, account, to)).rank);
+  if (!master) await settle(env.DB, account, ranking, Date.now(), async to => (await ladder(env, account, to)).rank);
   const [gold, owned] = master ? [MASTER_COINS, []] : await Promise.all([balance(env.DB, account), ownedItems(env.DB, account)]);
   // name = login ID (keys the saved data), nickname = what everyone sees.
   return {name: user.name, nickname: displayName(user), plays, master, coins: gold, owned, logins: results.map(r => r.at), ...standing, ranking, online: {games: online.games, wins: online.wins}};

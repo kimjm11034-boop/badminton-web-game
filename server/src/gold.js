@@ -3,6 +3,7 @@
 import {singleGold, capSingle, tourGold, TIER_BENEFITS, PROMOTE_GOLD, SALARY, SALARY_GAMES, SIGNUP_GOLD, dayStart, monthStart, monthKey, catalogItem}
   from '../../game/rules/gold.js';
 import {tiers} from '../../game/rules/ranks.js';
+import {SEASON_REWARD, SEASON_GAMES} from '../../game/rules/ladder.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), {status}); };
 const grant = (db, account, amount, reason, ref, at) =>
@@ -16,21 +17,27 @@ export async function ownedItems(db, account) {
   return (await db.prepare('SELECT item FROM owned_items WHERE account = ? ORDER BY at').bind(account).all()).results.map(r => r.item);
 }
 
-// Grants that are due whenever the profile is read: sign-up gift, promotion gifts up to the current tier (each tier
-// once, also for players who were already there when gold started), and last month's salary. `tierAt(time)` gives
-// the tier the player had at that time (for the salary: the tier at the end of last month). Promotion gifts and the
-// salary only when `benefits` (TIER_BENEFITS, off since 12-11 until the user confirms them).
-export async function settle(db, account, rank, now, tierAt, benefits = TIER_BENEFITS) {
-  const from = monthStart(now, 1), to = monthStart(now), salaryRef = 'salary:' + monthKey(from);
+// Grants that are due whenever the profile is read. `ranking` is game/rules/ladder.js replayLadder's result:
+//   sign-up gift (always);
+//   promotion gifts - each tier once per account, up to the highest ranking tier ever reached (`peak`);
+//   monthly salary - last month, at least SALARY_GAMES tournament games, by the ranking tier at the end of last month
+//     (`tierAt(time)`);
+//   season reward (12-11) - each finished season (1 and up) with at least SEASON_GAMES games, by its best tier.
+// The tier benefits only when `benefits` (TIER_BENEFITS).
+export async function settle(db, account, ranking, now, tierAt, benefits = TIER_BENEFITS) {
   if (!benefits) { if (!(await paid(db, account, 'signup'))) await grant(db, account, SIGNUP_GOLD, 'signup', 'signup', now).run(); return; }
-  const have = new Set((await db.prepare("SELECT ref FROM gold_log WHERE account = ? AND reason IN ('signup', 'promote', 'salary')").bind(account).all()).results.map(r => r.ref));
+  const from = monthStart(now, 1), to = monthStart(now), salaryRef = 'salary:' + monthKey(from);
+  const have = new Set((await db.prepare("SELECT ref FROM gold_log WHERE account = ? AND reason IN ('signup', 'promote', 'salary', 'season')").bind(account).all()).results.map(r => r.ref));
   const rows = [];
   if (!have.has('signup')) rows.push(grant(db, account, SIGNUP_GOLD, 'signup', 'signup', now));
-  for (let t = 1; t <= rank; t++) if (!have.has('promote:' + t)) rows.push(grant(db, account, PROMOTE_GOLD[t], 'promote', 'promote:' + t, now));
+  for (let t = 1; t <= (ranking.peak ?? 0); t++) if (!have.has('promote:' + t)) rows.push(grant(db, account, PROMOTE_GOLD[t], 'promote', 'promote:' + t, now));
   if (!have.has(salaryRef)) {
     const {n} = await db.prepare("SELECT count(*) AS n FROM gold_log WHERE account = ? AND reason IN ('tour-win', 'tour-loss') AND at >= ? AND at < ?").bind(account, from, to).first();
     if (n >= SALARY_GAMES) { const tier = await tierAt(to); if (SALARY[tier]) rows.push(grant(db, account, SALARY[tier], 'salary', salaryRef, now)); }
   }
+  for (const h of ranking.history ?? [])
+    if (h.season >= 1 && h.season < ranking.season && h.games >= SEASON_GAMES && !have.has('season:' + h.season))
+      rows.push(grant(db, account, SEASON_REWARD[h.best], 'season', 'season:' + h.season, now));
   if (rows.length) await db.batch(rows);
 }
 

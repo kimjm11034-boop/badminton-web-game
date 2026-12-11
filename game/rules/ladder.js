@@ -30,11 +30,44 @@ export function applyLadder(state, won, margin) {
   }
   return s;
 }
-// events: [{won, margin}] oldest first.
-export function replayLadder(events) {
-  let s = {rank: 0, points: 0, shield: 0};
-  for (const e of events) s = applyLadder(s, e.won, e.margin);
-  return {rank: s.rank, points: s.points, shield: s.shield, last: s.last ?? null, ...rankedRecord(events), games: events.length};
+// 시즌 (user 2026-12-11): two months each, from 2027-01-01 (KST); before that the preseason (season 0). When a season
+// ends the tier drops one step and the points start at 0 (초심 stays). Each season that passes drops one step.
+// Season reward (gold, by the season's best tier, at least 4 tournament games in it) and the tier rewards: what was
+// reached in season N can be used in N and N+1 (user: "전 시즌에 내 실력이 이 정도였다").
+export const SEASON_ONE = Date.UTC(2026, 11, 31, 15), SEASON_MONTHS = 2, SEASON_GAMES = 4;
+export const SEASON_REWARD = [100, 200, 300, 500, 800, 1600, 2800, 4000];
+const KST = 9 * 3600000;
+export function seasonOf(t) {
+  if (!(t >= SEASON_ONE)) return 0;
+  const d = new Date(t + KST);
+  return 1 + Math.floor(((d.getUTCFullYear() - 2027) * 12 + d.getUTCMonth()) / SEASON_MONTHS);
+}
+export function seasonStart(n) {
+  if (n <= 0) return -Infinity;
+  const m = (n - 1) * SEASON_MONTHS;
+  return Date.UTC(2027 + Math.floor(m / 12), m % 12, 1) - KST;
+}
+export const seasonName = n => n > 0 ? '시즌 ' + n : '프리시즌';
+
+// events: [{won, margin, at}] oldest first (no `at`: the preseason). `now` decides the current season.
+export function replayLadder(events, now = Date.now()) {
+  let s = {rank: 0, points: 0, shield: 0}, season = 0, peak = 0, last = null;
+  const seasons = new Map([[0, {season: 0, best: 0, games: 0}]]);
+  const reach = n => {
+    // Every season passed starts one tier lower; the tier it starts at counts as reached in it.
+    while (season < n) { season++; s = {rank: Math.max(0, s.rank - 1), points: 0, shield: 0}; seasons.set(season, {season, best: s.rank, games: 0}); }
+  };
+  for (const e of events) {
+    reach(seasonOf(e.at ?? 0));
+    s = applyLadder(s, e.won, e.margin); last = s.last;
+    const r = seasons.get(season); r.games++; r.best = Math.max(r.best, s.rank); peak = Math.max(peak, s.rank);
+  }
+  reach(seasonOf(now));
+  const cur = seasons.get(season), prev = seasons.get(season - 1);
+  // seasonBest / lastSeasonBest: best tier this season and last season (`best` is the record's best win streak).
+  return {rank: s.rank, points: s.points, shield: s.shield, last, season, seasonBest: cur.best, lastSeasonBest: prev?.best ?? null,
+    rewardTier: Math.max(cur.best, prev?.best ?? 0), peak, history: [...seasons.values()].filter(h => h.games > 0),
+    ...rankedRecord(events), games: events.length};
 }
 // The smallest winning margin that promotes now (undefined: no single win does).
 export function ladderMarginToPromote(state) {

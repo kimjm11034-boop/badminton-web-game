@@ -6,14 +6,14 @@
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, BANNER_LOOKS, PROFILE_LOOKS, GRIP_COLORS, GRIP_PRICE, RENAME_TICKET} from './gear.js';
 
 export const TIER_RATE = [1, 1.1, 1.2, 1.3, 1.45, 1.6, 1.8, 2];
-// 12-11 (user): the tier benefits (promotion gifts, monthly salary) are not final yet - off until they are. Earning per
-// game, the sign-up gift and the shop are on.
-export const TIER_BENEFITS = false;
-export const PROMOTE_GOLD = [0, 300, 500, 800, 1200, 2000, 3000, 5000];   // first time a tier is reached
+// 12-11 (user, confirmed later the same day): tier benefits on - promotion gifts (once per account, by the highest
+// ranking tier ever reached), the monthly salary and the season reward (game/rules/ladder.js SEASON_REWARD).
+export const TIER_BENEFITS = true;
+export const PROMOTE_GOLD = [0, 300, 500, 800, 1200, 2000, 3000, 5000];   // first time a tier is ever reached
 export const SALARY = [0, 0, 0, 0, 800, 1600, 2800, 4000];               // monthly, A조 and up
 export const SALARY_GAMES = 4;                                            // tournament games needed last month
 export const SIGNUP_GOLD = 500;
-export const SINGLE_DAILY = 3000;                                         // single play: past this, half pay
+export const SINGLE_DAILY = 1000;                                         // single play: past this, half pay
 export const FIRST_WIN = 100, STREAK_FROM = 3, STREAK_BONUS = 30;
 const KST = 9 * 3600000, DAY = 86400000;
 
@@ -23,9 +23,10 @@ const score = (a, b) => [Math.max(0, a | 0), Math.max(0, b | 0)];
 const finish = parts => { const rows = parts.map(([l, v]) => [l, Math.round(v)]).filter(([, v]) => v !== 0); return {total: rows.reduce((t, [, v]) => t + v, 0), parts: rows}; };
 
 // Single play against the AI (own tier). Doubles pays 80% (the AI partner helps).
+// 12-11 (user): single play is a skill challenge - it pays little; tournament games are where gold is earned.
 export function singleGold({won, mine, theirs, doubles = false, tier = 0}) {
   const [a, b] = score(mine, theirs), k = rate(tier) * (doubles ? .8 : 1);
-  return finish(won ? [['승리 기본', 100 * k], ['점수 차', 5 * Math.max(0, a - b) * k]] : [['패배 기본', 20 * k], ['내 점수', a * k]]);
+  return finish(won ? [['승리 기본', 40 * k], ['점수 차', 2 * Math.max(0, a - b) * k]] : [['패배 기본', 10 * k], ['내 점수', .5 * a * k]]);
 }
 // Daily limit for single play: what was already paid today counts; past SINGLE_DAILY only half is paid.
 export function capSingle(result, paidToday = 0) {
@@ -36,8 +37,9 @@ export function capSingle(result, paidToday = 0) {
 // A forfeit win (the other side left) pays the base only.
 export function tourGold({won, mine, theirs, tier = 0, gap = 0, forfeit = false, firstWin = false, streak = 0}) {
   const [a, b] = score(mine, theirs), k = rate(tier), g = Math.round(gap) || 0;
-  if (won && forfeit) return finish([['기권승 기본', 150 * k]]);
-  const parts = won ? [['승리 기본', 150 * k], ['점수 차', 6 * Math.max(0, a - b) * k]] : [['패배 기본', 40 * k], ['내 점수', 2 * a * k]];
+  // 12-11 (user): tournament games carry the economy - 200 + 8 x margin for a win, 60 + 3 x own score for a loss.
+  if (won && forfeit) return finish([['기권승 기본', 200 * k]]);
+  const parts = won ? [['승리 기본', 200 * k], ['점수 차', 8 * Math.max(0, a - b) * k]] : [['패배 기본', 60 * k], ['내 점수', 3 * a * k]];
   const sum = parts.reduce((t, [, v]) => t + v, 0);
   if (won && g > 0) parts.push(['현상금 (급수 ' + g + '단계 위)', 40 * g]);
   if (won && g < 0) parts.push(['낮은 급수 상대', -sum * .1 * Math.min(3, -g)]);
