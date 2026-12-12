@@ -11,6 +11,7 @@ import {balance, ownedItems, settle, paySingle, buy, payRename} from './gold.js'
 import {singleToken, readSingleToken, SINGLE_MIN_MS} from './tickets.js';
 import {missions, missionRow, claimMissions} from './missions.js';
 import {SINGLE_SMASH_MAX, SINGLE_PERFECT_MAX} from '../../game/rules/missions.js';
+import {notifyAlert} from './health.js';
 
 // Masters stay signed in for a year on a device they have logged in on once (user 12-06: "내가 들어갈 때만 자동 로그인").
 // Everyone else stays signed in for 30 days, renewed whenever they come back (user 12-06: "각 유저들 로그인 저장") -
@@ -31,10 +32,12 @@ function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (l
 export const deny = (status, message) => { throw Object.assign(new Error(message), {status}); };
 // 12-11: one JSON line per server-side failure (no status, or 5xx) for `wrangler tail` / Workers Logs. Expected
 // refusals (4xx from deny) are not logged. `config` is the operator-facing cause of a configuration 503.
-export function logError(at, fields, error) {
+export function logError(at, fields, error, env = null, ctx = null) {
   if (error?.status && error.status < 500) return;
-  console.error(JSON.stringify({at, ...fields, status: error?.status || 500, error: error?.config || error?.message || String(error),
-    stack: error?.status ? undefined : String(error?.stack || '').split('\n').slice(1, 4).map(s => s.trim()).join(' | ')}));
+  const entry = {at, ...fields, status: error?.status || 500, error: error?.config || error?.message || String(error),
+    stack: error?.status ? undefined : String(error?.stack || '').split('\n').slice(1, 4).map(s => s.trim()).join(' | ')};
+  console.error(JSON.stringify(entry));
+  if (env) notifyAlert(env, ctx, entry);
 }
 export const json = (status, value, headers = {}) => new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers}});
 
@@ -112,7 +115,7 @@ export function allowedOrigin(env, request) {
   return env?.DEV_ALLOW_LAN === '1' && parsed.protocol === 'http:' && PRIVATE_LAN.test(parsed.hostname);
 }
 
-export async function handleAccount(request, env, action) {
+export async function handleAccount(request, env, action, ctx = null) {
   try {
     const now = Date.now(), secure = new URL(request.url).protocol === 'https:' || request.headers.get('X-Forwarded-Proto') === 'https';
     const token = sessionToken(request), tokenHash = await sha256(token);
@@ -295,7 +298,7 @@ export async function handleAccount(request, env, action) {
     ]);
     return json(registering ? 201 : 200, {user: await profile(env, account.id)}, cookie(fresh, age));
   } catch (error) {
-    logError('accounts', {action, method: request.method}, error);
+    logError('accounts', {action, method: request.method}, error, env, ctx);
     return json(error.status || 500, {error: error.status ? error.message : '계정 요청을 처리하지 못했습니다.'});
   }
 }

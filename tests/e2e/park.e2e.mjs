@@ -1,0 +1,254 @@
+// PC·모바일 Playwright E2E 회귀 테스트 (2026-12-12, Track C-2):
+//   - 격리된 로컬 dev-server(별도 포트·임시 SQLite) + 시드된 랭킹 데이터로 실제 Chromium 검증
+//   - PC(1280×800): 배지 가로 호버 펼침·[실시간|미션|랭킹] 순서, 랭킹 시상대/동적 목걸이 배너, 미션 2단, 프로필 뒷면 고리
+//   - 모바일(360×748, touch): 시작 화면, 배지 1탭 드롭다운, 미션 헤더 정원 ×·금화 1줄, 일일↔주간 탭 무애니메이션 전환,
+//     로그인 후 프로필 좌측 '랭킹' 버튼 → 모바일 랭킹 화면 진입
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const PORT = Number(process.env.E2E_PORT) || 5199;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+function findBrowserExecutable() {
+  if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) return process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const candidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ];
+  return candidates.find(p => fs.existsSync(p));
+}
+
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch {
+    const executablePath = findBrowserExecutable();
+    if (!executablePath) throw new Error('No Chromium/Chrome executable found. Run: npx playwright install chromium');
+    return chromium.launch({ headless: true, executablePath });
+  }
+}
+
+async function waitForHealth(url, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return r.json();
+    } catch {}
+    await new Promise(r => setTimeout(r, 150));
+  }
+  throw new Error(`Dev server did not become healthy at ${url}`);
+}
+
+test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profile flows', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'shuttlepark-e2e-'));
+  const dbPath = path.join(dir, 'e2e.sqlite');
+  const serverProc = spawn(process.execPath, [path.join(ROOT, 'dev-server.mjs')], {
+    cwd: ROOT,
+    env: { ...process.env, MOTION_LAB_PORT: String(PORT), ASTRA_ACCOUNT_DB: dbPath },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverErr = '';
+  serverProc.stderr.on('data', d => { serverErr += d.toString(); });
+
+  const browser = await launchBrowser();
+  t.after(async () => {
+    await browser.close().catch(() => {});
+    serverProc.kill();
+    await new Promise(r => setTimeout(r, 200));
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  });
+
+  const health = await waitForHealth(`${BASE}/api/health`).catch(err => {
+    throw new Error(`${err.message}\n${serverErr}`);
+  });
+  assert.equal(health.ok, true);
+
+  // Seed 4 tournament players into the isolated SQLite DB so Ranking Podium & 4th row render real live data
+  const db = new DatabaseSync(dbPath);
+  const now = Date.now();
+  const seeds = [
+    [101, 'e2e_1', '셔틀왕', 4, 15, 'gold'],
+    [102, 'e2e_2', '코트별', 3, 12, 'holo'],
+    [103, 'e2e_3', '민트콕', 2, 10, 'basic'],
+    [104, 'e2e_4', '새벽민턴', 1, 8, 'basic'],
+  ];
+  for (const [id, name, nick, wins, margin, card] of seeds) {
+    db.prepare('INSERT INTO accounts(id, name, salt, verifier, nickname) VALUES(?,?,?,?,?)')
+      .run(id, name, 's', Buffer.from('v'), nick);
+    db.prepare('INSERT INTO player_data(account, data, updated) VALUES(?,?,?)')
+      .run(id, JSON.stringify({ v: 1, keys: { 'astra-equipment': { card } } }), now);
+    for (let i = 0; i < wins; i++) {
+      db.prepare('INSERT INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
+        .run(id, `E2E-${id}-${i}`, 1, margin, now - 5000 + i * 10);
+    }
+  }
+  db.close();
+
+  // ── 1. PC Web (1280x800, pointer) ─────────────────────────────────────────
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    const workerOnly = u => /\/api\/(?:lobby\/status|park\/enter|match\/active|account\/data)(?:\?|$)/.test(u);
+    page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+    page.on('response', r => { if (r.status() >= 400 && !workerOnly(r.url())) errors.push(`HTTP ${r.status()} ${r.url()}`); });
+
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#badge');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.device), 'pointer');
+
+    // Hover badge: horizontal expansion to the left, live status LEFT of mission LEFT of ranking
+    await page.hover('#badge');
+    await page.waitForTimeout(350);
+    const geom = await page.evaluate(() => {
+      const r = id => document.querySelector(id).getBoundingClientRect();
+      return {
+        badge: r('#badge'),
+        drawer: r('#badge-status'),
+        live: r('.badge-live'),
+        mission: r('#mission-open'),
+        ranking: r('#ranking-open'),
+      };
+    });
+    assert.ok(geom.drawer.width > 150, 'PC badge drawer must expand horizontally on hover');
+    assert.ok(geom.drawer.right <= geom.badge.left + 2, 'PC badge drawer must sit to the left of #badge');
+    assert.ok(geom.live.x < geom.mission.x && geom.mission.x < geom.ranking.x, 'PC drawer order must be [live | mission | ranking]');
+
+    // Open Ranking UI from PC hover drawer
+    await page.click('#ranking-open');
+    await page.waitForSelector('#ranking:not([hidden]) .rk-slot.p1');
+    const rkText = await page.textContent('#ranking-shell');
+    assert.match(rkText, /대회 랭킹/);
+    assert.match(rkText, /셔틀왕/);
+    assert.match(rkText, /코트별/);
+    assert.match(rkText, /민트콕/);
+    assert.match(rkText, /새벽민턴/);
+    const hasGoldPass = await page.locator('.rk-slot.p1 .rk-pass.pdeco-gold').count();
+    assert.equal(hasGoldPass, 1, 'Podium #1 dynamic lanyard card should reflect player shop card look');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#ranking[hidden]', { state: 'attached' });
+
+    // Open Missions via keyboard 'M' and verify 2-column PC layout + circular close button
+    await page.keyboard.press('m');
+    await page.waitForSelector('#missions:not([hidden]) .m-cols');
+    const xSize = await page.evaluate(() => {
+      const b = document.querySelector('.mission-board .m-x');
+      return { w: b.offsetWidth, h: b.offsetHeight };
+    });
+    assert.ok(Math.abs(xSize.w - xSize.h) <= 1 && xSize.w >= 30, `PC mission close button must be circular (got ${xSize.w}x${xSize.h})`);
+    await page.click('.mission-board .m-x');
+    await page.waitForSelector('#missions[hidden]', { state: 'attached' });
+
+    // Open Profile card & flip to back -> verify PC silver clasp ::after exists
+    await page.click('#badge');
+    await page.waitForSelector('#profile:not([hidden])');
+    await page.click('#flip');
+    const claspContent = await page.evaluate(() => getComputedStyle(document.getElementById('card-back'), '::after').content);
+    assert.ok(claspContent && claspContent !== 'none', 'PC #card-back must render silver clasp ::after');
+    await page.keyboard.press('Escape');
+
+    assert.deepEqual(errors, [], `Unexpected PC page/console errors: ${errors.join('; ')}`);
+    await ctx.close();
+  }
+
+  // ── 2. Mobile Web/App (360x748, touch) ───────────────────────────────────
+  {
+    const ctx = await browser.newContext({
+      viewport: { width: 360, height: 748 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    const workerOnly = u => /\/api\/(?:lobby\/status|park\/enter|match\/active|account\/data)(?:\?|$)/.test(u);
+    page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+    page.on('response', r => { if (r.status() >= 400 && !workerOnly(r.url())) errors.push(`HTTP ${r.status()} ${r.url()}`); });
+
+    await page.goto(`${BASE}/?device=touch`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#mobile-arrival.ready', { timeout: 7000 });
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.device), 'touch');
+
+    // 1-tap badge opens vertical dropdown below #badge; PC-only ranking button is hidden
+    await page.click('#badge');
+    await page.waitForSelector('#badge-wrap.open');
+    const mDrop = await page.evaluate(() => ({
+      badge: document.getElementById('badge').getBoundingClientRect(),
+      drawer: document.getElementById('badge-status').getBoundingClientRect(),
+      rankingDisplay: getComputedStyle(document.getElementById('ranking-open')).display,
+    }));
+    assert.ok(mDrop.drawer.top >= mDrop.badge.bottom - 2, 'Mobile dropdown must open below #badge');
+    assert.equal(mDrop.rankingDisplay, 'none', 'PC-only ranking button must stay hidden in mobile dropdown');
+
+    // Open Missions -> check header gold pill single-line, circular X button, and zero-animation tab switch
+    await page.click('#mission-open');
+    await page.waitForSelector('#missions:not([hidden]) .mission-board');
+    const mHeader = await page.evaluate(() => {
+      const paper = document.querySelector('.mission-board .paper');
+      const gold = document.getElementById('mission-gold');
+      const x = document.querySelector('.mission-board .m-x');
+      window.__e2eBoard = document.querySelector('.mission-board');
+      return {
+        paperW: paper.clientWidth,
+        goldH: gold.offsetHeight,
+        xW: x.offsetWidth,
+        xH: x.offsetHeight,
+        overflow: paper.scrollWidth > paper.clientWidth + 1,
+      };
+    });
+    assert.ok(mHeader.goldH <= 34, `Mobile gold pill must stay single-line (got height ${mHeader.goldH})`);
+    assert.ok(Math.abs(mHeader.xW - mHeader.xH) <= 1 && mHeader.xW >= 28, `Mobile X button must be a circle (got ${mHeader.xW}x${mHeader.xH})`);
+    assert.equal(mHeader.overflow, false, 'Mobile mission header must not overflow horizontally');
+
+    // Switch Daily -> Weekly tab: .mission-board node must NOT be remounted (no entrance animation replay)
+    await page.click('[data-mtab="weekly"]');
+    const tabCheck = await page.evaluate(() => ({
+      sameBoardNode: document.querySelector('.mission-board') === window.__e2eBoard,
+      text: document.getElementById('mission-body').textContent,
+    }));
+    assert.equal(tabCheck.sameBoardNode, true, 'Switching mission tabs must reuse .mission-board without replaying entrance animation');
+    assert.match(tabCheck.text, /매주 월요일 00:00 초기화/);
+    await page.click('.mission-board .m-x');
+
+    // Register a mobile user inside the browser context, reload, and verify Profile left button switches to '랭킹' -> opens Ranking
+    const regStatus = await page.evaluate(async () => {
+      const r = await fetch('/api/account/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'mob_e2e', password: 'abcdefgh', nickname: '모바일유저' }),
+      });
+      return r.status;
+    });
+    assert.equal(regStatus, 201);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#mobile-arrival.ready', { timeout: 7000 });
+    await page.waitForFunction(() => document.querySelector('#badge .badge-name')?.textContent === '모바일유저');
+
+    await page.click('#badge');
+    await page.click('#badge-profile-open');
+    await page.waitForSelector('#profile:not([hidden])');
+    assert.equal(await page.textContent('#account-open'), '랭킹', 'Logged-in mobile profile left button must be 랭킹');
+
+    await page.click('#account-open');
+    await page.waitForSelector('#ranking:not([hidden]) .rk-row-card');
+    assert.match(await page.textContent('#ranking-shell'), /셔틀왕/);
+    assert.match(await page.textContent('#ranking-shell'), /내 순위/);
+
+    assert.deepEqual(errors, [], `Unexpected mobile page/console errors: ${errors.join('; ')}`);
+    await ctx.close();
+  }
+});

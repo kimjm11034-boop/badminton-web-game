@@ -1,0 +1,73 @@
+name: Production Health Probe
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: prod-health-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe frontend, proxy health, leaderboard and Worker direct health
+        id: check
+        shell: bash
+        run: |
+          set -u
+          FAIL=0
+          MSG=""
+
+          check_url() {
+            local label="$1"
+            local url="$2"
+            local expect="$3"
+            local body code
+            body=$(curl -sS --max-time 12 -w "\n%{http_code}" "$url" 2>&1) || {
+              FAIL=1
+              MSG="${MSG}\n- ${label}: curl error (${body})"
+              echo "::error::${label} failed: ${body}"
+              return
+            }
+            code=$(echo "$body" | tail -n1)
+            body=$(echo "$body" | sed '$d')
+            if [ "$code" != "200" ] || ! echo "$body" | grep -q "$expect"; then
+              FAIL=1
+              MSG="${MSG}\n- ${label}: HTTP ${code} (expected 200 matching '${expect}')"
+              echo "::error::${label} failed: HTTP ${code} body=${body:0:200}"
+            else
+              echo "OK ${label} (HTTP ${code})"
+            fi
+          }
+
+          check_url "Vercel Frontend (/)" "https://shuttlepark.vercel.app/" "Shuttle Park"
+          check_url "Vercel Proxy Health (/api/health)" "https://shuttlepark.vercel.app/api/health" '"ok":true'
+          check_url "Vercel Proxy Leaderboard" "https://shuttlepark.vercel.app/api/ranking/leaderboard" '"season":'
+          check_url "Worker Direct Health" "https://mwg-server.mwg-server.workers.dev/api/health" '"ok":true'
+
+          if [ "$FAIL" -ne 0 ]; then
+            echo "summary<<EOF" >> "$GITHUB_OUTPUT"
+            printf "Shuttle Park production health probe failed:%b\n" "$MSG" >> "$GITHUB_OUTPUT"
+            echo "EOF" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Notify optional webhook on failure
+        if: failure() && env.ALERT_WEBHOOK_URL != ''
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node -e "
+            const text = (process.env.SUMMARY || 'Shuttle Park health probe failed') + '\n' + process.env.RUN_URL;
+            fetch(process.env.ALERT_WEBHOOK_URL, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({content: text, text})
+            }).then(r => console.log('webhook status:', r.status)).catch(e => console.error(e));
+          "

@@ -30,7 +30,7 @@ const server = http.createServer(async (req, res) => {
   // 12-02: with MWG_WORKER set (e.g. http://127.0.0.1:8787, `npm run dev` in server/), every /api/* request goes to
   // the Cloudflare Worker - the same proxying Vercel does in production - so accounts and rooms use the real server.
   if(process.env.MWG_WORKER&&url.pathname.startsWith('/api/'))return proxyApi(req,res,url);
-  if(url.pathname.startsWith('/api/account/')||url.pathname==='/api/ranking/leaderboard')return accounts.handle(req,res,url);
+  if(url.pathname.startsWith('/api/account/')||url.pathname==='/api/ranking/leaderboard'||url.pathname==='/api/health')return accounts.handle(req,res,url);
   if(url.pathname==='/play'){res.writeHead(308,{Location:'/play/'+url.search});res.end();return;}
   if(url.pathname==='/play/')url.pathname+='index.html';
   if(url.pathname==='/m'){res.writeHead(308,{Location:'/m/'+url.search});res.end();return;}

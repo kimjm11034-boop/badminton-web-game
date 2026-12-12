@@ -174,6 +174,12 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       const tokenHash = digest(token);
       const now = Date.now();
       const session = db.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').get(tokenHash, now);
+      if (req.method === 'GET' && url.pathname === '/api/health') {
+        const t0 = Date.now();
+        const row = db.prepare('SELECT 1 AS ok').get();
+        const ok = Number(row?.ok) === 1;
+        return reply(ok ? 200 : 503, { ok, service: 'local-dev', at: now, ms: Date.now() - t0, checks: { secret: { ok: true }, db: { ok, ms: Date.now() - t0 } } });
+      }
       if (req.method === 'GET' && url.pathname === '/api/ranking/leaderboard') {
         const sParam = url.searchParams.get('season');
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;

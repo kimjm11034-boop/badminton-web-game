@@ -125,8 +125,11 @@ __pycache__/
 !/.github/
 !/.github/workflows/
 !/.github/workflows/ci.yml
+!/.github/workflows/health.yml
 !/tests/*.test.mjs
 !/tests/d1-sqlite.mjs
+!/tests/e2e/
+!/tests/e2e/*.e2e.mjs
 
 # 12-07: player model with compressed animation (game/assets is already allowed) and its test
 !/tests/player-compressed.test.mjs

@@ -12,6 +12,7 @@
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
 import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError} from './accounts.js';
 import {getLeaderboard} from './leaderboard.js';
+import {checkHealth} from './health.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
@@ -33,9 +34,13 @@ async function playerName(env, request, body) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url), path = url.pathname;
     try {
+      if (path === '/api/health' && request.method === 'GET') {
+        const res = await checkHealth(env);
+        return json(res.status, res.body);
+      }
       if(path==='/api/lobby/status' && request.method==='GET'){
         const counts=await Promise.all(['global','park-15'].map(async name=>{
           const queue=env.QUEUE.get(env.QUEUE.idFromName(name),DO_APAC);
@@ -51,7 +56,7 @@ export default {
         const limit = Number(url.searchParams.get('limit')) || 50;
         return json(200, await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit}));
       }
-      if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length));
+      if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length), ctx);
       if (path === '/api/room/create' || path === '/api/room/join') {
         if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
         if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
@@ -156,7 +161,7 @@ export default {
     } catch (error) {
       // 12-11: unexpected failures (and 5xx such as a missing TICKET_SECRET) leave one structured line in the Worker
       // log (wrangler tail / Workers Logs) so the cause can be traced; the player still gets a plain message.
-      logError('worker', {method: request.method, path}, error);
+      logError('worker', {method: request.method, path}, error, env, ctx);
       return json(error.status || 500, {error: error.status ? error.message : '요청을 처리하지 못했습니다.'});
     }
   },
