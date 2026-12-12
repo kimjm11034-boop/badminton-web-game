@@ -38,6 +38,8 @@ motion-lab/review/
 !/privacy/index.html
 !/delete-account/
 !/delete-account/index.html
+!/test/
+!/test/index.html
 !/tests/ranks.test.mjs
 !/tests/rotation.test.mjs
 # Third-person view and the mobile page (2026-11-30).
