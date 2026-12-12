@@ -78,6 +78,7 @@ __pycache__/
 !/docs/keyboard-controls.md
 !/docs/DEVELOPER_GUIDE.md
 !/docs/APP.md
+!/docs/PLAY_STORE_RELEASE.md
 !/docs/multiplayer-plan.md
 !/server/
 !/server/package.json

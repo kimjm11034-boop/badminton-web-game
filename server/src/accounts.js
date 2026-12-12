@@ -144,13 +144,47 @@ export async function handleAccount(request, env, action, ctx = null) {
       const taken = await env.DB.prepare('SELECT 1 FROM accounts WHERE nickname = ?').bind(nickname).first();
       return json(200, taken ? {available: false, message: '이미 사용 중인 닉네임입니다.'} : {available: true, message: '사용할 수 있는 닉네임입니다.'});
     }
-    if (!['register', 'login', 'logout', 'start', 'result', 'data', 'play', 'nickname', 'buy', 'lesson', 'mission'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+    if (!['register', 'login', 'logout', 'start', 'result', 'data', 'play', 'nickname', 'buy', 'lesson', 'mission', 'delete'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
     if (!['POST', 'PUT'].includes(request.method)) deny(405, '지원하지 않는 요청 방식입니다.');
     if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
     if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
     if (action === 'logout') {
       await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(tokenHash).run();
       return json(200, {user: null}, cookie('', 0));
+    }
+    if (action === 'delete') {
+      if (!session) deny(401, '로그인이 필요합니다.');
+      const ip = request.headers.get('CF-Connecting-IP') || 'local';
+      throttle(ip, 'delete', 10, 600000);
+      await sharedThrottle(env, ip, 'delete', 10, 600000);
+      const {password} = (await readJson(request)) ?? {};
+      if (typeof password !== 'string' || !password || password.length > 128) deny(400, '현재 비밀번호를 입력해 주세요.');
+      const owner = await env.DB.prepare('SELECT id, name, salt, verifier FROM accounts WHERE id = ?').bind(session.account).first();
+      if (!owner) deny(404, '계정을 찾을 수 없습니다.');
+      if (isMaster(owner.name)) deny(403, '마스터 계정은 앱에서 삭제할 수 없습니다.');
+      const verifier = await derive(password, owner.salt);
+      if (!same(verifier, owner.verifier)) deny(401, '비밀번호가 일치하지 않습니다.');
+      const id = owner.id;
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM friend_invites WHERE from_account = ? OR to_account = ?').bind(id, id),
+        env.DB.prepare('DELETE FROM friendships WHERE requester = ? OR addressee = ?').bind(id, id),
+        env.DB.prepare('DELETE FROM ranking_standing WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM mission_log WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM owned_items WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM gold_log WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM ranking_log WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM active_games WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM ranked_standing WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM ranked_log WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM ranked_wins WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM play_entries WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM player_data WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM online_results WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM logins WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM sessions WHERE account = ?').bind(id),
+        env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(id),
+      ]);
+      return json(200, {user: null, deleted: true}, cookie('', 0));
     }
     if (action === 'data') {
       // Saved player data: settings, tutorial calibration, achievements - one JSON document, last write wins.

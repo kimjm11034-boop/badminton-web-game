@@ -7,7 +7,7 @@
         android:shortcutShortLabel="@string/shortcut_server">
         <intent
             android:action="com.shuttlepark.app.SERVER_MENU"
-            android:targetPackage="com.shuttlepark.app.test"
+            android:targetPackage="app.shuttlepark.game.test"
             android:targetClass="com.shuttlepark.app.MainActivity" />
     </shortcut>
 </shortcuts>

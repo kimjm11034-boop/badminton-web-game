@@ -159,7 +159,7 @@ showAccount();
 // and if the account arrives later 'minton-account' updates the profile and re-enters the live park with the name.
 const meRequest = accountRequest('me').catch(() => { authAvailable = false; });
 const ready = Promise.race([meRequest, new Promise(resolve => setTimeout(resolve, 6000))]);
-const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', friends:'친구', alerts:'알림', settings:'게임 설정',
+const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', delete:'계정 삭제', friends:'친구', alerts:'알림', settings:'게임 설정',
   multi:'멀티 플레이', friend:'친구 초대', quick:'빠른 대전', view:'대회 참가 신청서', lesson:'레슨 접수', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = { unavailable:"브라우저의 WebGL과 하드웨어 가속을 확인한 후 다시 입장해 주세요.",
   friends:'로그인하면 친구를 추가하고 1클릭으로 대전에 초대할 수 있습니다.',
@@ -257,12 +257,45 @@ function showProfile() {
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));
   const status = element('p','','error');
+  const actions = element('div', undefined, 'profile-btns');
   const logout = button('로그아웃',async()=>{
     logout.disabled = true;
     try { await accountRequest('logout',{}); if (logout.isConnected) show('profile', 'replace'); }
     catch (err) { status.textContent = err.message; logout.disabled = false; }
   });
-  body.append(list,logout,status,rewardList(ranking, user.master));
+  actions.append(logout);
+  if (!user.master) {
+    actions.append(button('계정 삭제', () => show('delete', 'push'), 'link danger'));
+  }
+  body.append(list,actions,status,rewardList(ranking, user.master));
+}
+function showDeleteAccount() {
+  if (!user) { body.append(element('p', '로그인된 계정이 없습니다.')); return; }
+  if (user.master) { body.append(element('p', '마스터 계정은 앱에서 삭제할 수 없습니다.')); return; }
+  const warn = element('p', `${user.nickname || user.name} (${user.name}) 계정을 삭제하면 랭킹·전적·금화·보유 아이템·미션·친구 목록 및 동기화된 설정이 즉시 영구 삭제되며 복구할 수 없습니다.`, 'delete-warn');
+  const form = element('form');
+  const wrap = element('label', '현재 비밀번호 확인', 'field');
+  const pw = element('input');
+  pw.type = 'password'; pw.name = 'password'; pw.required = true; pw.maxLength = 128; pw.autocomplete = 'current-password';
+  wrap.append(pw);
+  const error = element('p', '', 'error'); error.setAttribute('role', 'alert');
+  const submit = element('button', '계정 영구 삭제', 'submit danger-submit');
+  submit.type = 'submit';
+  form.append(wrap, error, submit);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    submit.disabled = true; error.textContent = '';
+    try {
+      await accountRequest('delete', { password: pw.value });
+      if (panel.open) panel.close();
+      window.dispatchEvent(new CustomEvent('minton-toast', { detail: '계정과 저장된 데이터가 영구 삭제되었습니다.' }));
+    } catch (err) {
+      error.textContent = err.message;
+      submit.disabled = false;
+    }
+  };
+  body.append(warn, form);
+  pw.focus();
 }
 // 시즌 기록 (12-11): the best tier of each finished season with enough games ("S1 A조"), newest first.
 function seasonRecord(ranking) {
@@ -623,6 +656,7 @@ function render(name) {
   if (!panel.open) panel.showModal();
   if (name==='login' || name==='register') return showAuth(name==='register');
   if (name==='profile') return showProfile();
+  if (name==='delete') return showDeleteAccount();
   if (name==='friends') return showFriends();
   if (name==='alerts') return showAlerts();
   if (name==='achievements') {

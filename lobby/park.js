@@ -422,6 +422,8 @@ function backOne() {
 function mobileBack() {
   const dialog = [...document.querySelectorAll('dialog[open]')].pop();
   if (dialog) { dialog.requestClose ? dialog.requestClose() : dialog.close(); return true; }
+  const invBanner = document.querySelector('.invite-banner');
+  if (invBanner) { invBanner.remove(); return true; }
   if (!$('result').hidden) { toPark(); return true; }
   if (closeOverlays()) return true;
   if (scene === 'match' && courtFrame) {
@@ -1643,6 +1645,9 @@ window.__shuttleActiveRoom = () => (scene==='dest' && dest==='arena' && form.mod
 window.addEventListener('minton-friend-match', e => {
   const { code, doubles } = e.detail || {};
   if (code) friendMatch(code, !!doubles);
+});
+window.addEventListener('minton-toast', e => {
+  if (typeof e.detail === 'string' && e.detail) toast(e.detail, 2600);
 });
 function showInviteBanner(inv) {
   document.querySelector('.invite-banner')?.remove();

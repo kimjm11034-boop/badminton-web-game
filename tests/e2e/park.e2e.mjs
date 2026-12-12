@@ -310,6 +310,16 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     await page.waitForSelector('#account-panel .fr-empty');
     await page.click('#close');
 
+    // Track D-1 Mobile E2E: Settings -> 계정 관리 -> 계정 삭제 (self-service Play Store compliance)
+    await page.click('#account-links button[data-link-key="profile"]');
+    await page.waitForSelector('#account-panel[open][data-panel="profile"] .link.danger');
+    await page.click('#account-panel .link.danger');
+    await page.waitForSelector('#account-panel[open][data-panel="delete"] input[name="password"]');
+    await page.fill('#account-panel input[name="password"]', 'abcdefgh');
+    await page.click('#account-panel .danger-submit');
+    await page.waitForFunction(() => !document.getElementById('account-panel').open);
+    await page.waitForFunction(() => document.querySelector('#badge .badge-name')?.textContent === '게스트');
+
     assert.deepEqual(errors, [], `Unexpected mobile page/console errors: ${errors.join('; ')}`);
     await ctx.close();
   }

@@ -15,7 +15,7 @@
 | | 정식 앱 | 테스트 앱 |
 |---|---|---|
 | 이름 | Shuttle Park | 셔틀파크 테스트 (아이콘에 노란 TEST 띠) |
-| 앱 id | `com.shuttlepark.app` | `com.shuttlepark.app.test` |
+| 앱 id | `app.shuttlepark.game` | `app.shuttlepark.game.test` |
 | Gradle flavor | `prod` | `staging` |
 | 여는 주소 | `https://shuttlepark.vercel.app` | `https://shuttlepark-staging.vercel.app` (Vercel `staging` 브랜치) |
 | 서버 바꾸기 | 불가 | 아이콘 길게 누르기 → **서버 바꾸기** → staging 또는 PC 개발 서버(`http://PC의 LAN IP:5173`) |
@@ -83,8 +83,8 @@ cd android
 ### 에뮬레이터로 확인 (12-08, 이 PC에 설치됨)
 
 - 가상 폰 `shuttle`(Pixel 7, Android 16 API 36 기본 이미지, WebView 133, 데이터 2 GB): `%LOCALAPPDATA%/Android/Sdk/emulator/emulator.exe -avd shuttle`
-- 설치·실행: `adb install -r <apk>`, `adb shell am start -n com.shuttlepark.app.test/com.shuttlepark.app.MainActivity`
-- 에뮬레이터 안에서 PC는 `10.0.2.2`다. 테스트 앱 서버 메뉴에 `10.0.2.2:5173`을 넣으면 PC 개발 서버가 열린다. 서버 메뉴는 `adb shell am start -a com.shuttlepark.app.SERVER_MENU -n com.shuttlepark.app.test/com.shuttlepark.app.MainActivity`로도 연다.
+- 설치·실행: `adb install -r <apk>`, `adb shell am start -n app.shuttlepark.game.test/com.shuttlepark.app.MainActivity`
+- 에뮬레이터 안에서 PC는 `10.0.2.2`다. 테스트 앱 서버 메뉴에 `10.0.2.2:5173`을 넣으면 PC 개발 서버가 열린다. 서버 메뉴는 `adb shell am start -a com.shuttlepark.app.SERVER_MENU -n app.shuttlepark.game.test/com.shuttlepark.app.MainActivity`로도 연다.
 - 페이지 디버깅: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>` 후 `http://localhost:9333/json`(디버그 빌드만). PC Chrome의 `chrome://inspect`에서도 보인다.
 - 회전: `adb shell settings put system accelerometer_rotation 0` 다음 `user_rotation 1`(가로) / `0`(세로).
 

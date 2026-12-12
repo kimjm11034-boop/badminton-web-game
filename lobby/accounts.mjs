@@ -242,7 +242,7 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
         const taken = db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname);
         return reply(200, taken ? { available: false, message: '이미 사용 중인 닉네임입니다.' } : { available: true, message: '사용할 수 있는 닉네임입니다.' });
       }
-      if (!['register', 'login', 'logout', 'start', 'result', 'play', 'nickname', 'buy', 'lesson', 'mission'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+      if (!['register', 'login', 'logout', 'start', 'result', 'play', 'nickname', 'buy', 'lesson', 'mission', 'delete'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
       if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
       if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -251,6 +251,38 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
         db.prepare('DELETE FROM sessions WHERE token=?').run(tokenHash);
         cookie('', 0);
         return reply(200, { user: null });
+      }
+      if (action === 'delete') {
+        if (!session) deny(401, '로그인이 필요합니다.');
+        throttle(req.socket.remoteAddress, 'delete', 10, 600000);
+        const { password } = (await readJson(req)) ?? {};
+        if (typeof password !== 'string' || !password || password.length > 128) deny(400, '현재 비밀번호를 입력해 주세요.');
+        const owner = db.prepare('SELECT id, name, salt, verifier FROM accounts WHERE id=?').get(session.account);
+        if (!owner) deny(404, '계정을 찾을 수 없습니다.');
+        if (isMaster(owner.name)) deny(403, '마스터 계정은 앱에서 삭제할 수 없습니다.');
+        const verifier = await derive(password, owner.salt, 64);
+        if (!timingSafeEqual(verifier, owner.verifier)) deny(401, '비밀번호가 일치하지 않습니다.');
+        const id = owner.id;
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.prepare('DELETE FROM friend_invites WHERE from_account=? OR to_account=?').run(id, id);
+          db.prepare('DELETE FROM friendships WHERE requester=? OR addressee=?').run(id, id);
+          db.prepare('DELETE FROM ranking_standing WHERE account=?').run(id);
+          db.prepare('DELETE FROM mission_log WHERE account=?').run(id);
+          db.prepare('DELETE FROM owned_items WHERE account=?').run(id);
+          db.prepare('DELETE FROM gold_log WHERE account=?').run(id);
+          db.prepare('DELETE FROM ranking_log WHERE account=?').run(id);
+          db.prepare('DELETE FROM ranked_log WHERE account=?').run(id);
+          db.prepare('DELETE FROM ranked_wins WHERE account=?').run(id);
+          db.prepare('DELETE FROM play_entries WHERE account=?').run(id);
+          db.prepare('DELETE FROM player_data WHERE account=?').run(id);
+          db.prepare('DELETE FROM logins WHERE account=?').run(id);
+          db.prepare('DELETE FROM sessions WHERE account=?').run(id);
+          db.prepare('DELETE FROM accounts WHERE id=?').run(id);
+          db.exec('COMMIT');
+        } catch (err) { db.exec('ROLLBACK'); throw err; }
+        cookie('', 0);
+        return reply(200, { user: null, deleted: true });
       }
       if (action === 'play') {
         if (!session) deny(401, '로그인이 필요합니다.');

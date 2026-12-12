@@ -145,4 +145,8 @@ dialog[data-panel=view],dialog[data-panel=multi]{width:min(560px,calc(100% - 30p
 #account-panel .fr-btn.ghost:hover:not(:disabled){background:#ffffff14;color:#fff}
 #account-panel .fr-btn:disabled{opacity:.5;cursor:default}
 #account-panel .fr-chip{display:inline-flex;align-items:center;padding:4px 9px;border-radius:99px;background:#ffffff14;color:#ffe3a5;font-size:12px;font-weight:700}
+#account-panel .profile-btns{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 8px}
+#account-panel .link.danger{color:#ff9b8c}
+#account-panel .delete-warn{margin:2px 0 14px;padding:12px 14px;border-radius:12px;background:#ff5a521a;border:1px solid #ff7a7055;color:#ffd2cc;font-size:13.5px;line-height:1.55;word-break:keep-all}
+#account-panel .submit.danger-submit{background:linear-gradient(180deg,#ff766b,#d93b32);color:#fff;box-shadow:0 8px 20px #d93b3240}
 html[data-device=touch] #account-panel .fr-btn{min-height:38px;padding:0 13px;font-size:13px}

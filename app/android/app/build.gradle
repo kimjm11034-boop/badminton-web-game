@@ -4,7 +4,8 @@ android {
     namespace = "com.shuttlepark.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.shuttlepark.app"
+        // Aligned with existing Google Play Console Closed Test package (2026-12-12, Track D).
+        applicationId "app.shuttlepark.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
