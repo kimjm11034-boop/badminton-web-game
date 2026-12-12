@@ -2694,3 +2694,10 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - PWA/TWA 웹 준비: `sw.js`, `.well-known/assetlinks.json`, `manifest.webmanifest`, `index.html`, `vercel.json`, `tools/build-playtest.mjs`, `dev-server.mjs` 갱신.
 - Play Console 공개 페이지 및 에셋: `privacy/index.html`(`/privacy/`), `delete-account/index.html`(`/delete-account/`), `docs/marketing/playstore/feature-graphic-1024x500.png`, 스크린샷, 등록 가이드(`플레이콘솔-등록-가이드.md`).
 - 안드로이드 TWA 빌드: `app.shuttlepark.game` v1.0.0 서명된 AAB/APK(`docs/marketing/android-release/shuttlepark-v1.0.0-release.{aab,apk}`) 생성 및 `jarsigner`/`apksigner` 검증 완료(키스토어는 `.local/twa/`에 보관, Git 제외).
+
+## 2026-12-12 · Codex · PC·모바일 접수와 모바일 탐색·화면 QA
+
+- 기준선은 feat/missions 71cb572다. 공부·QA 작업의 싱글 일일 1,000금화 상한, 시작 토큰·최소 20초·종료 점수 검증, 방/대기열 복구, 공원 채널 분할, 선택형 델타 스냅샷, CI와 D1 0011 미션을 커밋과 개발자 가이드에서 확인했다.
+- 수정 파일은 index.html, lobby/park.js, lobby/park.css, docs/APP.md, docs/DEVELOPER_GUIDE.md, 이 기록이다. 접수·미션 날짜는 한국 시간 MM.DD. 모바일 대회·두 레슨 도장은 스크롤 밖에 찍히고, 뒤로가기는 시설·프로필·경기 탐색에 연결했다. 모바일 공원 시작 화면, 세로 상점 손잡이와 썸네일, 선수증 뒤 고리를 별도로 구성했다.
+- npm run check 193/193, 마이그레이션 11개·정적 빌드·Worker dry-run 통과. 기존 5173을 재사용해 PC 1280×800과 모바일 360×748 검증. 별도 5174→로컬 Worker 8797(격리 D1)에서 공원 상태 API 200 및 AI 연습 중 Back→일시정지 확인. 모바일 세 가지 도장, 뒤로가기, 손잡이 터치 드래그(목록 약 157px 증가), 카드 뒤집기, 제한 회선 시작 화면 확인. 캡처는 .cache/park-mobile-arrival.png, park-mobile-shop.png, park-mobile-medal.png, park-desktop-date.png.
+- 운영 Digital Asset Links는 HTTP 200이고 패키지명과 인증서 두 개가 저장소와 일치한다. 설치 실기기에서 앱 자체 시스템 스플래시와 주소 표시줄은 확인하지 못했다. 다음은 실제 Google Play 설치본의 서명/출처 및 Back 제스처 검증이다. 변경은 사용자 요청 범위이며 원격 배포 없이 로컬에서 확인했다. writer: Codex.

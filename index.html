@@ -20,9 +20,29 @@ touch=new URLSearchParams(location.search).get('device')==='touch'||matchMedia('
 wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/park-mobile'+(touch?'-full':'')+(s==='spring'?'':'-'+s)+'.webp',
 portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
 d.dataset.season=s;d.dataset.device=touch?'touch':'pointer';d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
-l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;document.head.append(l);}</script>
+l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;l.id='park-art-preload';document.head.append(l);}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/lobby/home.css"><script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script></head>
 <body>
+
+<div class="mobile-arrival" id="mobile-arrival" role="status">
+  <div class="mobile-arrival-inner">
+    <img src="/lobby/park/shuttlepark-logo.png?v=2" alt="Shuttle Park" width="210">
+    <span class="mobile-arrival-progress" aria-hidden="true"></span>
+    <span>공원 입장 중</span>
+  </div>
+</div>
+<script>
+if (document.documentElement.dataset.device === 'touch') {
+  const arrival = document.getElementById('mobile-arrival');
+  const finish = () => arrival.classList.add('ready');
+  const fallback = setTimeout(finish, 5000);
+  addEventListener('park-ready', () => {
+    const art = new Image();
+    art.src = document.getElementById('park-art-preload').href;
+    art.decode().catch(() => {}).then(() => { clearTimeout(fallback); finish(); });
+  }, {once:true});
+}
+</script>
 
 <!-- ───────────── 1. 공원 로비 ───────────── -->
 <section id="lobby" class="scene is-on" aria-label="배드민턴 공원 로비">

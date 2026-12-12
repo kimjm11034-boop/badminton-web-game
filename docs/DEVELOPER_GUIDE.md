@@ -178,9 +178,12 @@ flowchart TD
 | 폰 돌리기 | 시설 안에서 세로↔가로가 바뀌면 그림을 맞는 판으로 바꿈 | `park.js` `matchMedia('(orientation:portrait)')` |
 | 신청서·레슨 접수 | 세로에서 제목 바로 아래(150px)부터, 아래는 LAB 버튼 자리를 비움. 가로로 눕히면 오른쪽에 붙이고 세로 가운데(`top:50%`)에 두어 왼쪽 위 시설 제목과 겹치지 않음 | `park.css` |
 | 레슨 접수 AI 연습 | 종목은 단식·복식 두 칸과 작은 '15점 고정' 표시를 한 줄로, 조는 4칸 × 2줄 버튼(조 이름 + 입문·기초…). 레슨 방식 카드는 고른 뒤 설명을 숨겨 작게, 조 설명은 아래 요약 한 곳에서(`.tier-blurb` 숨김). 체크 동그라미는 레슨 방식에만. 360×748 세로에서 스크롤 없이 다 보임 | `park.js` `lessonBoard`(`.lesson-board`, `.fmt-row` 클래스만 추가), `park.css` |
-| 도장 | 종이 안쪽에 작게(종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였음) | `park.css` `.stamp` |
+| 접수 날짜와 도장 | 대회·레슨·미션 기록표 날짜는 한국 시간 기준 `MM.DD`(PC·모바일 공통). 모바일 도장은 제출 때 스크롤 영역 밖으로 옮겨 보이는 종이 가운데에 찍힌다. | `park.js` `formDate`·`stampApplication`, `park.css` |
 | 키 안내 | `kbd`(Esc·Enter·숫자·샷 키) 숨김. 돌아가기는 화면의 뒤로 버튼·폰 뒤로가기 | `park.css` |
-| 선수증 | 아래 버튼 세 개 한 줄, 메달 줄은 두 줄이 고리 한 점에서 만나는 V자 | `park.css` `.lanyard::before/::after` |
+| 선수증 | 아래 버튼 세 개 한 줄, V자 끈은 앞·뒤 카드 고리에 연결된다. 등장 중에도 기록 보기로 바로 뒤집을 수 있다. | `park.js` `openProfile`, `park.css` `.lanyard`·`#card-back` |
+| 뒤로가기 | 브라우저·설치형 웹은 터치 탐색 이력, Capacitor는 시스템 Back 이벤트를 사용한다. 열린 창을 닫고, 시설과 결과에서 공원으로 돌아가며, 경기 중에는 일시정지를 요청한다. | `park.js` `mobileBack`·`popstate`, `match.js` `park-back` |
+| 시작 화면 | 모바일은 공원 원화와 로고를 표시한다. 공원 모듈과 선행 원화 디코딩이 끝나면 사라지며, 최대 5초 뒤 화면을 연다. | `index.html` `mobile-arrival`, `park.js` `park-ready` |
+| 상점 | 세로 화면은 상품 그림을 카드 안에 맞춰 표시한다. 목록 상단 손잡이를 위로 끌어 늘리고 아래로 끌어 접는다. 탭으로도 열고 접을 수 있다. | `park.js` `expandCatalog`, `park.css` `.catalog-grip` |
 | 공원 | 세로 화면은 원화 전체 폭(위는 이어 그린 하늘) | 위 '공원' 행 |
 | 설정 | 키 설정·'기본 키로 되돌리기' 대신 터치 조작 안내(이동·대시·공격·올리기·놓기·점프 칸마다 움직이는 SVG 그림: 누르는 곳 + 하는 일, `TOUCH_HELP`·`touchArt`) + 버튼 위치 설정, 저장 안내는 쉬운 말로. 경기 중 설정도 같은 창 | `park.js` `renderSettings` |
 | 안내 문구 | LAB 노트의 '마우스·드래그' 문구, 상점 '드래그해서 돌려 보기'를 터치 말로 | `park.js` |
@@ -696,6 +699,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-12 | Codex | PC·모바일 접수 날짜를 한국 시간 `MM.DD`로 표시. 모바일 공원 시작 화면·뒤로가기·제출 도장·상점 목록 확장·선수증 뒤 고리 수정. |
 | 2026-12-12 | Antigravity | 트랙 B(일일·주간 미션, `feat/missions`): D1 `0011_missions.sql`(`mission_log`), `game/rules/missions.js`(KST 일일 00:00·주간 월요일 00:00, 계정별 시드 3+3 추첨, 올클리어 보너스 +100/+500), `server/src/missions.js`(동시 수령 멱등 합산), `server/src/accounts.js`(`/lesson` Rate Limit·`/mission`), `server/src/room.js`(서버 권위 `shotStats` 스매시·PERFECT 집계 및 `finish()` `mission_log` 기록, 친구 방 5점 미만 즉시 기권 차단), `lobby/accounts.mjs`(로컬 서버 동기화), `game/screen/match.js`(싱글 통계·헌볼 레슨 완료 보고), 로비 숨김 서랍(PC 호버 확장 / 모바일 1탭 드롭다운) + 셔틀파크 클립보드 미션 보드 UI, `tests/missions.test.mjs` 추가 |
 | 2026-12-12 | Antigravity | 트랙 A(CI 게이트 + 운영 실측 벤치마크): `tools/check-migrations.mjs`(D1 순번·중복·SQLite 적용·JSON/보안 헤더 검증), `npm run check`, `.github/workflows/ci.yml`(Node 22, 테스트·마이그레이션·빌드·wrangler dry-run) 추가. `tools/load-test.mjs`에 `--delta`·`--origin`·RTT 측정 추가 및 운영 실측 완료(스냅샷 1,154B→796B -31%, 복식 16/16 정상, `cf-ray: LAX` 우회 확인) |
 | 2026-12-12 | Antigravity | 제안 C(공원 채널 분할) 구현: `park.js`·`index.js` 200명 초과 시 `main` → `main-2`…`main-16`(`/ws/park/:ch`, 채널별 티켓 스코핑, 상태 조회 시 유령 소켓 선청소), `park-live.js` `full` 경합 시 즉시 다음 채널 재입장, `park.js` 2채널 이상 `N채널 · M명 공원 접속` 표시 (채널 간 유저 분리) |

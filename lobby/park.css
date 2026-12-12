@@ -1024,11 +1024,15 @@ html[data-device=touch] kbd{display:none}
 html[data-device=touch] .profile-actions{width:min(440px,calc(100vw - 24px));bottom:max(18px,env(safe-area-inset-bottom));gap:8px}
 html[data-device=touch] .profile-actions button{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;padding:13px 8px;font-size:14px}
 /* 메달 줄: 한 줄 대신 두 줄이 목에서 내려와 고리 한 점에서 만난다 (V자) */
-html[data-device=touch] .id-card .lanyard{background:none;box-shadow:none}
+html[data-device=touch] .id-card .lanyard{bottom:92%;background:none;box-shadow:none}
 html[data-device=touch] .id-card .lanyard::before,html[data-device=touch] .id-card .lanyard::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:100%;
   transform-origin:50% 100%;background:url(/lobby/park/ribbon.png) top/100% auto repeat-y;box-shadow:inset 6px 0 10px rgba(0,0,0,.35),inset -6px 0 10px rgba(0,0,0,.35)}
 html[data-device=touch] .id-card .lanyard::before{transform:rotate(13deg)}
 html[data-device=touch] .id-card .lanyard::after{transform:rotate(-13deg);filter:brightness(.86)}
+html[data-device=touch] #card-back{overflow:visible}
+html[data-device=touch] #card-back::after{content:"";position:absolute;left:43%;bottom:calc(100% - 3px);width:14%;height:9cqw;
+  border:.85cqw solid #c5d4df;border-radius:2.5cqw;box-shadow:inset 0 0 0 .45cqw #384c61,0 .55cqw .8cqw #0a122388;
+  background:linear-gradient(160deg,#ffffff52,transparent 45%),url(/lobby/park/ribbon.png) center/100% auto}
 /* 신청서·레슨 접수: 제목 바로 아래부터, 아래쪽은 LAB 버튼 자리를 비운다 */
 @media (orientation:portrait){
   html[data-device=touch] .board-wrap{top:calc(150px + env(safe-area-inset-top));bottom:auto;max-height:none}
@@ -1039,7 +1043,8 @@ html[data-device=touch] .id-card .lanyard::after{transform:rotate(-13deg);filter
   html[data-device=touch] .board-wrap{left:auto;right:max(12px,env(safe-area-inset-right));top:50%;bottom:auto;transform:translateY(-50%);width:min(580px,calc(100vw - 270px - env(safe-area-inset-left)))}
 }
 /* 도장: 종이 안쪽에 찍히게 (종이 밖 짙은 판 위에서는 곱하기 색이 사라져 잘려 보였다) */
-html[data-device=touch] .stamp{right:36px;top:62px;padding:7px 12px;border-width:3px;font-size:24px}
+html[data-device=touch] .board > .stamp{inset:44% 0 auto;width:max-content;margin-inline:auto;padding:9px 14px;border-width:3px;font-size:26px;
+  background:#fff3d9;box-shadow:0 4px 20px #321b2140;mix-blend-mode:normal;mask-image:none}
 /* 설정: 터치 조작 안내 - 칸마다 움직이는 그림 (왼쪽: 누르는 곳, 오른쪽: 하는 일) */
 .touch-help{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
 .touch-help li{display:grid;gap:2px;padding:8px 10px 10px;border-radius:12px;background:#ffffff0d;font-size:12px;color:#b9c6d8;line-height:1.4}
@@ -1174,3 +1179,35 @@ html[data-device=touch] .mission-board .paper-head .emblem .ico{width:18px;heigh
 html[data-device=touch] .mission-board .paper-head h2{font-size:17px}
 html[data-device=touch] .m-btn{min-width:74px;min-height:44px;font-size:12.5px}
 html[data-device=touch] .m-foot.mobile .submit{width:100%;min-height:46px;font-size:14px}
+.mobile-arrival{display:none}
+html[data-device=touch] .mobile-arrival:not(.ready){visibility:visible;opacity:1;pointer-events:auto}
+html[data-device=touch] .mobile-arrival{position:fixed;inset:0;z-index:150;display:grid;place-items:center;isolation:isolate;
+  visibility:hidden;opacity:0;pointer-events:none;transition:opacity .35s ease,visibility .35s;
+  background:linear-gradient(180deg,#122b43 0%,#203956 33%,#322c4d 64%,#141e2d 100%)}
+.mobile-arrival::before{content:"";position:absolute;inset:25% 0 0;z-index:-1;background:var(--park-mobile) center bottom/cover no-repeat;
+  mask-image:linear-gradient(transparent 4%,#000 60%);opacity:.68}
+.mobile-arrival-inner{display:grid;justify-items:center;gap:14px;color:#ffedc4;font-size:13px;font-weight:700;filter:drop-shadow(0 3px 15px #0b1624)}
+.mobile-arrival-inner img{width:min(57vw,210px);height:auto}
+.mobile-arrival-progress{width:104px;height:3px;overflow:hidden;border-radius:4px;background:#ffffff3a}
+.mobile-arrival-progress::before{content:"";display:block;width:48%;height:100%;border-radius:inherit;background:#f8d18b;animation:park-arrival 1.15s ease-in-out infinite alternate}
+@keyframes park-arrival{from{transform:translateX(-15%)}to{transform:translateX(124%)}}
+.catalog-grip{display:none}
+@media (orientation:portrait){
+  html[data-device=touch] .shop-ui{grid-template-rows:minmax(0,33%) minmax(0,1fr);gap:8px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+  html[data-device=touch] .shop-ui.catalog-expanded{grid-template-rows:minmax(44px,10%) minmax(0,1fr)}
+  html[data-device=touch] .shop-ui.catalog-expanded .stage-cap{display:none}
+  html[data-device=touch] .catalog-grip{display:grid;place-items:center;flex:none;width:100%;height:30px;background:#fff1cf0b;touch-action:none;cursor:ns-resize}
+  .catalog-grip::before{content:"";width:38px;height:4px;border-radius:9px;background:#f0d49b95}
+  html[data-device=touch] .shop-panel header{padding:4px 14px 4px}
+  html[data-device=touch] .shop-panel header small{display:none}
+  html[data-device=touch] .shop-panel header h2{font-size:19px}
+  html[data-device=touch] .shop-tabs{padding:5px 12px 7px}
+  html[data-device=touch] .shop-tabs button{padding:8px 4px;font-size:14px}
+  html[data-device=touch] .shop-sub{padding:0 12px 7px;flex-wrap:wrap}
+  html[data-device=touch] .shop-panel .items{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 12px 12px;overscroll-behavior:contain}
+  html[data-device=touch] .shop-panel .item{min-width:0;touch-action:pan-y}
+  html[data-device=touch] .shop-panel .item:hover{transform:none}
+  html[data-device=touch] .shop-panel .item .pic{flex:none;height:76px;overflow:hidden}
+  html[data-device=touch] .shop-panel .item .pic svg{width:min(100%,85px);height:68px;transform:none}
+  html[data-device=touch] .shop-panel .buy-bar{flex:none;margin:0 8px 8px;padding:7px 8px}
+}
