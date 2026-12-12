@@ -163,6 +163,15 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     assert.ok(claspContent && claspContent !== 'none', 'PC #card-back must render silver clasp ::after');
     await page.keyboard.press('Escape');
 
+    // Open PC Settings -> verify Controls Guide section sits below Key Settings
+    await page.click('#gear-btn');
+    await page.waitForSelector('#settings:not([hidden]) .pc-guide-sec');
+    const setGuideText = await page.textContent('#set-body');
+    assert.match(setGuideText, /조작법 안내/);
+    assert.match(setGuideText, /3키 상황별 샷/);
+    assert.match(setGuideText, /파워 스매시/);
+    await page.keyboard.press('Escape');
+
     assert.deepEqual(errors, [], `Unexpected PC page/console errors: ${errors.join('; ')}`);
     await ctx.close();
   }
@@ -278,13 +287,18 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
       .run('e2e-inv-1', 101, mobAcc.id, 'E2E99', 1, now2, now2 + 300000);
     db2.close();
 
-    // Reload -> live invite banner & gear alert badge appear on Mobile!
+    // Simulate rank change in localStorage so mobile '!' ranking badge appears too
+    await page.evaluate(() => localStorage.setItem('minton-rank-seen:mob_e2e:0', '1'));
+    // Reload -> live invite banner appears, gear stays clean (settings-only), friends button shows count '1', profile shows '!'
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#mobile-arrival.ready', { timeout: 7000 });
+    await page.waitForSelector('#mobile-arrival.ready', { state: 'attached', timeout: 7000 });
     await page.waitForSelector('.invite-banner');
     assert.match(await page.textContent('.invite-banner'), /셔틀왕님의 복식 대전 초대/);
     assert.match(await page.textContent('.invite-banner'), /E2E99/);
-    assert.equal(await page.evaluate(() => document.getElementById('gear-btn').classList.contains('has-alert')), true);
+    assert.equal(await page.evaluate(() => document.getElementById('gear-btn').classList.contains('has-alert')), false, 'Gear button must remain pure settings-only');
+    await page.waitForFunction(() => !document.getElementById('friends-ready-tag').hidden && document.getElementById('friends-ready-tag').textContent === '1');
+    await page.waitForFunction(() => !document.getElementById('profile-rank-tag').hidden && document.getElementById('profile-rank-tag').textContent === '!');
+    assert.equal(await page.evaluate(() => document.getElementById('account-open').classList.contains('has-rank-change')), true);
 
     // Open Alerts panel from Settings and verify invite card is listed
     await page.click('#gear-btn');

@@ -85,9 +85,9 @@ if (document.documentElement.dataset.device === 'touch') {
       </button>
       <div class="badge-reveal" id="badge-reveal">
         <div class="badge-drawer" id="badge-status">
-          <button type="button" class="drawer-act mobile-only" id="badge-profile-open"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>프로필</span></button>
+          <button type="button" class="drawer-act mobile-only" id="badge-profile-open"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>프로필</span><em class="drawer-dot rank-dot" id="profile-rank-tag" hidden>!</em></button>
           <button type="button" class="drawer-act mission-act" id="mission-open"><svg class="ico" aria-hidden="true"><use href="#i-clip"/></svg><span>미션</span><em class="drawer-dot" id="mission-ready-tag" hidden>0</em></button>
-          <button type="button" class="drawer-act ranking-act pc-only" id="ranking-open"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span>랭킹</span></button>
+          <button type="button" class="drawer-act ranking-act pc-only" id="ranking-open"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span>랭킹</span><em class="drawer-dot rank-dot" id="ranking-change-tag" hidden>!</em></button>
           <button type="button" class="drawer-act friends-act" id="friends-open"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>친구</span><em class="drawer-dot" id="friends-ready-tag" hidden>0</em></button>
           <span class="badge-coins" id="live-coins" hidden>🪙 <b data-bind="coins">0</b></span>
           <span class="badge-live"><span class="live-dot"></span><span><b id="live-q">—</b>명 대회 대기</span><span><b id="live-courts">—</b>코트 경기 중</span><span id="live-park"><b>—</b>명 공원 접속</span></span>

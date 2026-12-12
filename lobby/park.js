@@ -87,6 +87,89 @@ const myTierName = () => me.ranked ? tierName(me.tier) : '손님';   // my publi
 const textWeight = t => [...String(t)].reduce((n, c) => n + (/[가-힣]/.test(c) ? 1 : c === ' ' ? .35 : .62), 0);
 const fitScale = (text, room) => Math.max(.4, Math.min(1, room / Math.max(1, textWeight(text))));
 const FIT_ROOM = {'card-name': 5.2, 'card-tier': 4.2};   // characters that fit at full size on the player card
+let rankingChanged = false, lastRankPos = null, lastRankSeason = null, rankSeenAccount = null;
+function rankSeenKey(accountName, season) { return `minton-rank-seen:${accountName}:${season}`; }
+function syncBadges() {
+  const missionReady = user && !user.master ? (user.missions?.ready ?? 0) : 0;
+  const socialAlerts = user ? (getSocialCounts?.()?.alerts ?? 0) : 0;
+  const hasRankChange = !!(user && !user.master && rankingChanged);
+  const fmt = n => n > 9 ? '9+' : String(n);
+
+  const mDot = $('mission-ready-tag');
+  if (mDot) { mDot.hidden = missionReady <= 0; if (missionReady > 0) mDot.textContent = fmt(missionReady); }
+
+  const fDot = $('friends-ready-tag');
+  if (fDot) { fDot.hidden = socialAlerts <= 0; if (socialAlerts > 0) fDot.textContent = fmt(socialAlerts); }
+
+  const rDot = $('ranking-change-tag');
+  if (rDot) { rDot.hidden = !hasRankChange; rDot.textContent = '!'; }
+
+  const pDot = $('profile-rank-tag');
+  if (pDot) { pDot.hidden = !(touchCourt && hasRankChange); pDot.textContent = '!'; }
+
+  const accBtn = $('account-open');
+  if (accBtn) accBtn.classList.toggle('has-rank-change', !!(touchCourt && hasRankChange));
+
+  const outerDot = $('badge-mission-dot');
+  if (outerDot) {
+    const total = missionReady + socialAlerts;
+    if (total > 0) {
+      outerDot.hidden = false;
+      outerDot.classList.remove('is-bang');
+      outerDot.textContent = fmt(total);
+    } else if (hasRankChange) {
+      outerDot.hidden = false;
+      outerDot.classList.add('is-bang');
+      outerDot.textContent = '!';
+    } else {
+      outerDot.hidden = true;
+      outerDot.classList.remove('is-bang');
+    }
+  }
+}
+function applyRankingSeen(data, acknowledge = false) {
+  if (!user || user.master || !data?.me || data.me.master) {
+    rankingChanged = false;
+    syncBadges();
+    return;
+  }
+  const season = data.season ?? seasonOf(Date.now());
+  const curVal = data.me.ranked && Number.isInteger(data.me.pos) ? String(data.me.pos) : 'unranked';
+  lastRankPos = curVal;
+  lastRankSeason = season;
+  const key = rankSeenKey(user.name, season);
+  try {
+    if (acknowledge) {
+      localStorage.setItem(key, curVal);
+      rankingChanged = false;
+    } else {
+      const prev = localStorage.getItem(key);
+      if (prev === null) {
+        localStorage.setItem(key, curVal);
+        rankingChanged = false;
+      } else {
+        rankingChanged = prev !== curVal;
+      }
+    }
+  } catch { rankingChanged = false; }
+  syncBadges();
+}
+async function checkRankingChange() {
+  if (!user || user.master) {
+    rankingChanged = false;
+    lastRankPos = null;
+    rankSeenAccount = null;
+    syncBadges();
+    return;
+  }
+  try {
+    const res = await fetch('/api/ranking/leaderboard?limit=1', { cache: 'no-store', signal: AbortSignal.timeout?.(8000) });
+    if (!res.ok) return;
+    const data = await res.json();
+    const open = $('ranking') && !$('ranking').hidden;
+    applyRankingSeen(data, open);
+  } catch {}
+}
 function bind() {
   for (const el of document.querySelectorAll('[data-bind]')) {
     const k = el.dataset.bind;
@@ -96,11 +179,9 @@ function bind() {
   }
   const coinsEl = $('live-coins');
   if (coinsEl) coinsEl.hidden = !user;
-  const ready = user && !user.master ? (user.missions?.ready ?? 0) : 0;
-  for (const id of ['badge-mission-dot', 'mission-ready-tag']) {
-    const dot = $(id);
-    if (dot) { dot.hidden = !ready; dot.textContent = String(ready); }
-  }
+  if (!user) { rankingChanged = false; lastRankPos = null; rankSeenAccount = null; }
+  else if (rankSeenAccount !== user.name) { rankSeenAccount = user.name; checkRankingChange(); }
+  syncBadges();
   if ($('missions') && !$('missions').hidden) renderMissions();
 }
 const marginToPromote = (points=me.single.points) => Array.from({length:15},(_,i)=>i+1).find(i=>points+pointsFor(true,i)>=100);
@@ -245,7 +326,7 @@ function toPark() {
   lobby.classList.remove('entering');
   parkCam.style.setProperty('--zoom', 1.02);
   setScene('lobby'); dest = null; $('vs').hidden=true;restoreProfile();
-  if (wasMatch && user) refreshStanding().catch(()=>{});
+  if (wasMatch && user) { refreshStanding().catch(()=>{}); checkRankingChange(); }
 }
 
 /* ───────── 2. 목적지 ───────── */
@@ -938,6 +1019,11 @@ function openRanking() {
   closeOverlays();
   $('ranking').hidden = false;
   if (rankingSeason == null) rankingSeason = seasonOf(Date.now());
+  if (user && !user.master && lastRankPos !== null) {
+    try { localStorage.setItem(rankSeenKey(user.name, lastRankSeason ?? rankingSeason), lastRankPos); } catch {}
+  }
+  rankingChanged = false;
+  syncBadges();
   renderRanking();
   loadRanking(true);
   stopRankingPoll();
@@ -955,6 +1041,7 @@ async function loadRanking(showLoading = false) {
     rankingData = data;
     rankingSeason = data.season;
     rankingError = '';
+    if (data.season === seasonOf(Date.now())) applyRankingSeen(data, !$('ranking').hidden);
   } catch (err) {
     rankingError = err.message || '랭킹을 불러오지 못했습니다.';
   } finally {
@@ -1160,13 +1247,37 @@ function renderSettings() {
   // and the button layout editor; the storage line is said in plain words.
   const touchSec = `<section class="set-sec touch-sec"><h3>터치 조작<small>버튼 위치는 직접 옮길 수 있어요</small></h3>
       <ul class="touch-help">${TOUCH_HELP.map(([k, name, text]) => `<li class="tc-${k}">${touchArt(k)}<b>${name}</b><span>${text}</span></li>`).join('')}</ul>
+      <p class="touch-tip"><b>타이밍 원 & 파워 스매시:</b> 셔틀에 맞춰 줄어드는 원이 타점에 맞을 때 치면 <b>Perfect</b> 판정과 함께 파워 게이지가 차오르며, 가득 차면 강력한 파워 스매시가 나갑니다.</p>
       <button type="button" class="touch-edit" data-touch-edit>터치 버튼 위치 설정</button></section>`;
+  const pcGuideSec = `<section class="set-sec pc-guide-sec"><h3>조작법 안내<small>셔틀 높이·위치에 따라 샷이 자동 결정됩니다</small></h3>
+      <div class="pc-guide-grid">
+        <div class="pc-guide-card"><b>이동 · 대시 · 점프</b>
+          <ul class="pc-guide-list">
+            <li><kbd>${esc(keyLabel(k.up))}${esc(keyLabel(k.down))}${esc(keyLabel(k.left))}${esc(keyLabel(k.right))}</kbd><span>코트 8방향 이동 및 코스 조준</span></li>
+            <li><kbd>${esc(keyLabel(k.dash))}</kbd><span>순간 대시 (같은 방향키 두 번 가능 · 앞 런지 / 좌우 사이드 스텝)</span></li>
+            <li><kbd>${esc(keyLabel(k.jump))}</kbd><span>점프 · 높은 셔틀을 점프 스매시로 타격</span></li>
+          </ul>
+        </div>
+        <div class="pc-guide-card"><b>3키 상황별 샷</b>
+          <ul class="pc-guide-list">
+            <li><kbd class="shot">${esc(keyLabel(k.attack))}</kbd><span><em>공격</em> — 머리 위 스매시 · 가슴 드라이브 · 네트 앞 푸시 · 롱 서브</span></li>
+            <li><kbd class="shot">${esc(keyLabel(k.lift))}</kbd><span><em>올리기</em> — 머리 위 클리어 · 낮은 공 언더 · 롱 서브</span></li>
+            <li><kbd class="shot">${esc(keyLabel(k.place))}</kbd><span><em>놓기</em> — 뒤 드롭 · 중간 커트 · 네트 앞 헤어핀(←/→ 크로스) · 쇼트 서브</span></li>
+          </ul>
+        </div>
+        <div class="pc-guide-card full"><b>타구 타이밍 & 파워 스매시</b>
+          <ul class="pc-guide-list">
+            <li><kbd>TIP</kbd><span>셔틀에 맞춰 줄어드는 <em>타이밍 원</em>이 타점에 겹칠 때 치면 <em>Perfect</em> 판정과 함께 파워 게이지가 쌓입니다. 게이지가 가득 찼을 때 스매시하면 <em>파워 스매시</em>가 발동합니다.</span></li>
+          </ul>
+        </div>
+      </div></section>`;
   $('set-body').innerHTML = touchCourt ? `${touchSec}
     <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
     <div class="set-foot"><span>설정은 이 기기에 저장되고, 로그인하면 계정에도 함께 저장됩니다.</span></div>` : `
     <section class="set-sec"><h3>키 설정<small>칸을 누르고 바꿀 키를 누르세요 · 겹치면 서로 바뀜</small></h3>
       <div class="keymap">${acts.map(([a, n, sub]) => `<div class="kb${['attack', 'lift', 'place'].includes(a) ? ' shot' : ''}"><span>${n}${sub ? `<small>${sub}</small>` : ''}</span><button data-bind-key="${a}" class="${rebinding === a ? 'listening' : ''}">${rebinding === a ? '키 입력…' : esc(keyLabel(k[a]))}</button></div>`).join('')}</div>
       <p class="key-note${keyNote ? ' warn' : ''}">${keyNote || '경기 화면의 설정과 같은 곳에 저장됩니다. 로비에서 바꾸면 경기에도 바로 적용됩니다.'}</p></section>
+    ${pcGuideSec}
     <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
     <div class="set-foot"><span>저장 위치: <code>${STORE}</code> (계정 동기화 대상)</span><button data-reset>기본 키로 되돌리기</button></div>`;
   const links=document.createElement('nav');links.id='account-links';links.setAttribute('aria-label','계정 및 게임 정보');
@@ -1552,21 +1663,12 @@ function showInviteBanner(inv) {
   document.body.append(box);
 }
 window.addEventListener('minton-social', e => {
-  const { counts, freshInvites } = e.detail || {};
-  const n = counts?.alerts || 0;
-  const gear = $('gear-btn');
-  if (gear) {
-    gear.classList.toggle('has-alert', n > 0);
-    gear.dataset.alerts = n > 0 ? String(n > 9 ? '9+' : n) : '';
-  }
-  const fTag = $('friends-ready-tag');
-  if (fTag) {
-    fTag.hidden = n <= 0;
-    fTag.textContent = n > 9 ? '9+' : String(n);
-  }
+  const { freshInvites } = e.detail || {};
+  syncBadges();
   if (!$('settings').hidden) renderSettings();
   if (scene !== 'match' && freshInvites?.length) showInviteBanner(freshInvites[0]);
 });
+setInterval(() => { if (document.visibilityState === 'visible' && user && !user.master && scene !== 'match') checkRankingChange(); }, 60000);
 // 12-07 (load tests on slow connections): the live park brings three.js and the walkers' model (~0.5 MB); importing it
 // up front made the whole park script - signs, forms, everything - wait for it. It now loads once the park picture is
 // up (or after 1.5 s), so the park is usable first and the walkers arrive a moment later.
