@@ -6,7 +6,9 @@
 // Names, tiers and records come from the account (index.js puts them on the request), never from the client.
 // Sockets use the hibernation API, so an idle park costs nothing; each person rides on their socket's attachment.
 
-const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200, STALE_MS = 90000;
+export const MAX_TEXT = 80, BURST = 6, BURST_MS = 3000, MAX_PEOPLE = 200, MAX_CHANNELS = 16, STALE_MS = 90000, SWEEP_GAP_MS = 15000;
+export const parkChannelName = ch => (ch > 1 ? 'main-' + ch : 'main');
+export const parkTicketCode = ch => (ch > 1 ? 'PARK:' + ch : 'PARK');
 const clean = text => String(text ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, MAX_TEXT);
 const num = (v, lo, hi, d = 0) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
@@ -22,18 +24,26 @@ export class Park {
   send(ws, m) { try { ws.send(JSON.stringify(m)); } catch {} }
   broadcast(m, except = null) { const raw = JSON.stringify(m); for (const {ws} of this.people()) if (ws !== except) try { ws.send(raw); } catch {} }
   async fetch(request) {
-    if (request.headers.get('Upgrade') !== 'websocket') return Response.json({people: this.people().length});
+    if (request.headers.get('Upgrade') !== 'websocket') {
+      const now = Date.now();
+      if (this.people().length >= MAX_PEOPLE) this.sweep(now);
+      return Response.json({people: this.people().length, capacity: MAX_PEOPLE});
+    }
     const [client, ws] = Object.values(new WebSocketPair());
-    this.sweep();
+    // 12-11: the sweep reads every socket's ping time, so during a rush of arrivals it runs at most every
+    // SWEEP_GAP_MS - but always before someone would be turned away as full (ghosts must not fill the park).
+    const now = Date.now();
+    if (now - (this.swept ?? 0) >= SWEEP_GAP_MS || this.people().length >= MAX_PEOPLE) this.sweep(now);
     const everyone = this.people();
     this.ctx.acceptWebSocket(ws);
     if (everyone.length >= MAX_PEOPLE) { ws.send(JSON.stringify({t: 'full'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
     const h = request.headers, url = new URL(request.url);
+    const channel = num(h.get('X-Park-Channel'), 1, MAX_CHANNELS, 1);
     const person = {id: crypto.randomUUID().slice(0, 8), name: decodeURIComponent(h.get('X-Player-Name') || '게스트'), account: !!h.get('X-Account'),
       tier: num(h.get('X-Rank'), 0, 7), points: num(h.get('X-Points'), 0, 100), games: num(h.get('X-Games'), 0, 1e6), wins: num(h.get('X-Wins'), 0, 1e6),
       device: url.searchParams.get('device') === 'touch' ? 'touch' : 'web', seed: Math.floor(Math.random() * 2 ** 31), since: Date.now()};
     ws.serializeAttachment(person); this.list = null;
-    this.send(ws, {t: 'welcome', id: person.id, now: Date.now(), people: [...everyone.map(e => e.p), person]});
+    this.send(ws, {t: 'welcome', id: person.id, channel, now: Date.now(), people: [...everyone.map(e => e.p), person]});
     this.broadcast({t: 'join', person}, ws);
     return new Response(null, {status: 101, webSocket: client});
   }
@@ -61,7 +71,8 @@ export class Park {
   // Clients ping every 25 s (answered by the auto-response, which records the time); when someone joins, anyone
   // silent for 90 s is let go. No alarm, so an idle park still costs nothing.
   sweep(now = Date.now()) {
-    for (const {ws, p} of this.people()) {
+    this.swept = now;
+    for (const {ws, p} of [...this.people()]) {
       if (now - p.since < STALE_MS) continue;
       let last = null; try { last = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null; } catch { continue; }
       if (last === null || now - last > STALE_MS) this.leave(ws);

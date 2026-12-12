@@ -13,16 +13,37 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
 <link rel="stylesheet" href="/lobby/park.css">
 <script>/* 12-07: pick this month's park art before anything loads, so only that season is downloaded (lobby/park-season.js keeps it in step).
-   12-08: data-device="touch" marks phones and the app (same rule as touchCourt in park.js); the mobile-only CSS hangs off it. */
+   The lobby uses data-device for both layout and Android Back handling. */
 {const q=new URLSearchParams(location.search).get('season'),m=new Date().getMonth()+1,S=['spring','summer','autumn','winter'],
 s=S.includes(q)?q:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter',d=document.documentElement,
-touch=new URLSearchParams(location.search).get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches,
+phone=navigator.userAgentData?.mobile ?? /Android.*Mobile|iPhone|iPod/i.test(navigator.userAgent),
+touch=new URLSearchParams(location.search).get('device')==='touch'||phone||matchMedia('(pointer:coarse) and (hover:none)').matches,
 wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/park-mobile'+(touch?'-full':'')+(s==='spring'?'':'-'+s)+'.webp',
 portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
 d.dataset.season=s;d.dataset.device=touch?'touch':'pointer';d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
-l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;document.head.append(l);}</script>
+l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;l.id='park-art-preload';document.head.append(l);}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/lobby/home.css"><script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script></head>
 <body>
+
+<div class="mobile-arrival" id="mobile-arrival" role="status">
+  <div class="mobile-arrival-inner">
+    <img src="/lobby/park/shuttlepark-logo.png?v=2" alt="Shuttle Park" width="210">
+    <span class="mobile-arrival-progress" aria-hidden="true"></span>
+    <span>공원 입장 중</span>
+  </div>
+</div>
+<script>
+if (document.documentElement.dataset.device === 'touch') {
+  const arrival = document.getElementById('mobile-arrival');
+  const finish = () => arrival.classList.add('ready');
+  const fallback = setTimeout(finish, 5000);
+  addEventListener('park-ready', () => {
+    const art = new Image();
+    art.src = document.getElementById('park-art-preload').href;
+    art.decode().catch(() => {}).then(() => { clearTimeout(fallback); finish(); });
+  }, {once:true});
+}
+</script>
 
 <!-- ───────────── 1. 공원 로비 ───────────── -->
 <section id="lobby" class="scene is-on" aria-label="배드민턴 공원 로비">
@@ -57,10 +78,20 @@ l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;do
   </nav>
   <img class="logo" src="/lobby/park/shuttlepark-logo.png?v=2" alt="Shuttle Park" draggable="false">
   <div class="topbar">
-    <button class="badge" id="badge" aria-label="내 프로필 열기" aria-describedby="badge-status">
-      <svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="badge-name" data-bind="name">게스트</span><i></i><span class="badge-tier tier-fx" data-bind="tier">초심</span>
-      <span class="badge-reveal"><span class="badge-live" id="badge-status"><span class="live-dot"></span><span><b id="live-q">—</b>명 대회 대기</span><span><b id="live-courts">—</b>코트 경기 중</span><span id="live-park"><b>—</b>명 공원 접속</span></span></span>
-    </button>
+    <div class="badge-wrap" id="badge-wrap">
+      <button class="badge" id="badge" aria-label="내 프로필 및 미션 열기" aria-describedby="badge-status" aria-expanded="false">
+        <svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="badge-name" data-bind="name">게스트</span><i></i><span class="badge-tier tier-fx" data-bind="tier">초심</span>
+        <span class="badge-dot" id="badge-mission-dot" hidden>0</span>
+      </button>
+      <div class="badge-reveal" id="badge-reveal">
+        <div class="badge-drawer" id="badge-status">
+          <button type="button" class="drawer-act mobile-only" id="badge-profile-open"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>프로필</span></button>
+          <button type="button" class="drawer-act mission-act" id="mission-open"><svg class="ico" aria-hidden="true"><use href="#i-clip"/></svg><span>미션</span><em class="drawer-dot" id="mission-ready-tag" hidden>0</em></button>
+          <span class="badge-coins" id="live-coins" hidden>🪙 <b data-bind="coins">0</b></span>
+          <span class="badge-live"><span class="live-dot"></span><span><b id="live-q">—</b>명 대회 대기</span><span><b id="live-courts">—</b>코트 경기 중</span><span id="live-park"><b>—</b>명 공원 접속</span></span>
+        </div>
+      </div>
+    </div>
     <button class="gear-btn" id="gear-btn" aria-label="설정"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg></button>
   </div>
 </section>
@@ -145,6 +176,10 @@ l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;do
   </div>
 </div>
 
+<div class="overlay missions" id="missions" hidden>
+  <div class="mission-wrap" id="mission-wrap" role="dialog" aria-labelledby="mission-title"></div>
+</div>
+
 <button class="lab-fab" id="lab-fab" aria-controls="lab-notes" aria-expanded="false"><span>LAB</span> 변경 노트</button>
 <aside class="lab-notes" id="lab-notes" aria-label="변경 노트" hidden><header><b>변경 노트</b></header><div id="notes-body"></div></aside>
 <div id="account-tools"><dialog id="account-panel" aria-labelledby="panel-title"><div class="panel-head"><button id="account-back">뒤로</button><h2 id="panel-title"></h2><button id="close">닫기</button></div><div id="panel-body"></div></dialog></div>
@@ -158,6 +193,7 @@ l.rel='preload';l.as='image';l.fetchPriority='high';l.href=portrait?tall:wide;do
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="18.5" r="2.6" fill="currentColor"/><path d="M8.3 10.8l7.4-4M8.3 13.2l7.4 4" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l4.8 4.8L19.5 6.8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="2"/><path d="m9 11 2 2 4-4M9 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
 <!-- 12-08: the toast sits outside every scene so park, facility and match notices all show (it was inside #dest, invisible in the park). -->

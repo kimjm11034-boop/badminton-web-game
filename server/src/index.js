@@ -10,13 +10,18 @@
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
-import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny} from './accounts.js';
+import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError} from './accounts.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
 import {ticket, readTicket, newCode, wsBase} from './tickets.js';
 export {Queue} from './queue.js';
-export {Park} from './park.js';
+import {Park, MAX_PEOPLE, MAX_CHANNELS, parkChannelName, parkTicketCode} from './park.js';
+export {Park};
+export {Limiter} from './limiter.js';
+
+// QA-05: hint Cloudflare to place newly created Room/Queue/Park DOs in Asia-Pacific (near Korean players) to reduce RTT.
+const DO_APAC = {locationHint: 'apac'};
 
 async function playerName(env, request, body) {
   const account = await sessionAccount(env, request);
@@ -32,7 +37,7 @@ export default {
     try {
       if(path==='/api/lobby/status' && request.method==='GET'){
         const counts=await Promise.all(['global','park-15'].map(async name=>{
-          const queue=env.QUEUE.get(env.QUEUE.idFromName(name));
+          const queue=env.QUEUE.get(env.QUEUE.idFromName(name),DO_APAC);
           return (await queue.fetch('https://lobby/status')).json();
         }));
         return json(200,{waiting:counts[0].waiting+counts[1].waiting,courts:counts[0].courts});
@@ -45,12 +50,17 @@ export default {
         const who = await playerName(env, request, body);
         let code;
         if (path.endsWith('create')) {
-          code = newCode();
-          await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/init', {method: 'POST', body: JSON.stringify({code, target: Number(body.target) || 21, doubles: !!body.doubles})});
+          // 12-11: a code that is still a live room answers 409 (room.js /init); try another code.
+          for (let tries = 0; ; tries++) {
+            code = newCode();
+            const init = await env.ROOMS.get(env.ROOMS.idFromName(code), DO_APAC).fetch('https://room/init', {method: 'POST', body: JSON.stringify({code, target: Number(body.target) || 21, doubles: !!body.doubles})});
+            if (init.ok) break;
+            if (init.status !== 409 || tries >= 4) throw new Error('room init ' + init.status);
+          }
         } else {
           code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (code.length !== 5) deny(400, '방 코드 5자리를 확인해 주세요.');
-          const info = await (await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/info')).json();
+          const info = await (await env.ROOMS.get(env.ROOMS.idFromName(code), DO_APAC).fetch('https://room/info')).json();
           if (!info.exists || info.over) deny(404, '없는 방이거나 이미 끝난 방입니다.');
           if (info.started) deny(409, '이미 경기가 시작된 방입니다.');
           if (info.players.length >= info.capacity) deny(409, '방이 가득 찼습니다.');
@@ -64,7 +74,7 @@ export default {
         if (!account) return json(200, {game: null});
         const row = await env.DB.prepare('SELECT code FROM active_games WHERE account = ?').bind(account.id).first();
         if (!row) return json(200, {game: null});
-        const seat = await (await env.ROOMS.get(env.ROOMS.idFromName(row.code)).fetch('https://room/seat?account=' + account.id)).json();
+        const seat = await (await env.ROOMS.get(env.ROOMS.idFromName(row.code), DO_APAC).fetch('https://room/seat?account=' + account.id)).json();
         if (!seat.found) { await env.DB.prepare('DELETE FROM active_games WHERE account = ? AND code = ?').bind(account.id, row.code).run(); return json(200, {game: null}); }
         return json(200, {game: {code: row.code, ws: wsBase(request.url) + '/ws/room/' + row.code, key: seat.key, seat: seat.seat, away: seat.away, doubles: seat.doubles, target: seat.target, quick: seat.quick}});
       }
@@ -80,27 +90,43 @@ export default {
         if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
         const body = await request.json().catch(() => ({}));
         const who = await playerName(env, request, body);
-        return json(200, {name: who.name, ticket: await ticket(env, 'PARK', who.name, who.account), ws: wsBase(request.url) + '/ws/park'});
+        // Proposal C (12-12): shard the live park into channels of MAX_PEOPLE (200) each.
+        // Channel 1 ('main', /ws/park) is checked first; overflow goes to 'main-2' (/ws/park/2), etc.
+        // Players in different channels do not see each other.
+        let ch = 1;
+        if (env.PARK) {
+          ch = 0;
+          for (let n = 1; n <= MAX_CHANNELS; n++) {
+            const st = await env.PARK.get(env.PARK.idFromName(parkChannelName(n)), DO_APAC).fetch('https://park/status').then(r => r.json()).catch(() => ({people: 0}));
+            if ((st?.people ?? 0) < MAX_PEOPLE) { ch = n; break; }
+          }
+          if (!ch) deny(503, '공원이 가득 찼습니다. 잠시 후 다시 시도해 주세요.');
+        }
+        return json(200, {name: who.name, channel: ch, ticket: await ticket(env, parkTicketCode(ch), who.name, who.account), ws: wsBase(request.url) + (ch > 1 ? '/ws/park/' + ch : '/ws/park')});
       }
-      if (path === '/ws/park') {
+      const pm = path.match(/^\/ws\/park(?:\/(\d+))?$/);
+      if (pm) {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
+        const ch = pm[1] ? Number(pm[1]) : 1;
+        if (!Number.isInteger(ch) || ch < 1 || ch > MAX_CHANNELS) return new Response('bad channel', {status: 404});
         const t = await readTicket(env, url.searchParams.get('t'));
-        if (!t || t.code !== 'PARK') return new Response('bad ticket', {status: 401});
-        const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
+        if (!t || t.code !== parkTicketCode(ch)) return new Response('bad ticket', {status: 401});
+        const headers = new Headers(request.headers);
+        headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-Park-Channel', String(ch));
         // 12-11: the park shows each account's ranking tier and tournament record (game/rules/ladder.js). Guests have
         // no ranking: they show as 손님 (park.js person.account = false), with zeros.
         if (t.account) {
           const r = await ladder(env, t.account);
           headers.set('X-Rank', String(r.rank)); headers.set('X-Points', String(r.points)); headers.set('X-Games', String(r.games)); headers.set('X-Wins', String(r.wins));
         } else for (const k of ['Rank', 'Points', 'Games', 'Wins']) headers.set('X-' + k, '0');
-        return env.PARK.get(env.PARK.idFromName('main')).fetch(new Request(request, {headers}));
+        return env.PARK.get(env.PARK.idFromName(parkChannelName(ch)), DO_APAC).fetch(new Request(request, {headers}));
       }
       if (path === '/ws/queue') {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== 'QUEUE') return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-WS-Base', wsBase(request.url));
-        return env.QUEUE.get(env.QUEUE.idFromName(url.searchParams.get('target')==='15'?'park-15':'global')).fetch(new Request(request, {headers}));
+        return env.QUEUE.get(env.QUEUE.idFromName(url.searchParams.get('target')==='15'?'park-15':'global'), DO_APAC).fetch(new Request(request, {headers}));
       }
       const m = path.match(/^\/ws\/room\/([A-Z0-9]{5})$/);
       if (m) {
@@ -108,17 +134,20 @@ export default {
         // Reconnect (12-06): the private key the room gave this seat in hello takes the place of a ticket.
         if (url.searchParams.has('resume')) {
           if (!/^[0-9a-f-]{36}$/.test(url.searchParams.get('resume'))) return new Response('bad key', {status: 401});
-          return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
+          return env.ROOMS.get(env.ROOMS.idFromName(m[1]), DO_APAC).fetch(request);
         }
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== m[1]) return new Response('bad ticket', {status: 401});
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || '');
         headers.set('X-Player-Rank',String(t.account?(await ladder(env,t.account)).rank:0));   // ranking tier (12-11); guests 0
-        return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(request, {headers}));
+        return env.ROOMS.get(env.ROOMS.idFromName(m[1]), DO_APAC).fetch(new Request(request, {headers}));
       }
       if (path === '/' || path === '/health') return json(200, {ok: true, service: 'mwg-server'});
       return json(404, {error: 'not found'});
     } catch (error) {
+      // 12-11: unexpected failures (and 5xx such as a missing TICKET_SECRET) leave one structured line in the Worker
+      // log (wrangler tail / Workers Logs) so the cause can be traced; the player still gets a plain message.
+      logError('worker', {method: request.method, path}, error);
       return json(error.status || 500, {error: error.status ? error.message : '요청을 처리하지 못했습니다.'});
     }
   },

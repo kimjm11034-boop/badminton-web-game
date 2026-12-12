@@ -131,6 +131,9 @@ if(embeddedPark){
    else if(returnToPause)panel('pause');else dismiss(false);
    return;
   }
+  // QA-03 (12-11): the park's '지금 시작' button (lobby/park.js renderStartNow: host of a doubles friend room with two or
+  // three in) - the room starts once everyone in is ready, the AI playing the empty seats.
+  if(e.data?.type==='park-start-now'){net?.send({t:'start_now'});return;}
   // Android app back button (12-08): a sub-menu steps back to the pause menu, the pause menu resumes play, a running
   // match pauses, and the start screen returns to the park.
   if(e.data?.type==='park-back'){if(menu.open)dismiss(false);else if(active())panel('pause');else notifyPark('exit');return;}
@@ -223,7 +226,7 @@ window.addEventListener('keydown',e=>{
 if($('control')){$('control').value=settings.control;$('control').onchange=()=>{settings.control=$('control').value;persist();flick=null;
  if(keyboardMode()&&isLocked())document.exitPointerLock();controlLabels();keyPanel();$('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});};}
 keyPanel();
-let progress={rank:0,wins:0},matchId=null,playedRank=0,account=null,saveFailed=false;
+let progress={rank:0,wins:0},matchId=null,matchToken=null,matchStats={smash:0,perfect:0},playedRank=0,account=null,saveFailed=false;
 try{progress=career(localStorage);}catch{}
 // Signed-in players keep their tier on the account; guests keep it in this browser.
 async function accountCall(action,body,full=false){
@@ -238,7 +241,7 @@ let earned=null;
 async function saveResult(id,rank,won,margin,score){
  earned=null;const doubles=!settings.singles,[mine,theirs]=score;
  if(!account){earned={...singleGold({won,mine,theirs,doubles,tier:Math.min(rank,progress.rank)}),guest:true};try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
- try{const data=await accountCall('result',{match:id,rank,won,margin,score,doubles},true);account=data.user;earned=data.gold??null;return account.standing;}
+ try{const token=await matchToken;const data=await accountCall('result',{match:id,rank,won,margin,score,doubles,token,stats:{...matchStats}},true);account=data.user;earned=data.gold??null;return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -330,17 +333,17 @@ if(online){
    if(quick){para.textContent='매칭 완료! '+kind+' · 모두 들어오면 바로 시작합니다.';startLabel('곧 시작합니다',false);}
    else{
     const link=location.origin+location.pathname+'?online='+net.code;
-    para.innerHTML='방 코드 <b class="room-code">'+net.code+'</b> · '+kind+'<br>친구에게 코드나 링크를 보내 주세요.<br><small class="room-link">'+link+'</small>'+(m.doubles?'<br><small>복식은 2~4명 · 모두 준비하면 시작하고 빈 자리는 AI가 맡습니다.</small>':'');
+    para.innerHTML='방 코드 <b class="room-code">'+net.code+'</b> · '+kind+'<br>친구에게 코드나 링크를 보내 주세요.<br><small class="room-link">'+link+'</small>'+(m.doubles?'<br><small>복식은 4명이 모두 들어와 준비하면 시작합니다. 2~3명이면 방장이 지금 시작을 눌러 빈 자리를 AI로 채울 수 있습니다.</small>':'');
     if(!embeddedPark)history.replaceState(null,'',link);
     onlineHello=true;if(court)startLabel('준비',true);
    }
   },
   lobby(m){
    roster.clear();for(const q of m.players)roster.set(q.seat,q.name);scoreNames();
-   notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});
+   notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target,host:m.host,startNow:m.startNow,capacity:m.capacity,started:m.started});
    const mine=net.seat>>1,others=m.players.filter(q=>q.seat!==net.seat);
    const who=q=>`${(q.seat>>1)===mine?'파트너':'상대'} ${q.name}${quick?'':q.ready?' · 준비 완료':' · 준비 전'}`;
-   status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?' · 빈 자리는 AI':''):'상대를 기다리는 중…');
+   status(others.length?others.map(who).join(' / ')+(m.doubles&&m.players.length<4?(quick?' · 빈 자리는 AI':m.startNow?' · 방장이 시작을 요청했습니다 · 모두 준비하면 빈 자리는 AI로 시작':' · 4명이 모두 준비하면 시작'):''):'상대를 기다리는 중…');
   },
   start(){onlineStarted=true;status('');saveResume();if(court)begin(embeddedPark);},
   // Back after a reload: the game is already on, so skip the room and go straight onto the court.
@@ -364,7 +367,7 @@ if(online){
    // 12-06 (user): in doubles the one who left is replaced by the AI at the room's average tier; the game goes on.
    if(Number.isInteger(m.seat)){if(Number.isInteger(m.ai))roster.set(m.seat,'AI '+(tiers[m.ai]?.name??''));else roster.delete(m.seat);scoreNames();}
    if(onlineStarted&&Number.isInteger(m.ai)){const mate=(m.seat>>1)===(net.seat>>1);callout(mate?'파트너 이탈':'상대 이탈',`AI ${tiers[m.ai]?.name??''}이(가) 대신합니다`,(mate?'파트너가':'상대 한 명이')+' 나가서 모두의 평균 급수 AI가 그 자리를 맡습니다. 경기는 이어집니다.');}
-   if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
+   if(!onlineStarted){notifyPark('room',{seat:net.seat,code:net.code,players:m.players,doubles:m.doubles,target:m.target,host:m.host,startNow:m.startNow,capacity:m.capacity,started:m.started});}if(!onlineStarted)status('한 명이 나갔습니다. 다른 사람을 기다리는 중…');},
   // Reconnect (12-06, game/online/online.js): my connection dropped - the AI holds my seat for up to 60 seconds.
   reconnecting(){if(onlineStarted)callout('연결 끊김','다시 연결하는 중…','60초 안에 연결되면 그대로 이어서 경기합니다. 그동안은 AI가 대신 칩니다.',61000);},
   reconnected(){if(onlineStarted)callout('재접속','다시 연결됐습니다','경기를 이어서 진행합니다.',1600);},
@@ -783,7 +786,10 @@ function tutTick(){
   completedHits+=tut.hits;completedPerfect+=tut.perfect;
   if(++lessonIndex===lessonOrder.length){
    tut.state='done';paused=true;matchId=null;clearInput();
-   notifyPark('result',{lesson:true,won:true,score:[completedHits,completedPerfect]});return;
+   // 미션 (12-12): record finished lesson course once per session id for signed-in accounts.
+   const lessonRef='lsn-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+   const done=account?accountCall('lesson',{id:lessonRef},true).then(d=>{account=d.user;}).catch(()=>{}):Promise.resolve();
+   done.finally(()=>notifyPark('result',{lesson:true,won:true,score:[completedHits,completedPerfect]}));return;
   }
   lessonId=lessonOrder[lessonIndex];startLesson();return;
  }
@@ -829,6 +835,8 @@ function begin(fromPark = false){
  if(menu.open)menu.close();menuOrigin=null;
  if(online&&!onlineStarted){audio.activate();if(net){net.send({t:'ready'});startLabel('상대 준비를 기다리는 중…',false);}return;}
  playedRank=chosen;matchId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+ matchStats={smash:0,perfect:0};
+ matchToken=!online&&!practice&&!tutorial?accountReady.then(()=>account?accountCall('start',{match:matchId},true).then(d=>d.token).catch(()=>null):null):null;
  if(!online)game.start(playedRank,practice&&!settings.singles?chosenMate:playedRank);court.resetView();
  if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
  document.querySelector('.score-label').textContent=online?(onlineParam==='quick'?'빠른 대전 · ':'친구 대전 · ')+(settings.singles?'단식':'복식')+' / '+(settings.target??21)+'점':formatName()+' · '+(practice?'AI 연습':tiers[playedRank].name)+' / '+(settings.parkTarget??(practice?settings.target??21:21))+'점';
@@ -1065,7 +1073,7 @@ function hud(){
  powerHud();reportCourt();
  $('ours').textContent=s.score[0];$('theirs').textContent=s.score[1];$('rally').textContent=s.rally?'랠리 '+s.rally:'';
  // Third person: the player's own contact is called EARLY / GOOD / PERFECT / BAD / LATE for a moment (+ 삑샷).
- const tip=!paused&&(keyboardMode()?keyHint():s.phase==='serve'&&s.server===0?(mobile?'올리기 롱 서브 · 놓기 쇼트 서브':'위로 흔들기 롱 서브 · 짧게 흔들기 쇼트 서브'):null);
+ const tip=!paused&&(keyboardMode()?keyHint():s.phase==='serve'&&s.server===0?(mobile?'올리기·공격 롱 서브 · 놓기 쇼트 서브':'위로 흔들기 롱 서브 · 짧게 흔들기 쇼트 서브'):null);
  $('detail').textContent=tip||'';
  if(s.lastShot){const sh=s.lastShot;$('last-shot').textContent=strokeLabel(sh.type,sh.power);$('speed').textContent=Math.round(sh.speed)+' km/h'+(sh.id===0?' · 파워 '+Math.floor(sh.power*100)+'%':'')+(s.quality!==null?' · 타이밍 '+game.grade(sh.error)+impactDetail(sh):'');}
  else{$('last-shot').textContent='—';$('speed').textContent='';}
@@ -1096,7 +1104,11 @@ function hud(){
  // One sound per stroke (12-04): online snapshots replace s.lastShot with a fresh copy 40 times a second, so the
  // stroke is recognised by its number (seq), not by object identity.
  const shotKey=s.lastShot?(s.lastShot.seq??s.lastShot.id+'@'+s.lastShot.at):null;
- if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);}
+ if(shotKey!==null&&previousShot!==shotKey){
+  previousShot=shotKey;
+  if(!online&&!practice&&!tutorial&&s.lastShot.id===0){if(s.lastShot.type==='smash')matchStats.smash++;if(s.lastShot.grade==='PERFECT')matchStats.perfect++;}
+  recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);
+ }
 
 }
 // Metres from the player's line of sight (the screen centre in first person) to the shuttle (Infinity when behind).

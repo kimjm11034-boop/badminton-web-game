@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -7,7 +7,11 @@ import { tiers, replay, rankedRecord, legacyEvents } from '../game/rules/ranks.j
 import { isMaster, minPassword } from '../game/rules/masters.js';
 import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '../game/rules/nickname.js';
 import { replayLadder } from '../game/rules/ladder.js';
+import { validSingleScore } from '../game/rules/gold.js';
 import { balance, ownedItems, settle, paySingle, buy, payRename } from '../server/src/gold.js';
+import { SINGLE_MIN_MS, SINGLE_MAX_MS } from '../server/src/tickets.js';
+import { missions, missionRow, claimMissions } from '../server/src/missions.js';
+import { SINGLE_SMASH_MAX, SINGLE_PERFECT_MAX } from '../game/rules/missions.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -15,9 +19,25 @@ const month = 30 * 24 * 3600, year = 365 * 24 * 3600, MASTER_COINS = 9999;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const deny = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
-export function createAccounts(file) {
+export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
+  const localSecret = randomBytes(32).toString('hex');
+  const signMatch = (account, match, issuedAt) => {
+    const body = Buffer.from(['SINGLE', String(account), String(match), String(issuedAt)].join('|')).toString('base64url');
+    const sig = createHmac('sha256', localSecret).update(body).digest('base64url');
+    return body + '.' + sig;
+  };
+  const verifyMatch = (t, now) => {
+    const [b, sig] = String(t || '').split('.'); if (!b || !sig) return null;
+    const expect = createHmac('sha256', localSecret).update(b).digest('base64url');
+    const ab = Buffer.from(sig), bb = Buffer.from(expect);
+    if (ab.length !== bb.length || !timingSafeEqual(ab, bb)) return null;
+    const [kind, account, match, issued] = Buffer.from(b, 'base64url').toString('utf8').split('|'), issuedAt = Number(issued);
+    if (kind !== 'SINGLE' || !account || !match || !Number.isFinite(issuedAt)) return null;
+    if (issuedAt > now + 5000 || now - issuedAt > SINGLE_MAX_MS) return null;
+    return { account, match, issuedAt };
+  };
   db.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
@@ -65,12 +85,19 @@ export function createAccounts(file) {
     CREATE TABLE IF NOT EXISTS owned_items (
       account INTEGER NOT NULL REFERENCES accounts(id), item TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, item)
     );
+    CREATE TABLE IF NOT EXISTS mission_log (
+      account INTEGER NOT NULL REFERENCES accounts(id), ref TEXT NOT NULL, kind TEXT NOT NULL, won INTEGER NOT NULL DEFAULT 0,
+      margin INTEGER NOT NULL DEFAULT 0, smash INTEGER NOT NULL DEFAULT 0, perfect INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+      PRIMARY KEY (account, ref)
+    );
+    CREATE INDEX IF NOT EXISTS mission_order ON mission_log(account, at);
   `);
-  // The gold ledger (server/src/gold.js) speaks the D1 API; this gives node:sqlite the same shape.
+  // The gold & mission ledgers (server/src/gold.js, missions.js) speak the D1 API; this gives node:sqlite the same shape.
+  const wrapRun = r => ({ changes: Number(r.changes), meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
   const d1 = {
     prepare(sql) {
       const st = db.prepare(sql);
-      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => st.run(...a), now: () => st.run(...a) }) };
+      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => wrapRun(st.run(...a)), now: () => wrapRun(st.run(...a)) }) };
     },
     async batch(list) {
       db.exec('BEGIN IMMEDIATE');
@@ -78,12 +105,12 @@ export function createAccounts(file) {
     },
   };
   const attempts = new Map();
-  function throttle(ip) {
-    const now = Date.now();
+  function throttle(ip, bucket = 'auth', limit = 25, windowMs = 600000) {
+    const now = Date.now(), k = bucket + ':' + ip;
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
-    const usage = attempts.get(ip) ?? { count: 0, until: now + 600000 };
-    attempts.set(ip, usage);
-    if (++usage.count > 25) deny(429, '잠시 후 다시 시도해 주세요.');
+    const usage = attempts.get(k) ?? { count: 0, until: now + windowMs };
+    attempts.set(k, usage);
+    if (++usage.count > limit) deny(429, '잠시 후 다시 시도해 주세요.');
   }
   function career(account, until = Number.MAX_SAFE_INTEGER) {
     const wins = tiers.map(() => 0);
@@ -111,6 +138,7 @@ export function createAccounts(file) {
     if (!user.master) await settle(d1, account, user.ranking, Date.now(), async to => ladder(account, to).rank);
     user.coins = user.master ? MASTER_COINS : await balance(d1, account);
     user.owned = user.master ? [] : await ownedItems(d1, account);
+    user.missions = await missions(d1, account);
     return user;
   }
   async function readJson(req) {
@@ -141,7 +169,7 @@ export function createAccounts(file) {
         const taken = db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname);
         return reply(200, taken ? { available: false, message: '이미 사용 중인 닉네임입니다.' } : { available: true, message: '사용할 수 있는 닉네임입니다.' });
       }
-      if (!['register', 'login', 'logout', 'result', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+      if (!['register', 'login', 'logout', 'start', 'result', 'play', 'nickname', 'buy', 'lesson', 'mission'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
       if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
       if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -158,22 +186,50 @@ export function createAccounts(file) {
         db.prepare('INSERT OR IGNORE INTO play_entries VALUES(?,?)').run(session.account,match);
         return reply(200, db.prepare('SELECT count(*) AS plays FROM play_entries WHERE account=?').get(session.account));
       }
+      if (action === 'start') {
+        if (!session) deny(401, '로그인이 필요합니다.');
+        throttle(String(session.account), 'start', 60, 600000);
+        const { match } = (await readJson(req)) ?? {};
+        if (typeof match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(match)) deny(400, '경기 번호를 확인해 주세요.');
+        return reply(200, { token: signMatch(session.account, match, now) });
+      }
       if (action === 'result') {
-        // A ranked single-player win counts once per match, only at the account's current tier.
+        // A ranked single-player result counts once per match, verified by start token + min play time + valid badminton score.
         if (!session) deny(401, '로그인 후 계정에 등급이 저장됩니다.');
+        throttle(String(session.account), 'result', 20, 600000);
         const result = await readJson(req);
-        if (typeof result?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(result.match) || !Number.isInteger(result.rank) || !tiers[result.rank] || typeof result.won !== 'boolean')
+        if (typeof result?.match !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(result.match) || !Number.isInteger(result.rank) || !tiers[result.rank] || typeof result.won !== 'boolean' || !validSingleScore(result.score, result.won))
           deny(400, '경기 결과를 확인해 주세요.');
+        const tok = verifyMatch(result.token, now);
+        if (!tok || tok.account !== String(session.account) || tok.match !== result.match) deny(403, '경기 시작 확인이 필요합니다.');
+        if (now - tok.issuedAt < minMatchMs) deny(403, '경기 시간이 너무 짧아 결과를 저장할 수 없습니다.');
         // Every result is logged once per match (wins and losses - losses can demote, 12-04).
-        const old = db.prepare('SELECT 1 FROM ranked_wins WHERE account=? AND match=?').get(session.account, result.match);
-        const margin = Number.isInteger(result.margin) && result.margin >= 0 && result.margin <= 30 ? result.margin : null;
+        const old = !!(db.prepare('SELECT 1 FROM ranked_wins WHERE account=? AND match=?').get(session.account, result.match)
+          || db.prepare('SELECT 1 FROM ranked_log WHERE account=? AND match=?').get(session.account, result.match));
+        const [mine, theirs] = result.score, margin = Math.abs(mine - theirs);
         if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now, margin);
-        // 금화 (12-09): same rule as server/src/accounts.js.
+        const shots = (v, max) => Number.isInteger(v) && v > 0 ? Math.min(v, max) : 0;
+        if (!old) await missionRow(d1, session.account, { ref: 'single:' + result.match, kind: 'single', won: result.won, margin,
+          smash: shots(result.stats?.smash, SINGLE_SMASH_MAX), perfect: shots(result.stats?.perfect, SINGLE_PERFECT_MAX) }, now).run();
+        // 금화 (12-09, 12-12 1,000 daily 0-gold cap): same rule as server/src/accounts.js.
         let gold = null;
-        const mine = result.score?.[0], theirs = result.score?.[1];
-        if (!old && [mine, theirs].every(v => Number.isInteger(v) && v >= 0 && v <= 30) && result.won === mine > theirs && Math.max(mine, theirs) >= 11
-          && !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name))
+        if (!old && !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name))
           gold = await paySingle(d1, session.account, { match: result.match, won: result.won, mine, theirs, doubles: result.doubles === true, rank: Math.min(result.rank, career(session.account, now).standing.rank) }, now);
+        return reply(200, { user: await profile(session.account), gold });
+      }
+      if (action === 'lesson') {
+        if (!session) deny(401, '로그인하면 미션 진행이 기록됩니다.');
+        throttle(String(session.account), 'lesson', 20, 600000);
+        const { id } = (await readJson(req)) ?? {};
+        if (typeof id !== 'string' || !/^[a-z0-9-]{6,40}$/.test(id)) deny(400, '레슨 기록을 확인해 주세요.');
+        await missionRow(d1, session.account, { ref: 'lesson:' + id, kind: 'lesson' }, now).run();
+        return reply(200, { user: await profile(session.account) });
+      }
+      if (action === 'mission') {
+        if (!session) deny(401, '로그인한 계정만 미션 보상을 받을 수 있습니다.');
+        const { ref } = (await readJson(req)) ?? {};
+        if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) deny(403, '마스터 계정은 금화가 고정이라 미션 보상이 없습니다.');
+        const gold = await claimMissions(d1, session.account, ref, now);
         return reply(200, { user: await profile(session.account), gold });
       }
       if (action === 'buy') {
@@ -185,13 +241,17 @@ export function createAccounts(file) {
       if (action === 'nickname') {
         // 12-09: paid with gold (1,000); masters change it for free.
         if (!session) deny(401, '로그인이 필요합니다.');
-        const paying = !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name);
+        const owner = db.prepare('SELECT name, nickname FROM accounts WHERE id=?').get(session.account);
+        const paying = !isMaster(owner?.name);
         const nickname = cleanNickname((await readJson(req))?.nickname), back = nickname === MASTER_NICKNAME;
         if (!back) { const problem = nicknameProblem(nickname); if (problem) deny(400, problem); }
+        // QA-09: reject renaming to the current nickname before charging 1,000 gold.
+        if (owner && nickname.toLowerCase() === displayName(owner).toLowerCase()) deny(400, '현재 사용 중인 닉네임과 같습니다.');
         if (!back && db.prepare('SELECT 1 FROM accounts WHERE nickname=? AND id<>?').get(nickname, session.account)) deny(409, '이미 사용 중인 닉네임입니다.');
         if (paying && back) deny(400, '사용할 수 없는 닉네임입니다.');
         if (paying) await payRename(d1, session.account, nickname, now);
-        else db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account);
+        else try { db.prepare('UPDATE accounts SET nickname=? WHERE id=?').run(back ? null : nickname, session.account); }
+          catch (e) { if (/unique|constraint/i.test(String(e?.message))) deny(409, '이미 사용 중인 닉네임입니다.'); throw e; }
         return reply(200, { user: await profile(session.account) });
       }
       throttle(req.socket.remoteAddress);
@@ -214,7 +274,10 @@ export function createAccounts(file) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (registering) {
-          const insert = db.prepare('INSERT INTO accounts(name,salt,verifier,nickname) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').run(name,salt,verifier,nickname);
+          // Same as server/src/accounts.js (12-11): only an ID clash is ignored; a nickname clash is its own 409.
+          let insert;
+          try { insert = db.prepare('INSERT INTO accounts(name,salt,verifier,nickname) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING').run(name,salt,verifier,nickname); }
+          catch (error) { if (/UNIQUE constraint failed: accounts\.nickname/i.test(error.message)) deny(409, '이미 사용 중인 닉네임입니다.'); throw error; }
           if (!insert.changes) deny(409, '이미 사용 중인 아이디입니다.');
           account = { id: insert.lastInsertRowid };
         }

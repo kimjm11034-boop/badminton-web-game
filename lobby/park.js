@@ -6,7 +6,8 @@ import {showMatchLoading, hideMatchLoading} from './park-vs.js';
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
 import {catalogItem, ownsItem} from '/game/rules/gold.js';
-import {tiers,pointsFor,guestPlayCount} from '/game/rules/ranks.js';
+import {missionBoard} from '/game/rules/missions.js';
+import {tiers,pointsFor} from '/game/rules/ranks.js';
 import {ladderPoints,ladderMarginToPromote} from '/game/rules/ladder.js';
 
 const $ = id => document.getElementById(id);
@@ -41,9 +42,8 @@ function restoreProfile(){
   liveKey=key;
 }
 let liveKey=null;
-function playNumber(){
-  const count=user?(user.plays??((user.record?.wins||0)+(user.record?.losses||0)+(user.online?.games||0))):guestPlayCount(localStorage);
-  return 'No. '+String(count).padStart(4,'0');
+function formDate(now = Date.now()) {
+  return new Date(now + 9 * 3600000).toISOString().slice(5, 10).replace('-', '.');
 }
 async function flushPlayEntries(){
   const owner=user;
@@ -55,7 +55,7 @@ async function flushPlayEntries(){
     if(!res.ok)return;
     const {plays}=await res.json();
     localStorage.removeItem(key);
-    if(user===owner){owner.plays=Math.max(owner.plays||0,plays);const label=$('play-number');if(label)label.textContent=playNumber();}
+    if(user===owner)owner.plays=Math.max(owner.plays||0,plays);
   }
 }
 function countPlay(match){
@@ -86,16 +86,24 @@ const FIT_ROOM = {'card-name': 5.2, 'card-tier': 4.2};   // characters that fit 
 function bind() {
   for (const el of document.querySelectorAll('[data-bind]')) {
     const k = el.dataset.bind;
-    el.textContent = k === 'name' ? me.name : k === 'tier' ? myTierName() : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : el.textContent;
+    el.textContent = k === 'name' ? me.name : k === 'tier' ? myTierName() : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : k === 'coins' ? (user?.coins ?? 0).toLocaleString() : el.textContent;
     if (k === 'tier') el.dataset.tier = me.tier;   // tier colour (12-06): see .tier-fx in park.css
     for (const [cls, room] of Object.entries(FIT_ROOM)) if (el.classList.contains(cls)) el.style.setProperty('--fit', fitScale(el.textContent, room));
   }
+  const coinsEl = $('live-coins');
+  if (coinsEl) coinsEl.hidden = !user;
+  const ready = user && !user.master ? (user.missions?.ready ?? 0) : 0;
+  for (const id of ['badge-mission-dot', 'mission-ready-tag']) {
+    const dot = $(id);
+    if (dot) { dot.hidden = !ready; dot.textContent = String(ready); }
+  }
+  if ($('missions') && !$('missions').hidden) renderMissions();
 }
 const marginToPromote = (points=me.single.points) => Array.from({length:15},(_,i)=>i+1).find(i=>points+pointsFor(true,i)>=100);
 
 /* ───────── 게임 설정 저장소 (경기 화면과 같은 키) ───────── */
 const incoming=new URLSearchParams(location.search);
-const touchCourt=incoming.get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches;
+const touchCourt=document.documentElement.dataset.device==='touch';
 const STORE = touchCourt?'astra-mobile-settings':'astra-third-settings';
 if(touchCourt)document.querySelector('.stage-cap span').textContent='밀어서 돌려 보기';
 const KEY_ACTIONS = [['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더'], ['place', '놓기', '드롭 · 커트 · 헤어핀'], ['dash', '대시', ''], ['jump', '점프', ''],
@@ -158,9 +166,23 @@ async function refreshLobbyStatus(){
     const data=await res.json();$('live-q').textContent=data.waiting;$('live-courts').textContent=data.courts;
   }catch{$('live-q').textContent=$('live-courts').textContent='—';}
 }
-for(const event of ['pointerenter','focus'])$('badge').addEventListener(event,refreshLobbyStatus);
-$('badge').onclick = () => openProfile();
-$('gear-btn').onclick = () => openSettings();
+const badgeWrap = $('badge-wrap');
+function setBadgeDrawer(open) {
+  badgeWrap.classList.toggle('open', open);
+  $('badge').setAttribute('aria-expanded', String(open));
+  if (open) refreshLobbyStatus();
+}
+for(const event of ['pointerenter','focusin']) badgeWrap.addEventListener(event, refreshLobbyStatus);
+$('badge').onclick = e => {
+  e.stopPropagation();
+  // Mobile (1-tap dropdown drawer): tap opens profile / mission / gold / status drawer; PC opens profile directly.
+  if (touchCourt) setBadgeDrawer(!badgeWrap.classList.contains('open'));
+  else openProfile();
+};
+$('badge-profile-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openProfile(); };
+$('mission-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openMissions(); };
+document.addEventListener('click', e => { if (badgeWrap.classList.contains('open') && !badgeWrap.contains(e.target)) setBadgeDrawer(false); });
+$('gear-btn').onclick = () => { setBadgeDrawer(false); openSettings(); };
 
 const ORIGIN = {arena: [30, 40], lesson: [70, 32], shop: [83.5, 56]};
 const DEST = {
@@ -172,12 +194,12 @@ let busy = false, dest = null;
 const film = $('film'), inside = $('inside'), cam = $('cam');
 let visit = 0, cancelDoor = null;
 // 12-07: pointing at a building starts fetching its door picture (this season's), so the door shows at once.
-const prefetched=new Set();
+// QA-13: preload via Image() cache instead of <link rel="prefetch"> so clicking right after hover does not trigger a
+// second parallel download of the same 400+ KB door poster.
+const prefetched=new Map();
 function prefetchDoor(k){
-  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;prefetched.add(k);
-  // Only the door picture: a <video> does not reuse a prefetched film (it fetches by byte ranges), so prefetching the
-  // film downloaded it twice. The films are ~1.3 MB now and start loading when the building is chosen.
-  const a=destArt(k),l=document.createElement('link');l.rel='prefetch';l.as='image';l.href=a.poster;document.head.append(l);
+  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;
+  const a=destArt(k),img=new Image();img.decoding='async';img.src=a.poster;prefetched.set(k,img);
 }
 for(const el of document.querySelectorAll('.sign,.hit,.portrait-park [data-go]'))for(const ev of ['pointerenter','focus','touchstart'])el.addEventListener(ev,()=>prefetchDoor(el.dataset.go),{passive:true});
 function prepareDoor(k) {
@@ -210,12 +232,14 @@ async function enter(k) {
   busy = false;
 }
 function toPark() {
+  const wasMatch = scene === 'match';
   ++visit; cancelDoor?.(); film.pause(); busy = false;
   stopMatch(); closeOverlays(); closeShop();
   const lobby = $('lobby');
   lobby.classList.remove('entering');
   parkCam.style.setProperty('--zoom', 1.02);
   setScene('lobby'); dest = null; $('vs').hidden=true;restoreProfile();
+  if (wasMatch && user) refreshStanding().catch(()=>{});
 }
 
 /* ───────── 2. 목적지 ───────── */
@@ -308,25 +332,39 @@ function backOne() {
   if (scene === 'dest') return toPark();
 }
 
-// Android app (12-08, app/): the phone's back button steps back like Escape. During a match it asks the court for
-// its pause menu instead of leaving, in the bare park a second press within 2 s closes the app, and a lost connection
-// is announced. Browsers have no window.Capacitor, so none of this runs on the web.
+function mobileBack() {
+  const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+  if (dialog) { dialog.requestClose ? dialog.requestClose() : dialog.close(); return true; }
+  if (!$('result').hidden) { toPark(); return true; }
+  if (closeOverlays()) return true;
+  if (scene === 'match' && courtFrame) {
+    courtFrame.contentWindow.postMessage({type:'park-back'}, location.origin);
+    return true;
+  }
+  if (scene !== 'lobby' || busy) { toPark(); return true; }
+  return false;
+}
+
 const nativeApp = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
 if (nativeApp) {
   let exitArmed = 0;
   nativeApp.addListener('App', 'backButton', () => {
-    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
-    if (dialog) return dialog.requestClose ? dialog.requestClose() : dialog.close();
-    if ($('vs') && !$('vs').hidden) return;
-    if (!$('result').hidden) return toPark();
-    if (closeOverlays()) return;
-    if (scene === 'match' && courtFrame) return courtFrame.contentWindow.postMessage({type: 'park-back'}, location.origin);
-    if (scene !== 'lobby') return toPark();
+    if (mobileBack()) { exitArmed = 0; return; }
     if (Date.now() - exitArmed < 2000) return nativeApp.nativeCallback('App', 'exitApp', {});
     exitArmed = Date.now(); toast('한 번 더 누르면 앱을 닫습니다.', 2000);
   });
   addEventListener('offline', () => toast('인터넷 연결이 끊겼습니다. 다시 연결되면 이어서 할 수 있어요.', 4000));
   addEventListener('online', () => toast('인터넷에 다시 연결되었습니다.', 1800));
+} else if (touchCourt) {
+  // Create the entry during a real interaction so browser Back does not skip it.
+  const armBack = () => {
+    if (!history.state?.parkScreen) history.pushState({...history.state, parkScreen:true}, '');
+  };
+  document.addEventListener('click', armBack, {capture:true});
+  addEventListener('popstate', event => {
+    if (event.state?.parkScreen || !mobileBack()) return;
+    if (scene !== 'lobby' || document.querySelector('.overlay:not([hidden]),dialog[open]')) armBack();
+  });
 }
 
 /* 신청서 공통 */
@@ -356,6 +394,14 @@ function optHtml({key, val, title, sub, kbd, icon = ''}) {
 function paperHead(title, sub, no) {
   return `<div class="paper-head"><span class="emblem"><svg class="ico"><use href="#i-shuttle"/></svg></span><div><small>${sub}</small><h2>${title}</h2></div><span class="no">${no}</span></div>`;
 }
+function stampApplication() {
+  const board = $('board'), stamp = $('stamp');
+  board.inert = true;
+  if (touchCourt) board.append(stamp);
+  stamp.classList.add('on');
+  board.classList.add('thump');
+  return board;
+}
 function setChecked(root, key, val) { for (const b of root.querySelectorAll(`.opt[data-k="${key}"]`)) b.setAttribute('aria-checked', String(b.dataset.v === String(val))); }
 
 /* 대회 신청서 */
@@ -363,7 +409,7 @@ const form = {fmt: null, mode: null, multi: null, joined: false, matched: false,
 function arenaBoard() {
   Object.assign(form, {fmt: null, mode: null, multi: null, joined: false, matched: false, code: ''});
   $('board-wrap').innerHTML = `<div class="board" id="board"><div class="clip"></div><div class="paper">
-    ${paperHead('대회 참가 신청서', 'SHUTTLE PARK OPEN',  '<span id="play-number" title="실제로 시작한 누적 플레이">'+playNumber()+'</span>' )}
+    ${paperHead('대회 참가 신청서', 'SHUTTLE PARK OPEN', formDate())}
     <div class="field"><h3><i>1</i>종목</h3><div class="opts" role="radiogroup" aria-label="종목">
       ${optHtml({key: 'fmt', val: 'singles', title: '단식', sub: '코트 전체를 혼자', kbd: '1', icon: '<span class="mini-court"></span>'})}
       ${optHtml({key: 'fmt', val: 'doubles', title: '복식', sub: '파트너와 둘이서', kbd: '2', icon: '<span class="mini-court dbl"></span>'})}</div></div>
@@ -443,7 +489,7 @@ function updateArena() {
   let html = '';
   if (!fmt && !form.mode) { s.classList.add('idle'); s.textContent = '항목을 고르면 신청 내용이 여기에 적힙니다.'; return; }
   if (form.mode === 'single') html = `<b>${t} 정규전</b> · ${fmt ?? '종목 선택'} 15점 — ${form.fmt === 'doubles' ? '파트너와 함께 ' : ''}${t} AI를 이기면 점수 차만큼 승급 포인트가 쌓입니다.`;
-  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.');
+  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.') + (form.multi === 'friend' && form.fmt === 'doubles' ? ' 복식은 4명이 모두 준비하면 시작하며, 2~3명이면 방장이 지금 시작할 수 있습니다.' : '');
   else if (form.mode === 'multi') html = '<b>멀티 플레이</b> — 친구 대전 또는 대회 출전을 고르세요.';
   else html = `<b>${fmt}</b> · 15점 — 참가 방식을 고르세요.`;
   typeInto(s, html);
@@ -453,7 +499,7 @@ async function submitArena() {
   const ticket = visit;
   const cfg = {fmt: form.fmt, mode: form.mode === 'single' ? 'single' : 'multi', multi: form.multi};
   if(cfg.mode==='single')mountCourt(cfg);
-  const board = $('board');board.inert=true; $('stamp').classList.add('on'); board.classList.add('thump');
+  const board = stampApplication();
   await wait(900); if (ticket !== visit) return;
   board.classList.add('out'); $('dest').classList.remove('boarding');
   await wait(500); if (ticket !== visit) return;
@@ -479,7 +525,7 @@ const lesson = {kind: null, fmt: 'singles', tier: 1, shots: []};
 function lessonBoard() {
   Object.assign(lesson, {kind: null, fmt: 'singles', tier: me.single.rank, shots: []});
   $('board-wrap').innerHTML = `<div class="board lesson-board" id="board"><div class="clip"></div><div class="paper">
-    ${paperHead('레슨 접수', 'MINTON ACADEMY', '오늘의 레슨')}
+    ${paperHead('레슨 접수', 'MINTON ACADEMY', formDate())}
     <div class="field"><h3><i>1</i>레슨 방식</h3><div class="opts" role="radiogroup" aria-label="레슨 방식">
       ${optHtml({key: 'kind', val: 'ai', title: 'AI 연습', sub: '조를 골라 AI와 실전처럼 연습하세요!', kbd: '1'})}
       ${optHtml({key: 'kind', val: 'feed', title: '헌볼 레슨', sub: '코치가 띄워 주는 공으로 샷을 완성하세요!', kbd: '2'})}</div>
@@ -555,8 +601,8 @@ async function submitLesson() {
   if ($('submit').disabled || busy) return; busy = true;
   const ticket = visit;
   const config=lesson.kind === 'ai' ? {fmt: lesson.fmt, mode: 'practice', tier: lesson.tier} : {fmt: 'singles', mode: 'lesson', shots: [...lesson.shots]};
-  mountCourt(config);$('board').inert=true;
-  $('stamp').classList.add('on'); $('board').classList.add('thump');
+  mountCourt(config);
+  stampApplication();
   await wait(900); if (ticket !== visit) return;
   $('board').classList.add('out'); $('dest').classList.remove('boarding');
   await wait(500); if (ticket !== visit) return;
@@ -610,7 +656,42 @@ async function openShop() {
   } else avatar.start();
   avatar.update(fitting); avatar.resize();
 }
-function closeShop() { pendingBuy = null; $('shop-ui').hidden = true; $('dest').classList.remove('shopping'); avatar?.stop(); }
+function closeShop() {
+  pendingBuy = null;
+  $('shop-ui').hidden = true;
+  $('shop-ui').classList.remove('catalog-expanded');
+  $('dest').classList.remove('shopping');
+  avatar?.stop();
+}
+const shopPanel = $('shop-panel');
+let catalogDrag = null, catalogMoved = false;
+function expandCatalog(expanded) {
+  $('shop-ui').classList.toggle('catalog-expanded', expanded);
+  const grip = shopPanel.querySelector('.catalog-grip');
+  grip.setAttribute('aria-expanded', String(expanded));
+  grip.setAttribute('aria-label', expanded ? '상품 목록 접기' : '상품 목록 펼치기');
+  requestAnimationFrame(() => avatar?.resize());
+}
+shopPanel.addEventListener('pointerdown', event => {
+  const grip = event.target.closest('.catalog-grip');
+  if (!grip || !event.isPrimary || event.button !== 0) return;
+  catalogMoved = false;
+  catalogDrag = {id:event.pointerId, y:event.clientY};
+  grip.setPointerCapture(event.pointerId);
+});
+shopPanel.addEventListener('pointerup', event => {
+  if (catalogDrag?.id !== event.pointerId) return;
+  const delta = event.clientY - catalogDrag.y;
+  catalogDrag = null;
+  catalogMoved = Math.abs(delta) >= 20;
+  if (catalogMoved) expandCatalog(delta < 0);
+});
+shopPanel.addEventListener('pointercancel', () => { catalogDrag = null; });
+shopPanel.addEventListener('click', event => {
+  if (!event.target.closest('.catalog-grip')) return;
+  if (!catalogMoved || event.detail === 0) expandCatalog(!$('shop-ui').classList.contains('catalog-expanded'));
+  catalogMoved = false;
+});
 function renderShop() {
   const panel = $('shop-panel'), tab = SHOP_TABS.find(t => t[0] === shopTab);
   if (!tab[2].some(x => x[0] === shopSub)) shopSub = tab[2][0][0];
@@ -630,7 +711,9 @@ function renderShop() {
   if (shopSub === 'rename') body = `<div class="items one"><button class="item" data-rename><span class="pic"><svg viewBox="0 0 120 80"><rect x="6" y="14" width="108" height="52" rx="10" fill="#ffe3a5" stroke="#b8871b" stroke-width="3"/><path d="M34 14v52" stroke="#b8871b" stroke-width="3" stroke-dasharray="5 4"/><text x="76" y="47" text-anchor="middle" font-size="18" font-weight="900" fill="#3a2508">NAME</text></svg></span><strong>${RENAME_TICKET.name}</strong><small>지금 닉네임: ${esc(me.name)}</small>${price(RENAME_TICKET)}</button></div>
     <form class="rename" id="rename-form" hidden><label>새 닉네임<input name="nickname" maxlength="12" autocomplete="off" placeholder="한글·영문·숫자·밑줄 2~12자"></label><button type="button" data-check>중복 확인</button><p class="rename-note" role="status"></p><button type="submit" disabled>닉네임 바꾸기</button></form>`;
   if (shopSub === 'costume') body = `<div class="items">${COSTUMES.map(c => `<button class="item${me.equip[c.slot] === c.id ? ' equipped' : ''}" data-eq="${c.slot}:${c.id}"><span class="pic"><svg viewBox="0 0 100 90">${svgCostume(c.id)}</svg></span><strong>${c.name}</strong><small>${c.slot === 'head' ? '머리 · 다시 누르면 벗기' : '얼굴 · 다시 누르면 벗기'}</small>${price(c, c.slot + ':' + c.id)}</button>`).join('')}</div>`;
-  panel.innerHTML = `<header><div><small>RACKET SHOP</small><h2>라켓 상점</h2></div><span class="coins">🪙 ${(user?.coins ?? 0).toLocaleString()}</span></header>
+  const expanded = $('shop-ui').classList.contains('catalog-expanded');
+  panel.innerHTML = `<button type="button" class="catalog-grip" aria-label="${expanded ? '상품 목록 접기' : '상품 목록 펼치기'}" aria-expanded="${expanded}"></button>
+    <header><div><small>RACKET SHOP</small><h2>라켓 상점</h2></div><span class="coins">🪙 ${(user?.coins ?? 0).toLocaleString()}</span></header>
     <div class="shop-tabs" role="tablist">${SHOP_TABS.map(([k, n]) => `<button role="tab" aria-selected="${k === shopTab}" data-tab="${k}">${n}</button>`).join('')}</div>
     ${tab[2].length > 1 ? `<div class="shop-sub">${tab[2].map(([k, n]) => `<button aria-pressed="${k === shopSub}" data-sub="${k}">${n}</button>`).join('')}</div>` : ''}${body}${buyBar()}`;
   for (const t of panel.querySelectorAll('[data-tab]')) t.onclick = () => { shopTab = t.dataset.tab; shopSub = ''; renderShop(); };
@@ -650,7 +733,9 @@ function renderShop() {
     const [slot,id]=it.dataset.eq.split(':');
     const owned=owns(slot+':'+id);
     it.title=owned?'장착':'캐릭터에 미리보기';
-    it.classList.toggle('equipped',fitting[slot]===id);
+    // QA-10: only owned items show '장착 중'; unowned previews get a distinct '미리보기' badge.
+    it.classList.toggle('equipped',owned&&me.equip[slot]===id);
+    it.classList.toggle('previewing',!owned&&fitting[slot]===id);
     it.onclick=()=>tryItem(slot,id,owned,it.querySelector('strong').textContent);
   }
   const ticket=panel.querySelector('[data-rename]');
@@ -711,25 +796,140 @@ function renameForm(form){
 /* ───────── 프로필 카드 · VS ───────── */
 function closeOverlays() {
   let closed = false;
+  if (badgeWrap?.classList.contains('open')) { setBadgeDrawer(false); closed = true; }
   if(scene==='match' && !$('settings').hidden && courtFrame){
     courtFrame.contentWindow.postMessage({type:'park-settings-close'},location.origin);courtFrame.focus();
   }
   for (const o of document.querySelectorAll('.overlay')) if (!o.hidden && o.id !== 'vs') { o.hidden = true; closed = true; }
   return closed;
 }
+
+/* ───────── 일일·주간 미션 기록표 (12-12, 딥 틸 클립보드 + 크림 종이 + 빨간 도장) ───────── */
+let missionTab = 'daily', claimingMission = false;
+const freshMissionClaims = new Set();
+function formatRemain(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}일 ${h}시간 남음`;
+  return h > 0 ? `${h}시간 ${m}분 남음` : `${Math.max(1, m)}분 남음`;
+}
+function currentMissionBoard() {
+  return user?.missions ?? missionBoard([], 'guest', Date.now());
+}
+function openMissions() {
+  closeOverlays();
+  freshMissionClaims.clear();
+  $('missions').hidden = false;
+  renderMissions();
+  if (user) refreshStanding().catch(() => {});
+}
+async function claimMission(ref) {
+  if (!user) { accountPanel('login'); return; }
+  if (user.master) { toast('마스터 계정은 금화가 고정이라 미션 보상이 없습니다.', 2200); return; }
+  if (claimingMission) return;
+  claimingMission = true;
+  const before = currentMissionBoard();
+  renderMissions();
+  try {
+    const res = await fetch('/api/account/mission', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ref})});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Error(data.error || '미션 보상을 받지 못했습니다.');
+    freshMissionClaims.clear();
+    if (ref === 'all') {
+      for (const part of [before.daily, before.weekly]) {
+        for (const m of part.list) if (m.done && !m.claimed) freshMissionClaims.add(m.ref);
+        if (part.bonus.done && !part.bonus.claimed) freshMissionClaims.add(part.bonus.ref);
+      }
+    } else freshMissionClaims.add(ref);
+    await refreshStanding();
+    toast(`도장 쾅! +${(data.gold ?? 0).toLocaleString()} 금화 수령`, 2000);
+  } catch (err) {
+    toast(err.message, 2400);
+  } finally {
+    claimingMission = false;
+    if (!$('missions').hidden) renderMissions();
+  }
+}
+function missionCardHtml(m, isGuest, isMasterUser) {
+  const pct = Math.min(100, Math.round((m.count / Math.max(1, m.goal)) * 100));
+  const cls = m.claimed ? 'claimed' : m.done ? 'ready' : '';
+  const fresh = freshMissionClaims.has(m.ref) ? ' fresh' : '';
+  let right;
+  if (m.claimed) right = `<span class="m-stamp${fresh}">수령 완료</span>`;
+  else if (m.done && !isGuest && !isMasterUser) right = `<button type="button" class="m-btn claim" data-mclaim="${esc(m.ref)}" ${claimingMission ? 'disabled' : ''}>🪙 +${m.gold}<br>받기</button>`;
+  else if (m.done && isGuest) right = `<button type="button" class="m-btn progress" data-mlogin>🪙 +${m.gold}<br>로그인</button>`;
+  else right = `<span class="m-btn progress">🪙 +${m.gold}<br>${isMasterUser && m.done ? '달성' : '진행 중'}</span>`;
+  return `<div class="m-card ${cls}"><div><div class="m-title">${esc(m.name)}</div><div class="m-sub">${esc(m.detail)}</div><div class="m-gauge-row"><div class="m-gauge"><i style="width:${pct}%"></i></div><span class="m-count">${m.count}/${m.goal}</span></div></div>${right}</div>`;
+}
+function missionBonusHtml(kind, part, isGuest, isMasterUser) {
+  const doneCount = part.list.filter(m => m.done).length;
+  const title = kind === 'daily' ? '오늘의 올클리어 보너스' : '주간 올클리어 보너스';
+  const fresh = freshMissionClaims.has(part.bonus.ref) ? ' fresh' : '';
+  let right;
+  if (part.bonus.claimed) right = `<span class="m-stamp${fresh}">지급 완료</span>`;
+  else if (part.bonus.done && !isGuest && !isMasterUser) right = `<button type="button" class="m-btn claim" data-mclaim="${esc(part.bonus.ref)}" ${claimingMission ? 'disabled' : ''}>🪙 +${part.bonus.gold}<br>받기</button>`;
+  else right = `<span class="m-btn progress">🪙 +${part.bonus.gold}<br>${doneCount}/3</span>`;
+  return `<div class="m-bonus"><div><b>${title}</b><small>3개 모두 달성 시 추가 금화 (${doneCount}/3)</small></div>${right}</div>`;
+}
+function renderMissions() {
+  const wrap = $('mission-wrap'); if (!wrap) return;
+  const board = currentMissionBoard(), now = Date.now(), isGuest = !user, isMasterUser = !!user?.master;
+  const partStats = p => {
+    const done = p.list.filter(m => m.done).length;
+    const ready = p.list.filter(m => m.done && !m.claimed).length + (p.bonus.done && !p.bonus.claimed ? 1 : 0);
+    const gold = p.list.filter(m => m.done && !m.claimed).reduce((s, m) => s + m.gold, 0) + (p.bonus.done && !p.bonus.claimed ? p.bonus.gold : 0);
+    return {done, ready, gold};
+  };
+  const ds = partStats(board.daily), ws = partStats(board.weekly);
+  const totalReady = isGuest || isMasterUser ? 0 : ds.ready + ws.ready;
+  const totalGold = isGuest || isMasterUser ? 0 : ds.gold + ws.gold;
+  const todayLabel = formDate(now);
+  const guestNote = isGuest ? `<div class="m-guest-note"><span>로그인하면 경기·레슨 기록이 쌓이고 완료 도장을 찍어 금화를 받을 수 있어요.</span><button type="button" data-mlogin>로그인하기</button></div>`
+    : isMasterUser ? `<div class="m-guest-note"><span>마스터 계정은 금화가 9,999로 고정되어 있어 진행도만 확인할 수 있어요.</span></div>` : '';
+  const colHtml = (num, kind, label, reset, part, st) => `<section class="m-col"><div class="m-field-head"><span class="num-dot">${num}</span><h3>${label} (${st.done}/3)</h3><span class="hand-note">${reset} · ${formatRemain(part.ends - now)}</span></div>${part.list.map(m => missionCardHtml(m, isGuest, isMasterUser)).join('')}${missionBonusHtml(kind, part, isGuest, isMasterUser)}</section>`;
+  const mobilePart = board[missionTab], mobileSt = missionTab === 'daily' ? ds : ws;
+  const body = touchCourt
+    ? `<div class="m-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="${missionTab === 'daily'}" data-mtab="daily">일일 미션${!isGuest && !isMasterUser && ds.ready ? `<em class="tab-dot">${ds.ready}</em>` : ''}</button>
+        <button type="button" role="tab" aria-selected="${missionTab === 'weekly'}" data-mtab="weekly">주간 미션${!isGuest && !isMasterUser && ws.ready ? `<em class="tab-dot">${ws.ready}</em>` : ''}</button>
+      </div>
+      <div class="m-meta"><span>${missionTab === 'daily' ? '매일 00:00 KST 초기화' : '매주 월요일 00:00 초기화'}</span><span class="hand">${formatRemain(mobilePart.ends - now)}</span></div>
+      <div class="m-col">${mobilePart.list.map(m => missionCardHtml(m, isGuest, isMasterUser)).join('')}${missionBonusHtml(missionTab, mobilePart, isGuest, isMasterUser)}</div>
+      <div class="m-foot mobile"><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `받을 보상 ${totalReady}개 모두 받기 (+${totalGold.toLocaleString()})` : '받을 미션 보상이 없습니다'}</button></div>`
+    : `<div class="m-cols">${colHtml(1, 'daily', '일일 미션', '매일 00시', board.daily, ds)}${colHtml(2, 'weekly', '주간 미션', '월요일 00시', board.weekly, ws)}</div>
+      <div class="paper-foot m-foot"><div class="sign-line">확인 선수 <b>${esc(me.name)}</b></div><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `모두 받기 (+${totalGold.toLocaleString()} 금화)` : '받을 보상 없음'}</button></div>`;
+  wrap.innerHTML = `<div class="board mission-board"><div class="clip"></div><div class="paper"><header class="paper-head"><div class="emblem"><svg class="ico" aria-hidden="true"><use href="#i-shuttle"/></svg></div><div><small>SHUTTLE PARK · CLUB MISSION LOG</small><h2 id="mission-title">${touchCourt ? '미션 기록표' : '일일 · 주간 미션 기록표'}</h2></div><div class="m-head-meta"><span class="no">${todayLabel}</span><span class="m-gold-pill">🪙 ${(user?.coins ?? 0).toLocaleString()}</span><button type="button" class="m-x" data-close aria-label="닫기"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></header>${guestNote}${body}</div></div>`;
+  for (const b of wrap.querySelectorAll('[data-close]')) b.onclick = () => closeOverlays();
+  for (const b of wrap.querySelectorAll('[data-mclaim]')) b.onclick = () => claimMission(b.dataset.mclaim);
+  for (const b of wrap.querySelectorAll('[data-mlogin]')) b.onclick = () => { closeOverlays(); accountPanel('login'); };
+  for (const b of wrap.querySelectorAll('[data-mtab]')) b.onclick = () => { missionTab = b.dataset.mtab; freshMissionClaims.clear(); renderMissions(); };
+}
+$('missions').addEventListener('click', e => { if (e.target === $('missions')) closeOverlays(); });
 function openProfile() {
   closeOverlays();
   $('flip').lastChild.textContent='기록 보기';
   const p = $('profile'), card = $('id-card'); p.hidden = false; setLook(card, 'pdeco-', me.equip.card);
   card.style.setProperty('--flip', '0deg'); card.classList.remove('flipping'); card.style.animation = ''; void card.offsetWidth;
-  card.addEventListener('animationend', () => { card.style.animation = 'none'; }, {once: true});
+  card.onanimationend = event => {
+    if (event.target === card && event.animationName === 'swing-in') card.style.animation = 'none';
+  };
   const r = RACKETS.find(x => x.id === me.equip.racket), s = SHOES.find(x => x.id === me.equip.shoes), u = UNIFORMS.find(x => x.id === me.equip.uniform);
   $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${myTierName()}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
     <div class="b-stats"><div><b>${me.wins}</b><small>승</small></div><div><b>${me.losses}</b><small>패</small></div><div><b>${Math.round(me.wins / Math.max(1,me.wins + me.losses) * 100)}%</b><small>승률</small></div><div><b>${me.best}</b><small>최고 연승</small></div></div>
     <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>${me.ranked?`랭킹 포인트 <b>${me.points}</b>/100P`:'랭킹 없음 · 로그인하면 기록'}</span><span>${!me.ranked?'':me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+Math.round((100-me.points)*10)/10+'P'}</span></div></div>
     <div class="b-recent">최근 ${me.recent.map(x => `<span class="${x}">${x === 'w' ? '승' : '패'}</span>`).join('')}<span class="b-gear" style="background:none;width:auto;color:#c7d2e6;font-weight:600">${r.name} · ${u.name} · ${s.name}</span></div>`;
   bind();
-  const flip = () => { card.classList.add('flipping'); const back = card.style.getPropertyValue('--flip') !== '180deg'; card.style.setProperty('--flip', back ? '180deg' : '0deg'); $('flip').lastChild.textContent = back ? '카드 앞면' : '기록 보기'; setTimeout(() => card.classList.remove('flipping'), 900); };
+  const flip = () => {
+    // The entrance keyframes also write transform. Release them before a quick first flip.
+    if (card.style.animation !== 'none') { card.style.animation = 'none'; void card.offsetWidth; }
+    card.classList.add('flipping');
+    const back = card.style.getPropertyValue('--flip') !== '180deg';
+    card.style.setProperty('--flip', back ? '180deg' : '0deg');
+    $('flip').lastChild.textContent = back ? '카드 앞면' : '기록 보기';
+  };
+  card.ontransitionend = event => {
+    if (event.target === card && event.propertyName === 'transform') card.classList.remove('flipping');
+  };
   $('flip').onclick = flip; card.onclick = flip;
 }
 $('card-stage').addEventListener('pointermove', e => {
@@ -879,10 +1079,11 @@ addEventListener('keydown', e => {
   if ($('account-panel').open) return;
   if ($('account-panel').open || e.target.matches?.('input') && e.key !== 'Escape') return;
   if (e.key === 'Escape') { e.preventDefault(); return backOne(); }
-  if (!$('settings').hidden || !$('profile').hidden) return;
+  if (!$('settings').hidden || !$('profile').hidden || !$('missions').hidden) return;
   if (scene === 'lobby') {
     if (['1', '2', '3'].includes(e.key)) enter(['arena', 'lesson', 'shop'][e.key - 1]);
     if (e.key.toLowerCase() === 'p') openProfile();
+    if (e.key.toLowerCase() === 'm') openMissions();
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const signs = [...document.querySelectorAll('.sign')], i = signs.indexOf(document.activeElement);
       signs[(i + (e.key === 'ArrowRight' ? 1 : signs.length - 1) + (i < 0 ? 1 : 0)) % signs.length].focus(); e.preventDefault();
@@ -920,7 +1121,20 @@ function stopMatch(){
   $('countdown').replaceChildren();document.body.classList.remove('match-paused');
 }
 function sendStart(){
-  if(courtReady && launch){setScene('match');launch=false;courtFrame.contentWindow.postMessage({type:'park-start'},location.origin);}
+  if(courtReady && launch){setScene('match');launch=false;courtFrame.contentWindow.postMessage({type:'park-start'},location.origin);renderStartNow();}
+}
+// QA-03 (12-11): a doubles friend room starts when all four are in and ready. The host (server/src/room.js host) waiting
+// on the court with two or three in may start now - the court page sends {t:'start_now'} and the AI takes the empty
+// seats. Same button on PC and phones; park.css sizes it per platform.
+function renderStartNow(){
+  const box=$('countdown'),m=roomState;
+  box.querySelector('.start-now')?.remove();
+  const cap=m?.capacity??4;
+  if(scene!=='match'||cfg?.mode!=='multi'||cfg.multi!=='friend'||cfg.resume||!m?.doubles||m.started||m.host!==m.seat||!m.players||m.players.length<2||m.players.length>=cap||box.querySelector('span'))return;
+  const b=document.createElement('button');b.type='button';b.className='start-now';b.disabled=!!m.startNow;
+  b.textContent=m.startNow?'시작 요청함 · 모두 준비하면 시작':'지금 시작 · 빈 자리 '+(cap-m.players.length)+'곳은 AI';
+  b.onclick=()=>{courtFrame?.contentWindow?.postMessage({type:'park-start-now'},location.origin);courtFrame?.focus();};
+  box.append(b);
 }
 function mountCourt(config, onlineMode){
   stopMatch();cfg=config;
@@ -1108,7 +1322,7 @@ function showResult(m){
   r.hidden=false;document.body.classList.remove('match-paused');$('result').querySelector('button').focus();
   if(ranked&&m.ranking){if(user)user.ranking={...user.ranking,...m.after};Object.assign(me,{tier:m.after.rank,points:m.after.points,shield:m.after.shield??0});bind();refreshStanding().catch(()=>{});}
   else if(ranked){if(user)user.standing=m.after;me.single={rank:m.after.rank,points:m.after.points};refreshStanding().catch(()=>{});}
-  else if(m.gold&&!m.gold.guest)refreshStanding().catch(()=>{});
+  else if(user)setTimeout(()=>refreshStanding().catch(()=>{}),m.lesson?600:0);
 }
 // 금화 (12-09): single play comes with the result; a tournament game's arrives a moment later as its own 'gold' event.
 function showGold(g,ranking=false){
@@ -1122,7 +1336,7 @@ addEventListener('message',e=>{
   const m=e.data;
   if(m.event==='settings' && scene==='match' && $('result').hidden){openSettings();$('settings').querySelector('[data-close]').focus();}
   if(m.event==='ready'){courtReady=true;sendStart();}
-  if(m.event==='room'){roomState=m;if(scene==='dest' && $('board'))renderRoom(m);if(m.code)parkLive?.roomCode(m.code);}
+  if(m.event==='room'){roomState=m;if(scene==='dest' && $('board'))renderRoom(m);if(m.code)parkLive?.roomCode(m.code);renderStartNow();}
   if(m.event==='status' && m.failed && scene==='match'){toPark();toast(m.text);}
   if(m.event==='status' && m.failed && cfg?.resume && scene!=='match'){stopMatch();toast(m.text,2800);return;}
   if(m.event==='status' && $('room-status')){$('room-status').textContent=m.text;if(m.failed){roomState=null;if($('submit'))$('submit').disabled=true;
@@ -1153,13 +1367,14 @@ let liveStarted=false;
 function startLiveLater(){
   if(liveStarted)return;liveStarted=true;
   import('./park-live.js').then(({startLive})=>{parkLive=startLive({me:()=>me,tierName,scene:()=>scene,friendMatch,openMyProfile:openProfile,
-    counter:n=>{const c=document.getElementById('live-park');if(c)c.innerHTML='<b>'+n+'</b>명 공원 접속';}});}).catch(e=>console.warn('live park:',e.message));
+    counter:(n,ch)=>{const c=document.getElementById('live-park');if(c)c.innerHTML=(ch>1?ch+'채널 · ':'')+'<b>'+n+'</b>명 공원 접속';}});}).catch(e=>console.warn('live park:',e.message));
 }
 {const art=document.querySelector('.park-img');
  if(art?.getAttribute('src')&&!art.complete)art.addEventListener('load',startLiveLater,{once:true});else setTimeout(startLiveLater,0);
  setTimeout(startLiveLater,1500);}
 $('lobby').classList.add('intro');setTimeout(()=>$('lobby').classList.remove('intro'),2600);
 setScene('lobby');
+dispatchEvent(new Event('park-ready'));
 // 12-06 (user "새로고침해도 / 탭 닫았다 열어도 경기 재접속"): an online game this browser was playing within the last ~57 s
 // (the room keeps the seat 60 s) - reopen the court in resume mode and go straight onto it, without the room or the
 // loading screen. Not when another open tab is still playing it (it holds the 'minton-match' lock, match.js).

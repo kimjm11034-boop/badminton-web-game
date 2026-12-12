@@ -53,7 +53,7 @@ export function buildStands(scene){
   }
 }
 
-export function arenaScoreboard(scene){
+export function arenaScoreboard(scene,singles=false){
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=320;
   const ctx=canvas.getContext('2d'),texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
@@ -64,7 +64,7 @@ export function arenaScoreboard(scene){
     const key=scores.join('-');if(last===key)return;last=key;
     ctx.fillStyle='#14232c';ctx.fillRect(0,0,1024,320);
     ctx.fillStyle='#b5d950';ctx.fillRect(0,0,1024,6);
-    ctx.textAlign='center';ctx.fillStyle='#a9b9ba';ctx.font='600 29px Arial';ctx.fillText('COURT 01     /     DOUBLES',512,57);
+    ctx.textAlign='center';ctx.fillStyle='#a9b9ba';ctx.font='600 29px Arial';ctx.fillText('COURT 01     /     '+(singles?'SINGLES':'DOUBLES'),512,57);
     ctx.fillStyle='#73948e';ctx.font='700 34px Arial';ctx.fillText('HOME',228,241);ctx.fillText('AWAY',796,241);
     ctx.font='700 126px Arial';ctx.fillStyle='#d4e979';ctx.fillText(String(scores[0]).padStart(2,'0'),228,186);
     ctx.fillStyle='#f4ad8f';ctx.fillText(String(scores[1]).padStart(2,'0'),796,186);

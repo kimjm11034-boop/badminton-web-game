@@ -85,12 +85,14 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
     retryTimer = setTimeout(() => { if (net.ws === ws && lostAt) { drop(ws); lost({code: 1006}); } }, 4000);
   }
   function open(url) {
+    let rawState = null;
     const ws = new WebSocket(url); net.ws = ws; lastMsg = performance.now();
-    ws.onopen = () => { net.open = true; lastMsg = performance.now(); net.send({t: 'ping', c: performance.now()}); };
+    ws.onopen = () => { net.open = true; lastMsg = performance.now(); net.send({t: 'caps', delta: 1}); net.send({t: 'ping', c: performance.now()}); };
     ws.onmessage = e => {
       lastMsg = performance.now();
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
+      if (m.t === 'sping') { net.send({t: 'spong', c: m.c}); return; }
       if (m.t === 'hello') {
         net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key;
         if (m.resumed && first) { first = false; lostAt = 0; attempt = 0; clearTimeout(deadline); clearTimeout(retryTimer); net.started = !!m.started; on.resumed?.(m); return; }
@@ -98,7 +100,8 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
         on.hello?.(m); return;
       }
       if (m.t === 'start') net.started = true;
-      if (m.t === 'state') { net.est = {time: m.s.time, at: performance.now()}; on.state?.(mirrorState(m.s, net.seat)); return; }
+      if (m.t === 'state') { rawState = m.s; net.est = {time: rawState.time, at: performance.now()}; on.state?.(mirrorState(rawState, net.seat)); return; }
+      if (m.t === 'delta') { if (!rawState) return; rawState = {...rawState, ...m.s}; net.est = {time: rawState.time, at: performance.now()}; on.state?.(mirrorState(rawState, net.seat)); return; }
       if (m.t === 'over') { net.over = true; lostAt = 0; clearTimeout(deadline); const mine = net.seat >> 1; on.over?.({...m, won: (m.winnerTeam ?? (m.winnerSeat >> 1)) === mine, score: mine ? [m.score[1], m.score[0]] : m.score}); return; }
       on[m.t]?.(m);
     };

@@ -19,7 +19,7 @@ npm run db:local        # D1 로컬 테이블 생성 (최초 1회)
 npm run dev             # http://127.0.0.1:8787
 ```
 
-`server/.dev.vars`에 `TICKET_SECRET=<임의의 긴 문자열>`을 넣습니다 (git에 올리지 않음). 게임 페이지는 저장소 루트에서 Worker를 가리키게 실행합니다.
+`npm run dev`는 개발용 고정 티켓 키를 명시적으로 켭니다(`--var DEV_INSECURE_TICKETS:1`). 원하면 `server/.dev.vars`에 `TICKET_SECRET=<임의의 긴 문자열>`을 넣어도 됩니다 (git에 올리지 않음). 12-11부터 둘 다 없으면 방·대기열·공원 요청이 503입니다(시크릿 없이 배포돼도 티켓을 위조할 수 없게). 게임 페이지는 저장소 루트에서 Worker를 가리키게 실행합니다.
 
 ```bash
 MWG_WORKER=http://127.0.0.1:8787 node dev-server.mjs    # http://localhost:5173

@@ -9,7 +9,8 @@ function fakeRoom({quick, doubles = false, seats, score}) {
   const batches = [];
   const DB = {
     prepare(sql) { return {bind(...args) { return {sql, args, all: async () => ({results: []}), first: async () => null, run: async () => {}}; }}; },
-    batch: async rows => { batches.push(rows); },
+    // career() (server/src/standing.js) reads in one batch of SELECTs; writes are recorded.
+    batch: async rows => { if (rows.every(r => /^\s*SELECT/i.test(r.sql))) return rows.map(() => ({results: []})); batches.push(rows); },
   };
   const ctx = {id: {toString: () => 'ROOM1'}, blockConcurrencyWhile: f => f(), storage: {get: async () => null, put: async () => {}}};
   const room = new Room(ctx, {DB});
