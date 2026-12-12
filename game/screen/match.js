@@ -226,7 +226,7 @@ window.addEventListener('keydown',e=>{
 if($('control')){$('control').value=settings.control;$('control').onchange=()=>{settings.control=$('control').value;persist();flick=null;
  if(keyboardMode()&&isLocked())document.exitPointerLock();controlLabels();keyPanel();$('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});};}
 keyPanel();
-let progress={rank:0,wins:0},matchId=null,matchToken=null,playedRank=0,account=null,saveFailed=false;
+let progress={rank:0,wins:0},matchId=null,matchToken=null,matchStats={smash:0,perfect:0},playedRank=0,account=null,saveFailed=false;
 try{progress=career(localStorage);}catch{}
 // Signed-in players keep their tier on the account; guests keep it in this browser.
 async function accountCall(action,body,full=false){
@@ -241,7 +241,7 @@ let earned=null;
 async function saveResult(id,rank,won,margin,score){
  earned=null;const doubles=!settings.singles,[mine,theirs]=score;
  if(!account){earned={...singleGold({won,mine,theirs,doubles,tier:Math.min(rank,progress.rank)}),guest:true};try{return recordResult(localStorage,id,rank,won,margin);}catch{return progress;}}
- try{const token=await matchToken;const data=await accountCall('result',{match:id,rank,won,margin,score,doubles,token},true);account=data.user;earned=data.gold??null;return account.standing;}
+ try{const token=await matchToken;const data=await accountCall('result',{match:id,rank,won,margin,score,doubles,token,stats:{...matchStats}},true);account=data.user;earned=data.gold??null;return account.standing;}
  catch{saveFailed=true;return progress;}
 }
 const difficulty=$('difficulty');
@@ -786,7 +786,10 @@ function tutTick(){
   completedHits+=tut.hits;completedPerfect+=tut.perfect;
   if(++lessonIndex===lessonOrder.length){
    tut.state='done';paused=true;matchId=null;clearInput();
-   notifyPark('result',{lesson:true,won:true,score:[completedHits,completedPerfect]});return;
+   // 미션 (12-12): record finished lesson course once per session id for signed-in accounts.
+   const lessonRef='lsn-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+   const done=account?accountCall('lesson',{id:lessonRef},true).then(d=>{account=d.user;}).catch(()=>{}):Promise.resolve();
+   done.finally(()=>notifyPark('result',{lesson:true,won:true,score:[completedHits,completedPerfect]}));return;
   }
   lessonId=lessonOrder[lessonIndex];startLesson();return;
  }
@@ -832,6 +835,7 @@ function begin(fromPark = false){
  if(menu.open)menu.close();menuOrigin=null;
  if(online&&!onlineStarted){audio.activate();if(net){net.send({t:'ready'});startLabel('상대 준비를 기다리는 중…',false);}return;}
  playedRank=chosen;matchId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+ matchStats={smash:0,perfect:0};
  matchToken=!online&&!practice&&!tutorial?accountReady.then(()=>account?accountCall('start',{match:matchId},true).then(d=>d.token).catch(()=>null):null):null;
  if(!online)game.start(playedRank,practice&&!settings.singles?chosenMate:playedRank);court.resetView();
  if(tutorial){lessonIndex=completedHits=completedPerfect=0;if(lessonOrder.length)lessonId=lessonOrder[0];startLesson();}
@@ -1100,7 +1104,11 @@ function hud(){
  // One sound per stroke (12-04): online snapshots replace s.lastShot with a fresh copy 40 times a second, so the
  // stroke is recognised by its number (seq), not by object identity.
  const shotKey=s.lastShot?(s.lastShot.seq??s.lastShot.id+'@'+s.lastShot.at):null;
- if(shotKey!==null&&previousShot!==shotKey){previousShot=shotKey;recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);}
+ if(shotKey!==null&&previousShot!==shotKey){
+  previousShot=shotKey;
+  if(!online&&!practice&&!tutorial&&s.lastShot.id===0){if(s.lastShot.type==='smash')matchStats.smash++;if(s.lastShot.grade==='PERFECT')matchStats.perfect++;}
+  recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);
+ }
 
 }
 // Metres from the player's line of sight (the screen centre in first person) to the shuttle (Infinity when behind).

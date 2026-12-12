@@ -1,6 +1,6 @@
 // 일일·주간 미션 (user 2026-12-11, proposal ② option 가: game gold stays as it is, missions come on top).
 // Three daily and three weekly missions, picked per account from the pools below; they change at 0:00 KST (weekly:
-// Monday). Finishing all three pays a bonus. Progress comes from server/migrations/0010_missions.sql `mission_log`
+// Monday). Finishing all three pays a bonus. Progress comes from server/migrations/0011_missions.sql `mission_log`
 // (one row per game or lesson: kind, won, margin, smash, perfect). Shared by the Worker, the local server and the park.
 import {dayStart} from './gold.js';
 

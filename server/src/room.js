@@ -25,6 +25,7 @@ import {gearStats} from '../../game/rules/gear.js';
 import {ownsItem} from '../../game/rules/gold.js';
 import {isMaster} from '../../game/rules/masters.js';
 import {payTour} from './gold.js';
+import {missionRow} from './missions.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
 // 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
@@ -92,6 +93,7 @@ export class Room {
     this.seats = new Map(); this.game = null; this.timer = null; this.waitTimer = null; this.settings = null; this.humans = null;
     this.gears = null; this.aiRank = null; this.firstJoin = null; this.checked = 0; this.lastSnap = 0;
     this.over = false; this.recorded = false; this.overMsg = null; this.created = null;
+    this.shotStats = new Map(); this.lastShotSeq = -1;
     this.cfg = {target: 21, doubles: false, quick: false, need: 2}; this.exists = false;
   }
   setAlarm(ms) {
@@ -372,6 +374,7 @@ export class Room {
     this.settings = settings;
     this.game = createMatch(settings, Math.random, true);
     this.game.start(this.aiRank, this.aiRank); this.over = false;
+    this.shotStats = new Map(); this.lastShotSeq = -1;
     this.broadcast({t: 'start', target: this.cfg.target, doubles: this.cfg.doubles, humans, ...this.info()});
     this.listActive();
     this.reportCourt(true);
@@ -406,7 +409,7 @@ export class Room {
       // 12-11: a dash boost ends with its window even if the client never says so (room.dashBoost).
       for (const q of this.seats.values()) if (q.input.boost > 1 && s.time > (q.dashUntil ?? -1)) q.input = {...q.input, boost: 1};
       for (const seat of this.humans) if (seat !== 0) others[seat] = this.seats.get(seat)?.input ?? {x: 0, y: 0};
-      while (acc >= TICK) { this.game.tick(TICK, this.seats.get(0)?.input ?? {x: 0, y: 0}, others); acc -= TICK; }
+      while (acc >= TICK) { this.game.tick(TICK, this.seats.get(0)?.input ?? {x: 0, y: 0}, others); this.trackShot(); acc -= TICK; }
       // 12-07: one steady snapshot per loop (every SNAP_MS). The loop used to run at 60 Hz and send when 25 ms had
       // passed, so snapshots came 17 and 33 ms apart in turn (measured p50 29 ms, jittery) and the clients' smoothing
       // had to cover the long gaps.
@@ -414,6 +417,17 @@ export class Room {
       if (s.phase === 'over') this.keep(this.finish(null));
     };
     this.timer = setTimeout(round, SNAP_MS);
+  }
+  // 미션 (12-12): server-authoritative smash & PERFECT shot counters per human seat (keyed by shotSeq).
+  trackShot() {
+    const sh = this.game?.s?.lastShot;
+    if (!sh || sh.seq == null || sh.seq === this.lastShotSeq) return;
+    this.lastShotSeq = sh.seq;
+    if (!this.seats.has(sh.id)) return;
+    let st = this.shotStats?.get(sh.id);
+    if (!st) { st = {smash: 0, perfect: 0}; (this.shotStats ??= new Map()).set(sh.id, st); }
+    if (sh.type === 'smash') st.smash++;
+    if (sh.grade === 'PERFECT') st.perfect++;
   }
   // Proposal A (QA-05): opt-in delta snapshots for updated clients; legacy tabs keep full {t:'state'} frames.
   // Periodic full keyframe every 60 ticks (~1 s) guarantees self-healing even after missed frames.
@@ -488,6 +502,16 @@ export class Room {
       if (this.cfg.quick && (won || leftSeat == null || seat === leftSeat))
         rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
           .bind(p.account, this.ctx.id.toString(), won, margin, now));
+      // 미션 (12-12): count finished games for players who stayed (not leavers).
+      // Friend rooms require either a natural finish or at least 5 total points so instant-leave cannot farm friend3.
+      const playedEnough = this.cfg.quick || leftSeat == null || (score[0] + score[1]) >= 5;
+      if (seat !== leftSeat && playedEnough) {
+        const st = this.shotStats?.get(seat);
+        rows.push(missionRow(this.env.DB, p.account, {
+          ref: 'room:' + this.ctx.id.toString(), kind: this.cfg.quick ? 'tour' : 'friend',
+          won: !!won, margin, smash: st?.smash ?? 0, perfect: st?.perfect ?? 0,
+        }, now));
+      }
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
     if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now, roster, ai);

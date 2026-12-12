@@ -10,6 +10,8 @@ import { replayLadder } from '../game/rules/ladder.js';
 import { validSingleScore } from '../game/rules/gold.js';
 import { balance, ownedItems, settle, paySingle, buy, payRename } from '../server/src/gold.js';
 import { SINGLE_MIN_MS, SINGLE_MAX_MS } from '../server/src/tickets.js';
+import { missions, missionRow, claimMissions } from '../server/src/missions.js';
+import { SINGLE_SMASH_MAX, SINGLE_PERFECT_MAX } from '../game/rules/missions.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -83,12 +85,19 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
     CREATE TABLE IF NOT EXISTS owned_items (
       account INTEGER NOT NULL REFERENCES accounts(id), item TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, item)
     );
+    CREATE TABLE IF NOT EXISTS mission_log (
+      account INTEGER NOT NULL REFERENCES accounts(id), ref TEXT NOT NULL, kind TEXT NOT NULL, won INTEGER NOT NULL DEFAULT 0,
+      margin INTEGER NOT NULL DEFAULT 0, smash INTEGER NOT NULL DEFAULT 0, perfect INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+      PRIMARY KEY (account, ref)
+    );
+    CREATE INDEX IF NOT EXISTS mission_order ON mission_log(account, at);
   `);
-  // The gold ledger (server/src/gold.js) speaks the D1 API; this gives node:sqlite the same shape.
+  // The gold & mission ledgers (server/src/gold.js, missions.js) speak the D1 API; this gives node:sqlite the same shape.
+  const wrapRun = r => ({ changes: Number(r.changes), meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
   const d1 = {
     prepare(sql) {
       const st = db.prepare(sql);
-      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => st.run(...a), now: () => st.run(...a) }) };
+      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => wrapRun(st.run(...a)), now: () => wrapRun(st.run(...a)) }) };
     },
     async batch(list) {
       db.exec('BEGIN IMMEDIATE');
@@ -129,6 +138,7 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
     if (!user.master) await settle(d1, account, user.ranking, Date.now(), async to => ladder(account, to).rank);
     user.coins = user.master ? MASTER_COINS : await balance(d1, account);
     user.owned = user.master ? [] : await ownedItems(d1, account);
+    user.missions = await missions(d1, account);
     return user;
   }
   async function readJson(req) {
@@ -159,7 +169,7 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
         const taken = db.prepare('SELECT 1 FROM accounts WHERE nickname=?').get(nickname);
         return reply(200, taken ? { available: false, message: '이미 사용 중인 닉네임입니다.' } : { available: true, message: '사용할 수 있는 닉네임입니다.' });
       }
-      if (!['register', 'login', 'logout', 'start', 'result', 'play', 'nickname', 'buy'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
+      if (!['register', 'login', 'logout', 'start', 'result', 'play', 'nickname', 'buy', 'lesson', 'mission'].includes(action)) deny(404, '지원하지 않는 요청입니다.');
       if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
       if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
@@ -198,10 +208,28 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
           || db.prepare('SELECT 1 FROM ranked_log WHERE account=? AND match=?').get(session.account, result.match));
         const [mine, theirs] = result.score, margin = Math.abs(mine - theirs);
         if (!old) db.prepare('INSERT OR IGNORE INTO ranked_log(account, match, rank, won, at, margin) VALUES(?,?,?,?,?,?)').run(session.account, result.match, result.rank, result.won ? 1 : 0, now, margin);
-        // 금화 (12-09, 12-11 0-gold daily cap): same rule as server/src/accounts.js.
+        const shots = (v, max) => Number.isInteger(v) && v > 0 ? Math.min(v, max) : 0;
+        if (!old) await missionRow(d1, session.account, { ref: 'single:' + result.match, kind: 'single', won: result.won, margin,
+          smash: shots(result.stats?.smash, SINGLE_SMASH_MAX), perfect: shots(result.stats?.perfect, SINGLE_PERFECT_MAX) }, now).run();
+        // 금화 (12-09, 12-12 1,000 daily 0-gold cap): same rule as server/src/accounts.js.
         let gold = null;
         if (!old && !isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name))
           gold = await paySingle(d1, session.account, { match: result.match, won: result.won, mine, theirs, doubles: result.doubles === true, rank: Math.min(result.rank, career(session.account, now).standing.rank) }, now);
+        return reply(200, { user: await profile(session.account), gold });
+      }
+      if (action === 'lesson') {
+        if (!session) deny(401, '로그인하면 미션 진행이 기록됩니다.');
+        throttle(String(session.account), 'lesson', 20, 600000);
+        const { id } = (await readJson(req)) ?? {};
+        if (typeof id !== 'string' || !/^[a-z0-9-]{6,40}$/.test(id)) deny(400, '레슨 기록을 확인해 주세요.');
+        await missionRow(d1, session.account, { ref: 'lesson:' + id, kind: 'lesson' }, now).run();
+        return reply(200, { user: await profile(session.account) });
+      }
+      if (action === 'mission') {
+        if (!session) deny(401, '로그인한 계정만 미션 보상을 받을 수 있습니다.');
+        const { ref } = (await readJson(req)) ?? {};
+        if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) deny(403, '마스터 계정은 금화가 고정이라 미션 보상이 없습니다.');
+        const gold = await claimMissions(d1, session.account, ref, now);
         return reply(200, { user: await profile(session.account), gold });
       }
       if (action === 'buy') {

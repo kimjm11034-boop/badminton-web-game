@@ -626,12 +626,14 @@ sequenceDiagram
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트(방이 시작·종료·120초마다 보고, 300초 지나면 제외) |
-| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
+| `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목)·`missions`(일일·주간 미션 보드). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
 | `POST /api/account/nickname` | `{nickname}` | 닉네임 변경, 1,000금화(마스터 무료, 모자라면 402), `{user}` |
 | `POST /api/account/start` | `{match}` | 싱글 정규전 시작 토큰 발급(HMAC 서명, 10분당 60회 제한) → `{token}` |
-| `POST /api/account/result` | `{match, rank, won, score:[내, 상대], doubles, token}` | 싱글 정규전 결과 → `ranked_log`, `standing`. 시작 토큰·최소 경기 시간(20초)·배드민턴 종료 스코어·10분당 20회 제한 검증 후 금화 지급(하루 3,000 초과 시 0금화) → `{user, gold:{total, parts}}`(중복 제출 시 `gold: null`) |
+| `POST /api/account/result` | `{match, rank, won, score:[내, 상대], doubles, token, stats:{smash, perfect}}` | 싱글 정규전 결과 → `ranked_log`, `standing`, `mission_log`(스매시 ≤ 40·PERFECT ≤ 60 상한). 시작 토큰·최소 경기 시간(20초)·배드민턴 종료 스코어·10분당 20회 제한 검증 후 금화 지급(하루 1,000 초과 시 0금화) → `{user, gold:{total, parts}}`(중복 제출 시 `gold: null`) |
+| `POST /api/account/lesson` | `{id}` | 헌볼 레슨 완료 기록 → `mission_log`(`kind='lesson'`, `id`별 1회 멱등, 10분당 20회 제한) → `{user}` |
+| `POST /api/account/mission` | `{ref}` (개별 ref 또는 `'all'`) | 완료된 일일·주간 미션 및 올클리어 보너스 금화 수령 → `gold_log`(`reason='mission'`, `UNIQUE(account, ref)` 멱등) → `{user, gold}` (마스터 403, 미완료/중복 409) |
 | `POST /api/account/buy` | `{item}` 예: `racket:thunder`, `grip:#e23b3b` | 금화로 품목 구매 → `{user}`. 400 없는 품목 · 401 손님 · 403 급수 부족 · 409 이미 보유 · 402 금화 부족 |
 | `GET/POST /api/account/data` | JSON(최대 32KB) | 설정·장비 저장 |
 | `POST /api/account/play` | `{match}` | 실제 시작한 경기 수 |
@@ -678,8 +680,9 @@ sequenceDiagram
 | `ranked_standing` | account, rank, points, last, wins, losses, best, streak, recent, legacy, logs, last_at, last_rowid | 싱글 급수 누적 스냅샷(캐시, 지워도 다시 만들어짐). 트리거 6개가 오래된 기록이 바뀌면 지움 | 0010 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
 | `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
-| `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, buy, rename | 0008 |
+| `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, mission, buy, rename | 0008 |
 | `owned_items` | account, item, at | 금화로 산 품목 | 0008 |
+| `mission_log` | account, ref, kind, won, margin, smash, perfect, at, `PRIMARY KEY(account, ref)` | 일일·주간 미션 진행 기록(single·tour·friend·lesson). 색인 `mission_log_at(account, at)` | 0011 |
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
@@ -693,6 +696,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-12 | Antigravity | 트랙 B(일일·주간 미션, `feat/missions`): D1 `0011_missions.sql`(`mission_log`), `game/rules/missions.js`(KST 일일 00:00·주간 월요일 00:00, 계정별 시드 3+3 추첨, 올클리어 보너스 +100/+500), `server/src/missions.js`(동시 수령 멱등 합산), `server/src/accounts.js`(`/lesson` Rate Limit·`/mission`), `server/src/room.js`(서버 권위 `shotStats` 스매시·PERFECT 집계 및 `finish()` `mission_log` 기록, 친구 방 5점 미만 즉시 기권 차단), `lobby/accounts.mjs`(로컬 서버 동기화), `game/screen/match.js`(싱글 통계·헌볼 레슨 완료 보고), 로비 숨김 서랍(PC 호버 확장 / 모바일 1탭 드롭다운) + 셔틀파크 클립보드 미션 보드 UI, `tests/missions.test.mjs` 추가 |
 | 2026-12-12 | Antigravity | 트랙 A(CI 게이트 + 운영 실측 벤치마크): `tools/check-migrations.mjs`(D1 순번·중복·SQLite 적용·JSON/보안 헤더 검증), `npm run check`, `.github/workflows/ci.yml`(Node 22, 테스트·마이그레이션·빌드·wrangler dry-run) 추가. `tools/load-test.mjs`에 `--delta`·`--origin`·RTT 측정 추가 및 운영 실측 완료(스냅샷 1,154B→796B -31%, 복식 16/16 정상, `cf-ray: LAX` 우회 확인) |
 | 2026-12-12 | Antigravity | 제안 C(공원 채널 분할) 구현: `park.js`·`index.js` 200명 초과 시 `main` → `main-2`…`main-16`(`/ws/park/:ch`, 채널별 티켓 스코핑, 상태 조회 시 유령 소켓 선청소), `park-live.js` `full` 경합 시 즉시 다음 채널 재입장, `park.js` 2채널 이상 `N채널 · M명 공원 접속` 표시 (채널 간 유저 분리) |
 | 2026-12-12 | Antigravity | 3개 워크트리 통합(`qa-hotfix` QA-01·03·04 + `server-stabilization` + `staging` `2c1a7a8`, 일일 싱글 1,000금화 초과 0금화) 및 잔여 QA 전량 수정: P1 `QA-07`(`simulation.js` NaN 방어)·`QA-05`(DO `locationHint:'apac'` + 제안 A Opt-in 델타 스냅샷), P2 `QA-09`(동일 닉네임 400·동시 UNIQUE 409)·`QA-10`(상점 `.previewing` 배지 분리)·`QA-13`(문 포스터 `Image` 캐시 프리로드), P3 `QA-14`(`PCFShadowMap`)·`QA-15`(단식 전광판·배너, 모바일 서브 문구, `vercel.json` 보안 헤더). 미션 WIP는 `feat/missions`(`0011_missions.sql`)로 분리 리베이스 |

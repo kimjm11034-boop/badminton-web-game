@@ -6,6 +6,7 @@ import {showMatchLoading, hideMatchLoading} from './park-vs.js';
 import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
 import {catalogItem, ownsItem} from '/game/rules/gold.js';
+import {missionBoard} from '/game/rules/missions.js';
 import {tiers,pointsFor,guestPlayCount} from '/game/rules/ranks.js';
 import {ladderPoints,ladderMarginToPromote} from '/game/rules/ladder.js';
 
@@ -86,10 +87,18 @@ const FIT_ROOM = {'card-name': 5.2, 'card-tier': 4.2};   // characters that fit 
 function bind() {
   for (const el of document.querySelectorAll('[data-bind]')) {
     const k = el.dataset.bind;
-    el.textContent = k === 'name' ? me.name : k === 'tier' ? myTierName() : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : el.textContent;
+    el.textContent = k === 'name' ? me.name : k === 'tier' ? myTierName() : k === 'points' ? me.points : k === 'pct' ? me.points + '%' : k === 'coins' ? (user?.coins ?? 0).toLocaleString() : el.textContent;
     if (k === 'tier') el.dataset.tier = me.tier;   // tier colour (12-06): see .tier-fx in park.css
     for (const [cls, room] of Object.entries(FIT_ROOM)) if (el.classList.contains(cls)) el.style.setProperty('--fit', fitScale(el.textContent, room));
   }
+  const coinsEl = $('live-coins');
+  if (coinsEl) coinsEl.hidden = !user;
+  const ready = user && !user.master ? (user.missions?.ready ?? 0) : 0;
+  for (const id of ['badge-mission-dot', 'mission-ready-tag']) {
+    const dot = $(id);
+    if (dot) { dot.hidden = !ready; dot.textContent = String(ready); }
+  }
+  if ($('missions') && !$('missions').hidden) renderMissions();
 }
 const marginToPromote = (points=me.single.points) => Array.from({length:15},(_,i)=>i+1).find(i=>points+pointsFor(true,i)>=100);
 
@@ -158,9 +167,23 @@ async function refreshLobbyStatus(){
     const data=await res.json();$('live-q').textContent=data.waiting;$('live-courts').textContent=data.courts;
   }catch{$('live-q').textContent=$('live-courts').textContent='—';}
 }
-for(const event of ['pointerenter','focus'])$('badge').addEventListener(event,refreshLobbyStatus);
-$('badge').onclick = () => openProfile();
-$('gear-btn').onclick = () => openSettings();
+const badgeWrap = $('badge-wrap');
+function setBadgeDrawer(open) {
+  badgeWrap.classList.toggle('open', open);
+  $('badge').setAttribute('aria-expanded', String(open));
+  if (open) refreshLobbyStatus();
+}
+for(const event of ['pointerenter','focusin']) badgeWrap.addEventListener(event, refreshLobbyStatus);
+$('badge').onclick = e => {
+  e.stopPropagation();
+  // Mobile (1-tap dropdown drawer): tap opens profile / mission / gold / status drawer; PC opens profile directly.
+  if (touchCourt) setBadgeDrawer(!badgeWrap.classList.contains('open'));
+  else openProfile();
+};
+$('badge-profile-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openProfile(); };
+$('mission-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openMissions(); };
+document.addEventListener('click', e => { if (badgeWrap.classList.contains('open') && !badgeWrap.contains(e.target)) setBadgeDrawer(false); });
+$('gear-btn').onclick = () => { setBadgeDrawer(false); openSettings(); };
 
 const ORIGIN = {arena: [30, 40], lesson: [70, 32], shop: [83.5, 56]};
 const DEST = {
@@ -210,12 +233,14 @@ async function enter(k) {
   busy = false;
 }
 function toPark() {
+  const wasMatch = scene === 'match';
   ++visit; cancelDoor?.(); film.pause(); busy = false;
   stopMatch(); closeOverlays(); closeShop();
   const lobby = $('lobby');
   lobby.classList.remove('entering');
   parkCam.style.setProperty('--zoom', 1.02);
   setScene('lobby'); dest = null; $('vs').hidden=true;restoreProfile();
+  if (wasMatch && user) refreshStanding().catch(()=>{});
 }
 
 /* ───────── 2. 목적지 ───────── */
@@ -713,12 +738,115 @@ function renameForm(form){
 /* ───────── 프로필 카드 · VS ───────── */
 function closeOverlays() {
   let closed = false;
+  if (badgeWrap?.classList.contains('open')) { setBadgeDrawer(false); closed = true; }
   if(scene==='match' && !$('settings').hidden && courtFrame){
     courtFrame.contentWindow.postMessage({type:'park-settings-close'},location.origin);courtFrame.focus();
   }
   for (const o of document.querySelectorAll('.overlay')) if (!o.hidden && o.id !== 'vs') { o.hidden = true; closed = true; }
   return closed;
 }
+
+/* ───────── 일일·주간 미션 기록표 (12-12, 딥 틸 클립보드 + 크림 종이 + 빨간 도장) ───────── */
+let missionTab = 'daily', claimingMission = false;
+const freshMissionClaims = new Set();
+function formatRemain(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}일 ${h}시간 남음`;
+  return h > 0 ? `${h}시간 ${m}분 남음` : `${Math.max(1, m)}분 남음`;
+}
+function currentMissionBoard() {
+  return user?.missions ?? missionBoard([], 'guest', Date.now());
+}
+function openMissions() {
+  closeOverlays();
+  freshMissionClaims.clear();
+  $('missions').hidden = false;
+  renderMissions();
+  if (user) refreshStanding().catch(() => {});
+}
+async function claimMission(ref) {
+  if (!user) { accountPanel('login'); return; }
+  if (user.master) { toast('마스터 계정은 금화가 고정이라 미션 보상이 없습니다.', 2200); return; }
+  if (claimingMission) return;
+  claimingMission = true;
+  const before = currentMissionBoard();
+  renderMissions();
+  try {
+    const res = await fetch('/api/account/mission', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ref})});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Error(data.error || '미션 보상을 받지 못했습니다.');
+    freshMissionClaims.clear();
+    if (ref === 'all') {
+      for (const part of [before.daily, before.weekly]) {
+        for (const m of part.list) if (m.done && !m.claimed) freshMissionClaims.add(m.ref);
+        if (part.bonus.done && !part.bonus.claimed) freshMissionClaims.add(part.bonus.ref);
+      }
+    } else freshMissionClaims.add(ref);
+    await refreshStanding();
+    toast(`도장 쾅! +${(data.gold ?? 0).toLocaleString()} 금화 수령`, 2000);
+  } catch (err) {
+    toast(err.message, 2400);
+  } finally {
+    claimingMission = false;
+    if (!$('missions').hidden) renderMissions();
+  }
+}
+function missionCardHtml(m, isGuest, isMasterUser) {
+  const pct = Math.min(100, Math.round((m.count / Math.max(1, m.goal)) * 100));
+  const cls = m.claimed ? 'claimed' : m.done ? 'ready' : '';
+  const fresh = freshMissionClaims.has(m.ref) ? ' fresh' : '';
+  let right;
+  if (m.claimed) right = `<span class="m-stamp${fresh}">수령 완료</span>`;
+  else if (m.done && !isGuest && !isMasterUser) right = `<button type="button" class="m-btn claim" data-mclaim="${esc(m.ref)}" ${claimingMission ? 'disabled' : ''}>🪙 +${m.gold}<br>받기</button>`;
+  else if (m.done && isGuest) right = `<button type="button" class="m-btn progress" data-mlogin>🪙 +${m.gold}<br>로그인</button>`;
+  else right = `<span class="m-btn progress">🪙 +${m.gold}<br>${isMasterUser && m.done ? '달성' : '진행 중'}</span>`;
+  return `<div class="m-card ${cls}"><div><div class="m-title">${esc(m.name)}</div><div class="m-sub">${esc(m.detail)}</div><div class="m-gauge-row"><div class="m-gauge"><i style="width:${pct}%"></i></div><span class="m-count">${m.count}/${m.goal}</span></div></div>${right}</div>`;
+}
+function missionBonusHtml(kind, part, isGuest, isMasterUser) {
+  const doneCount = part.list.filter(m => m.done).length;
+  const title = kind === 'daily' ? '오늘의 올클리어 보너스' : '주간 올클리어 보너스';
+  const fresh = freshMissionClaims.has(part.bonus.ref) ? ' fresh' : '';
+  let right;
+  if (part.bonus.claimed) right = `<span class="m-stamp${fresh}">지급 완료</span>`;
+  else if (part.bonus.done && !isGuest && !isMasterUser) right = `<button type="button" class="m-btn claim" data-mclaim="${esc(part.bonus.ref)}" ${claimingMission ? 'disabled' : ''}>🪙 +${part.bonus.gold}<br>받기</button>`;
+  else right = `<span class="m-btn progress">🪙 +${part.bonus.gold}<br>${doneCount}/3</span>`;
+  return `<div class="m-bonus"><div><b>${title}</b><small>3개 모두 달성 시 추가 금화 (${doneCount}/3)</small></div>${right}</div>`;
+}
+function renderMissions() {
+  const wrap = $('mission-wrap'); if (!wrap) return;
+  const board = currentMissionBoard(), now = Date.now(), isGuest = !user, isMasterUser = !!user?.master;
+  const partStats = p => {
+    const done = p.list.filter(m => m.done).length;
+    const ready = p.list.filter(m => m.done && !m.claimed).length + (p.bonus.done && !p.bonus.claimed ? 1 : 0);
+    const gold = p.list.filter(m => m.done && !m.claimed).reduce((s, m) => s + m.gold, 0) + (p.bonus.done && !p.bonus.claimed ? p.bonus.gold : 0);
+    return {done, ready, gold};
+  };
+  const ds = partStats(board.daily), ws = partStats(board.weekly);
+  const totalReady = isGuest || isMasterUser ? 0 : ds.ready + ws.ready;
+  const totalGold = isGuest || isMasterUser ? 0 : ds.gold + ws.gold;
+  const todayLabel = new Date(now + 9 * 3600000).toISOString().slice(5, 10);
+  const guestNote = isGuest ? `<div class="m-guest-note"><span>로그인하면 경기·레슨 기록이 쌓이고 완료 도장을 찍어 금화를 받을 수 있어요.</span><button type="button" data-mlogin>로그인하기</button></div>`
+    : isMasterUser ? `<div class="m-guest-note"><span>마스터 계정은 금화가 9,999로 고정되어 있어 진행도만 확인할 수 있어요.</span></div>` : '';
+  const colHtml = (num, kind, label, reset, part, st) => `<section class="m-col"><div class="m-field-head"><span class="num-dot">${num}</span><h3>${label} (${st.done}/3)</h3><span class="hand-note">${reset} · ${formatRemain(part.ends - now)}</span></div>${part.list.map(m => missionCardHtml(m, isGuest, isMasterUser)).join('')}${missionBonusHtml(kind, part, isGuest, isMasterUser)}</section>`;
+  const mobilePart = board[missionTab], mobileSt = missionTab === 'daily' ? ds : ws;
+  const body = touchCourt
+    ? `<div class="m-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="${missionTab === 'daily'}" data-mtab="daily">일일 미션${!isGuest && !isMasterUser && ds.ready ? `<em class="tab-dot">${ds.ready}</em>` : ''}</button>
+        <button type="button" role="tab" aria-selected="${missionTab === 'weekly'}" data-mtab="weekly">주간 미션${!isGuest && !isMasterUser && ws.ready ? `<em class="tab-dot">${ws.ready}</em>` : ''}</button>
+      </div>
+      <div class="m-meta"><span>${missionTab === 'daily' ? '매일 00:00 KST 초기화' : '매주 월요일 00:00 초기화'}</span><span class="hand">${formatRemain(mobilePart.ends - now)}</span></div>
+      <div class="m-col">${mobilePart.list.map(m => missionCardHtml(m, isGuest, isMasterUser)).join('')}${missionBonusHtml(missionTab, mobilePart, isGuest, isMasterUser)}</div>
+      <div class="m-foot mobile"><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `받을 보상 ${totalReady}개 모두 받기 (+${totalGold.toLocaleString()})` : '받을 미션 보상이 없습니다'}</button></div>`
+    : `<div class="m-cols">${colHtml(1, 'daily', '일일 미션', '매일 00시', board.daily, ds)}${colHtml(2, 'weekly', '주간 미션', '월요일 00시', board.weekly, ws)}</div>
+      <div class="paper-foot m-foot"><div class="sign-line">확인 선수 <b>${esc(me.name)}</b></div><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `모두 받기 (+${totalGold.toLocaleString()} 금화)` : '받을 보상 없음'}</button></div>`;
+  wrap.innerHTML = `<div class="board mission-board"><div class="clip"></div><div class="paper"><header class="paper-head"><div class="emblem"><svg class="ico" aria-hidden="true"><use href="#i-shuttle"/></svg></div><div><small>SHUTTLE PARK · CLUB MISSION LOG</small><h2 id="mission-title">${touchCourt ? '미션 기록표' : '일일 · 주간 미션 기록표'}</h2></div><div class="m-head-meta">${touchCourt ? '' : `<span class="no">No. ${todayLabel}</span>`}<span class="m-gold-pill">🪙 ${(user?.coins ?? 0).toLocaleString()}</span><button type="button" class="m-x" data-close aria-label="닫기"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></header>${guestNote}${body}</div></div>`;
+  for (const b of wrap.querySelectorAll('[data-close]')) b.onclick = () => closeOverlays();
+  for (const b of wrap.querySelectorAll('[data-mclaim]')) b.onclick = () => claimMission(b.dataset.mclaim);
+  for (const b of wrap.querySelectorAll('[data-mlogin]')) b.onclick = () => { closeOverlays(); accountPanel('login'); };
+  for (const b of wrap.querySelectorAll('[data-mtab]')) b.onclick = () => { missionTab = b.dataset.mtab; freshMissionClaims.clear(); renderMissions(); };
+}
+$('missions').addEventListener('click', e => { if (e.target === $('missions')) closeOverlays(); });
 function openProfile() {
   closeOverlays();
   $('flip').lastChild.textContent='기록 보기';
@@ -881,10 +1009,11 @@ addEventListener('keydown', e => {
   if ($('account-panel').open) return;
   if ($('account-panel').open || e.target.matches?.('input') && e.key !== 'Escape') return;
   if (e.key === 'Escape') { e.preventDefault(); return backOne(); }
-  if (!$('settings').hidden || !$('profile').hidden) return;
+  if (!$('settings').hidden || !$('profile').hidden || !$('missions').hidden) return;
   if (scene === 'lobby') {
     if (['1', '2', '3'].includes(e.key)) enter(['arena', 'lesson', 'shop'][e.key - 1]);
     if (e.key.toLowerCase() === 'p') openProfile();
+    if (e.key.toLowerCase() === 'm') openMissions();
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const signs = [...document.querySelectorAll('.sign')], i = signs.indexOf(document.activeElement);
       signs[(i + (e.key === 'ArrowRight' ? 1 : signs.length - 1) + (i < 0 ? 1 : 0)) % signs.length].focus(); e.preventDefault();
@@ -1123,7 +1252,7 @@ function showResult(m){
   r.hidden=false;document.body.classList.remove('match-paused');$('result').querySelector('button').focus();
   if(ranked&&m.ranking){if(user)user.ranking={...user.ranking,...m.after};Object.assign(me,{tier:m.after.rank,points:m.after.points,shield:m.after.shield??0});bind();refreshStanding().catch(()=>{});}
   else if(ranked){if(user)user.standing=m.after;me.single={rank:m.after.rank,points:m.after.points};refreshStanding().catch(()=>{});}
-  else if(m.gold&&!m.gold.guest)refreshStanding().catch(()=>{});
+  else if(user)setTimeout(()=>refreshStanding().catch(()=>{}),m.lesson?600:0);
 }
 // 금화 (12-09): single play comes with the result; a tournament game's arrives a moment later as its own 'gold' event.
 function showGold(g,ranking=false){

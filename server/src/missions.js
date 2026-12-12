@@ -1,4 +1,4 @@
-// 일일·주간 미션 (12-11): progress rows (mission_log, 0010) and claiming the rewards into the gold ledger (gold_log,
+// 일일·주간 미션 (12-11/12-12): progress rows (mission_log, 0011) and claiming the rewards into the gold ledger (gold_log,
 // reason 'mission', ref = the mission's ref so each one pays once). Rules: game/rules/missions.js.
 // Works on the D1 API; lobby/accounts.mjs gives node:sqlite the same shape.
 import {missionBoard, claimable, weekStart} from '../../game/rules/missions.js';
@@ -24,6 +24,13 @@ export async function claimMissions(db, account, ref, now = Date.now()) {
   if (typeof ref !== 'string' || ref.length > 60) fail(400, '미션을 확인해 주세요.');
   const open = claimable(await missions(db, account, now)), pick = ref === 'all' ? open : open.filter(m => m.ref === ref);
   if (!pick.length) fail(409, ref === 'all' ? '받을 미션 보상이 없습니다.' : '아직 끝나지 않았거나 이미 받은 미션입니다.');
-  await db.batch(pick.map(m => db.prepare("INSERT OR IGNORE INTO gold_log(account, amount, reason, ref, at) VALUES(?,?,'mission',?,?)").bind(account, m.gold, m.ref, now)));
-  return pick.reduce((sum, m) => sum + m.gold, 0);
+  const res = await db.batch(pick.map(m => db.prepare("INSERT OR IGNORE INTO gold_log(account, amount, reason, ref, at) VALUES(?,?,'mission',?,?)").bind(account, m.gold, m.ref, now)));
+  // Count only rows that actually inserted (guards concurrent double-claim from reporting phantom gold).
+  let total = 0;
+  for (let i = 0; i < pick.length; i++) {
+    const changes = res?.[i]?.meta?.changes ?? res?.[i]?.changes;
+    if (changes == null || changes > 0) total += pick[i].gold;
+  }
+  if (!total) fail(409, '이미 받은 미션입니다.');
+  return total;
 }

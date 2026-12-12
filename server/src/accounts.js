@@ -209,8 +209,10 @@ export async function handleAccount(request, env, action) {
       return json(200, {user: await profile(env, session.account), gold});
     }
     if (action === 'lesson') {
-      // 미션 (12-11): a lesson course finished in the academy (game/screen/match.js), once per course id.
+      // 미션 (12-11/12-12): a lesson course finished in the academy (game/screen/match.js), once per course id.
       if (!session) deny(401, '로그인하면 미션 진행이 기록됩니다.');
+      throttle(String(session.account), 'lesson', RESULT_LIMIT, RESULT_WINDOW_MS);
+      await sharedThrottle(env, String(session.account), 'lesson', RESULT_LIMIT, RESULT_WINDOW_MS);
       const {id} = (await readJson(request)) ?? {};
       if (typeof id !== 'string' || !/^[a-z0-9-]{6,40}$/.test(id)) deny(400, '레슨 기록을 확인해 주세요.');
       await missionRow(env.DB, session.account, {ref: 'lesson:' + id, kind: 'lesson'}, now).run();
