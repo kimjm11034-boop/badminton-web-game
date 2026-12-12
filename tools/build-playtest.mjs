@@ -4,16 +4,26 @@ import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(root, '.cache/playtest-public');
+// E-1 (12-12): clean output completely so deleted legacy assets (e.g. old *-tall.* videos) never linger,
+// and exclude authoring/superseded files that stay in Git for tests/tools only (saves ~11.3 MB per Vercel deploy).
+const EXCLUDE = new Set([
+  'game/assets/player.glb',         // runtime loads player.meshopt.glb (1.9 MB vs 8.1 MB)
+  'lobby/park/pass.png',            // runtime loads pass.webp (332 KB vs 2.1 MB)
+  'lobby/park/medal.png',           // superseded by pass.webp (970 KB)
+  'lobby/park/player-banner.png',   // runtime loads player-banner-frame.png
+]);
+await rm(output, {recursive: true, force: true});
+let fileCount = 0;
 async function publish(source, destination = source) {
+  if (EXCLUDE.has(source)) return;
   const name = resolve(output, destination);
   await mkdir(dirname(name), {recursive: true});
   await copyFile(resolve(root, source), name);
+  fileCount++;
 }
-// Photos listed in credits.json are the only ones published; clear withdrawn ones from earlier builds.
-await rm(resolve(output, 'lobby/photos'), {recursive: true, force: true});
+// Photos listed in credits.json are the only ones published.
 const gallery=JSON.parse(await readFile(resolve(root,'lobby/photos/credits.json'),'utf8'));
 // Game: every runtime file under game/ (12-03 reorganisation), without the heavy authoring sources and notes.
-await rm(resolve(output, 'game'), {recursive: true, force: true});
 const runtime = /\.(?:js|css|glb|wav|json|webp|png)$/;
 for (const entry of await readdir(resolve(root, 'game'), {recursive: true, withFileTypes: true})) {
   if (!entry.isFile() || !runtime.test(entry.name)) continue;
