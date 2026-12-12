@@ -609,6 +609,12 @@ html[data-device=pointer] .badge-wrap:hover .badge-reveal,html[data-device=point
 .badge-live{display:flex;align-items:center;gap:10px;padding-left:10px;border-left:1px solid rgba(255,255,255,.18);font-size:12.5px;font-weight:600;color:#cdd5e4;white-space:nowrap}
 .badge-live b{color:#fff;font-weight:800;margin-right:1px}
 .badge-live .live-dot{position:static;flex:none}
+/* PC 웹 전용: 왼쪽에 실시간 접속, 오른쪽(배지 바로 옆)에 금화·미션·랭킹 배치 (모바일 미변경) */
+html[data-device=pointer] .badge-drawer{padding:6px 8px 6px 14px}
+html[data-device=pointer] .badge-live{order:1;padding-left:0;padding-right:10px;border-left:0;border-right:1px solid rgba(255,255,255,.18)}
+html[data-device=pointer] .badge-coins{order:2}
+html[data-device=pointer] .drawer-act.mission-act{order:3}
+html[data-device=pointer] .drawer-act.ranking-act{order:4}
 .gear-btn{position:static;left:auto;top:auto;width:clamp(40px,3.2vw,52px);height:clamp(40px,3.2vw,52px);background:rgba(20,22,36,.9);box-shadow:0 6px 20px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.12)}
 .gear-btn .ico{width:45%;height:45%}
 .badge-back,.dash{display:none!important}
