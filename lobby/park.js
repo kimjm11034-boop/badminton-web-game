@@ -186,6 +186,7 @@ $('badge').onclick = e => {
 $('badge-profile-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openProfile(); };
 $('mission-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openMissions(); };
 $('ranking-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openRanking(); };
+$('friends-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); accountPanel('friends'); };
 document.addEventListener('click', e => { if (badgeWrap.classList.contains('open') && !badgeWrap.contains(e.target)) setBadgeDrawer(false); });
 $('gear-btn').onclick = () => { setBadgeDrawer(false); openSettings(); };
 
@@ -1250,6 +1251,7 @@ addEventListener('keydown', e => {
     if (e.key.toLowerCase() === 'p') openProfile();
     if (e.key.toLowerCase() === 'm') openMissions();
     if (e.key.toLowerCase() === 'r') openRanking();
+    if (e.key.toLowerCase() === 'f') accountPanel('friends');
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const signs = [...document.querySelectorAll('.sign')], i = signs.indexOf(document.activeElement);
       signs[(i + (e.key === 'ArrowRight' ? 1 : signs.length - 1) + (i < 0 ? 1 : 0)) % signs.length].focus(); e.preventDefault();
@@ -1556,6 +1558,11 @@ window.addEventListener('minton-social', e => {
   if (gear) {
     gear.classList.toggle('has-alert', n > 0);
     gear.dataset.alerts = n > 0 ? String(n > 9 ? '9+' : n) : '';
+  }
+  const fTag = $('friends-ready-tag');
+  if (fTag) {
+    fTag.hidden = n <= 0;
+    fTag.textContent = n > 9 ? '9+' : String(n);
   }
   if (!$('settings').hidden) renderSettings();
   if (scene !== 'match' && freshInvites?.length) showInviteBanner(freshInvites[0]);

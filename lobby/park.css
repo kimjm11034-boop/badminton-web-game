@@ -596,25 +596,28 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
 .badge-tier{padding:4px 12px;font-size:.9em}
 .badge-dot{position:absolute;right:-3px;top:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font:900 11px/19px var(--font);text-align:center;box-shadow:0 2px 0 #9f2520,0 4px 10px rgba(226,70,63,.5)}
 .badge-reveal{position:absolute;right:100%;top:50%;padding-right:10px;transform:translate(8px,-50%);max-width:0;overflow:hidden;visibility:hidden;opacity:0;transition:max-width .28s var(--ease-out),opacity .2s ease,transform .25s var(--ease-out),visibility 0s .28s;pointer-events:none}
-html[data-device=pointer] .badge-wrap:hover .badge-reveal,html[data-device=pointer] .badge-wrap:focus-within .badge-reveal{max-width:min(62em,calc(100vw - 240px));visibility:visible;opacity:1;transform:translate(0,-50%);pointer-events:auto;transition-delay:0s}
+html[data-device=pointer] .badge-wrap:hover .badge-reveal,html[data-device=pointer] .badge-wrap:focus-within .badge-reveal{max-width:min(72em,calc(100vw - 220px));visibility:visible;opacity:1;transform:translate(0,-50%);pointer-events:auto;transition-delay:0s}
 .badge-drawer{width:max-content;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 8px;border-radius:99px;background:rgba(20,22,36,.94);box-shadow:0 8px 24px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,207,115,.26);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);white-space:nowrap}
 .drawer-act{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;background:linear-gradient(160deg,#21534f,#123b39);border:1px solid rgba(232,196,122,.75);color:#fff7e6;font-size:13px;font-weight:800;transition:transform .2s var(--spring),filter .2s}
 .drawer-act:hover{transform:translateY(-1px);filter:brightness(1.1)}
 .drawer-act .ico{width:15px;height:15px;color:var(--gold)}
 .drawer-act.ranking-act{background:linear-gradient(160deg,#25465d,#132c40);border-color:rgba(94,240,196,.65)}
 .drawer-act.ranking-act .ico{color:#ffe08a}
+.drawer-act.friends-act{background:linear-gradient(160deg,#343c6b,#1f2447);border-color:rgba(243,213,143,.72)}
+.drawer-act.friends-act .ico{color:#f3d58f}
 .drawer-act.mobile-only{display:none;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22)}
 .drawer-dot{font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font:900 11px/18px var(--font);text-align:center}
 .badge-coins{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:99px;background:rgba(255,207,115,.14);border:1px solid rgba(255,207,115,.32);color:var(--gold);font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
 .badge-live{display:flex;align-items:center;gap:10px;padding-left:10px;border-left:1px solid rgba(255,255,255,.18);font-size:12.5px;font-weight:600;color:#cdd5e4;white-space:nowrap}
 .badge-live b{color:#fff;font-weight:800;margin-right:1px}
 .badge-live .live-dot{position:static;flex:none}
-/* PC 웹 전용: 왼쪽에 실시간 접속, 오른쪽(배지 바로 옆)에 금화·미션·랭킹 배치 (모바일 미변경) */
+/* PC 웹 전용: 왼쪽에 실시간 접속, 오른쪽(배지 바로 옆)에 금화·미션·랭킹·친구 배치 */
 html[data-device=pointer] .badge-drawer{padding:6px 8px 6px 14px}
 html[data-device=pointer] .badge-live{order:1;padding-left:0;padding-right:10px;border-left:0;border-right:1px solid rgba(255,255,255,.18)}
 html[data-device=pointer] .badge-coins{order:2}
 html[data-device=pointer] .drawer-act.mission-act{order:3}
 html[data-device=pointer] .drawer-act.ranking-act{order:4}
+html[data-device=pointer] .drawer-act.friends-act{order:5}
 .gear-btn{position:relative;left:auto;top:auto;width:clamp(40px,3.2vw,52px);height:clamp(40px,3.2vw,52px);background:rgba(20,22,36,.9);box-shadow:0 6px 20px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.12)}
 .gear-btn .ico{width:45%;height:45%}
 .gear-btn.has-alert::after{content:attr(data-alerts);position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font:900 10.5px/18px var(--font);text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.45)}

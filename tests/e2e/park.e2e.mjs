@@ -123,11 +123,12 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
         live: r('.badge-live'),
         mission: r('#mission-open'),
         ranking: r('#ranking-open'),
+        friends: r('#friends-open'),
       };
     });
     assert.ok(geom.drawer.width > 150, 'PC badge drawer must expand horizontally on hover');
     assert.ok(geom.drawer.right <= geom.badge.left + 2, 'PC badge drawer must sit to the left of #badge');
-    assert.ok(geom.live.x < geom.mission.x && geom.mission.x < geom.ranking.x, 'PC drawer order must be [live | mission | ranking]');
+    assert.ok(geom.live.x < geom.mission.x && geom.mission.x < geom.ranking.x && geom.ranking.x < geom.friends.x, 'PC drawer order must be [live | mission | ranking | friends]');
 
     // Open Ranking UI from PC hover drawer
     await page.click('#ranking-open');
@@ -190,10 +191,14 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     const mDrop = await page.evaluate(() => ({
       badge: document.getElementById('badge').getBoundingClientRect(),
       drawer: document.getElementById('badge-status').getBoundingClientRect(),
+      mission: document.getElementById('mission-open').getBoundingClientRect(),
+      friends: document.getElementById('friends-open').getBoundingClientRect(),
+      live: document.querySelector('.badge-live').getBoundingClientRect(),
       rankingDisplay: getComputedStyle(document.getElementById('ranking-open')).display,
     }));
     assert.ok(mDrop.drawer.top >= mDrop.badge.bottom - 2, 'Mobile dropdown must open below #badge');
     assert.equal(mDrop.rankingDisplay, 'none', 'PC-only ranking button must stay hidden in mobile dropdown');
+    assert.ok(mDrop.friends.top > mDrop.mission.top && mDrop.friends.bottom < mDrop.live.top + 4, 'Mobile friends button must sit below mission and above live status');
 
     // Open Missions -> check header gold pill single-line, circular X button, and zero-animation tab switch
     await page.click('#mission-open');
