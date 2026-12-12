@@ -1120,9 +1120,12 @@ html[data-device=touch] .lesson-board .tiers .opt.mine::before{white-space:nowra
 .overlay.missions{display:grid;place-items:center;padding:16px}
 .mission-wrap{width:min(820px,calc(100vw - 24px));max-height:calc(100svh - 28px);perspective:1600px}
 .mission-board .paper{max-height:calc(100svh - 76px);padding:22px 22px 18px}
-.m-head-meta{margin-left:auto;display:flex;align-items:center;gap:8px}
-.m-gold-pill{display:inline-flex;align-items:center;gap:4px;padding:6px 11px;border-radius:999px;background:var(--teal-d);color:var(--gold);font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px rgba(255,207,115,.35)}
-.m-x{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:1.5px solid #d7c59c;background:#fffdf6;color:#6b5e46}
+.mission-board .m-head-title{flex:1 1 auto;min-width:0}
+.mission-board .m-head-title small,.mission-board .m-head-title h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-head-meta{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.m-head-meta .no{margin-left:0;flex:none;white-space:nowrap;line-height:1}
+.m-gold-pill{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 11px;border-radius:999px;background:var(--teal-d);color:var(--gold);font-weight:900;font-size:13px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px rgba(255,207,115,.35)}
+.m-x{flex:none;width:32px;height:32px;min-width:32px;min-height:32px;aspect-ratio:1;padding:0;border-radius:50%;display:grid;place-items:center;border:1.5px solid #d7c59c;background:#fffdf6;color:#6b5e46}
 .m-x .ico{width:15px;height:15px}
 .m-guest-note{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 12px;padding:9px 13px;border-radius:11px;background:#fff6df;border:2px dashed #d8c08a;font-size:12.5px;font-weight:700;color:#5b4d33}
 .m-guest-note button{flex:none;padding:7px 12px;border-radius:9px;background:var(--teal);color:#fff;font-size:12px;font-weight:800}
@@ -1170,10 +1173,15 @@ html[data-device=touch] .mission-board{padding:18px 8px 8px;border-radius:20px}
 html[data-device=touch] .mission-board .clip{width:96px;height:28px;top:-10px}
 html[data-device=touch] .mission-board .clip::after{width:32px;height:7px;top:7px}
 html[data-device=touch] .mission-board .paper{padding:14px 12px 12px;max-height:calc(100svh - 56px)}
-html[data-device=touch] .mission-board .paper-head{padding-bottom:9px;margin-bottom:8px;gap:9px}
-html[data-device=touch] .mission-board .paper-head .emblem{width:36px;height:36px}
-html[data-device=touch] .mission-board .paper-head .emblem .ico{width:18px;height:18px}
-html[data-device=touch] .mission-board .paper-head h2{font-size:17px}
+html[data-device=touch] .mission-board .paper-head{padding-bottom:9px;margin-bottom:8px;gap:8px}
+html[data-device=touch] .mission-board .paper-head .emblem{width:34px;height:34px}
+html[data-device=touch] .mission-board .paper-head .emblem .ico{width:17px;height:17px}
+html[data-device=touch] .mission-board .paper-head small{font-size:10.5px;letter-spacing:.04em}
+html[data-device=touch] .mission-board .paper-head h2{font-size:16.5px}
+html[data-device=touch] .m-head-meta{gap:6px}
+html[data-device=touch] .m-head-meta .no{font-size:18px}
+html[data-device=touch] .m-gold-pill{height:28px;padding:0 9px;font-size:12.5px}
+html[data-device=touch] .m-x{width:30px;height:30px;min-width:30px;min-height:30px}
 html[data-device=touch] .m-btn{min-width:74px;min-height:44px;font-size:12.5px}
 html[data-device=touch] .m-foot.mobile .submit{width:100%;min-height:46px;font-size:14px}
 .mobile-arrival{display:none}
