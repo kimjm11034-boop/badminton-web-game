@@ -6,7 +6,7 @@ import {career} from './standing.js';
 import {notifyRankingChange} from './ranking-feed.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
-import {replayLadder} from '../../game/rules/ladder.js';
+import {replaySplitLadder, MAX_MMR} from '../../game/rules/ladder.js';
 import {validSingleScore} from '../../game/rules/gold.js';
 import {balance, ownedItems, settle, paySingle, buy, payRename} from './gold.js';
 import {singleToken, readSingleToken, SINGLE_MIN_MS} from './tickets.js';
@@ -75,14 +75,18 @@ export async function sessionAccount(env, request) {
 }
 // career() lives in standing.js (12-11: snapshot + rows since, instead of replaying the whole log on every call).
 export {career};
-// 랭킹 급수 (12-11): the public tier from tournament games only (game/rules/ladder.js). Masters are 국가대표 here too.
+// 랭킹 급수 (12-11, 12-13 단식·복식 분리): singles & doubles rate independently while profile wins/losses stay combined.
 export async function ladder(env, account, until = Number.MAX_SAFE_INTEGER) {
   const [{results: log}, owner] = await Promise.all([
-    env.DB.prepare('SELECT won, margin, at FROM ranking_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
+    env.DB.prepare('SELECT won, margin, at, coalesce(doubles, 0) AS doubles FROM ranking_log WHERE account = ? AND at < ? ORDER BY at, rowid').bind(account, until).all(),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(account).first()]);
-  // `until` (the salary's month end) is also the moment the season is read at.
-  const ranking = replayLadder(log.map(e => ({won: !!e.won, margin: e.margin, at: e.at})), Math.min(until, Date.now()));
-  if (isMaster(owner?.name)) Object.assign(ranking, {rank: tiers.length - 1, points: 100, shield: 0});
+  const ranking = replaySplitLadder(log.map(e => ({won: !!e.won, margin: e.margin, at: e.at, doubles: !!e.doubles})), Math.min(until, Date.now()));
+  if (isMaster(owner?.name)) {
+    const top = {rank: tiers.length - 1, points: 100, shield: 0, mmr: MAX_MMR};
+    Object.assign(ranking, top);
+    Object.assign(ranking.singles, top);
+    Object.assign(ranking.doubles, top);
+  }
   return ranking;
 }
 async function profile(env, account) {
@@ -169,6 +173,7 @@ export async function handleAccount(request, env, action, ctx = null) {
       await env.DB.batch([
         env.DB.prepare('DELETE FROM friend_invites WHERE from_account = ? OR to_account = ?').bind(id, id),
         env.DB.prepare('DELETE FROM friendships WHERE requester = ? OR addressee = ?').bind(id, id),
+        env.DB.prepare('DELETE FROM ranking_mode_standing WHERE account = ?').bind(id),
         env.DB.prepare('DELETE FROM ranking_standing WHERE account = ?').bind(id),
         env.DB.prepare('DELETE FROM mission_log WHERE account = ?').bind(id),
         env.DB.prepare('DELETE FROM owned_items WHERE account = ?').bind(id),

@@ -88,8 +88,8 @@ const myTierName = () => me.ranked ? tierName(me.tier) : '손님';   // my publi
 const textWeight = t => [...String(t)].reduce((n, c) => n + (/[가-힣]/.test(c) ? 1 : c === ' ' ? .35 : .62), 0);
 const fitScale = (text, room) => Math.max(.4, Math.min(1, room / Math.max(1, textWeight(text))));
 const FIT_ROOM = {'card-name': 5.2, 'card-tier': 4.2};   // characters that fit at full size on the player card
-let rankingChanged = false, lastRankPos = null, lastRankSeason = null, rankSeenAccount = null;
-function rankSeenKey(accountName, season) { return `minton-rank-seen:${accountName}:${season}`; }
+let rankingChanged = false, lastRankPos = {singles: null, doubles: null}, lastRankSeason = null, rankSeenAccount = null;
+function rankSeenKey(accountName, season, mode = 'singles') { return mode === 'singles' ? `minton-rank-seen:${accountName}:${season}` : `minton-rank-seen:${accountName}:${season}:${mode}`; }
 function syncBadges() {
   const missionReady = user && !user.master ? (user.missions?.ready ?? 0) : 0;
   const socialAlerts = user ? (getSocialCounts?.()?.alerts ?? 0) : 0;
@@ -135,21 +135,24 @@ function applyRankingSeen(data, acknowledge = false) {
     return;
   }
   const season = data.season ?? seasonOf(Date.now());
+  const mode = data.mode === 'doubles' ? 'doubles' : 'singles';
   const curVal = data.me.ranked && Number.isInteger(data.me.pos) ? String(data.me.pos) : 'unranked';
-  lastRankPos = curVal;
+  lastRankPos[mode] = curVal;
   lastRankSeason = season;
-  const key = rankSeenKey(user.name, season);
+  const key = rankSeenKey(user.name, season, mode);
   try {
     if (acknowledge) {
       localStorage.setItem(key, curVal);
-      rankingChanged = false;
+      // Re-evaluate whether the other mode still has an unacknowledged change.
+      const other = mode === 'doubles' ? 'singles' : 'doubles';
+      const otherPrev = localStorage.getItem(rankSeenKey(user.name, season, other));
+      rankingChanged = lastRankPos[other] !== null && otherPrev !== null && otherPrev !== lastRankPos[other];
     } else {
       const prev = localStorage.getItem(key);
       if (prev === null) {
         localStorage.setItem(key, curVal);
-        rankingChanged = false;
-      } else {
-        rankingChanged = prev !== curVal;
+      } else if (prev !== curVal) {
+        rankingChanged = true;
       }
     }
   } catch { rankingChanged = false; }
@@ -158,17 +161,19 @@ function applyRankingSeen(data, acknowledge = false) {
 async function checkRankingChange() {
   if (!user || user.master) {
     rankingChanged = false;
-    lastRankPos = null;
+    lastRankPos = {singles: null, doubles: null};
     rankSeenAccount = null;
     syncBadges();
     return;
   }
   try {
-    const res = await fetch('/api/ranking/leaderboard?limit=1', { cache: 'no-store', signal: AbortSignal.timeout?.(8000) });
-    if (!res.ok) return;
-    const data = await res.json();
+    const [rS, rD] = await Promise.all(['singles', 'doubles'].map(m =>
+      fetch('/api/ranking/leaderboard?limit=1&mode=' + m, { cache: 'no-store', signal: AbortSignal.timeout?.(8000) }).then(r => r.ok ? r.json() : null).catch(() => null)
+    ));
     const open = $('ranking') && !$('ranking').hidden;
-    applyRankingSeen(data, open);
+    rankingChanged = false;
+    if (rS) applyRankingSeen(rS, open && rankingMode === 'singles');
+    if (rD) applyRankingSeen(rD, open && rankingMode === 'doubles');
   } catch {}
 }
 function bind() {
@@ -180,7 +185,7 @@ function bind() {
   }
   const coinsEl = $('live-coins');
   if (coinsEl) coinsEl.hidden = !user;
-  if (!user) { rankingChanged = false; lastRankPos = null; rankSeenAccount = null; }
+  if (!user) { rankingChanged = false; lastRankPos = {singles: null, doubles: null}; rankSeenAccount = null; }
   else if (rankSeenAccount !== user.name) { rankSeenAccount = user.name; checkRankingChange(); }
   syncBadges();
   if ($('missions') && !$('missions').hidden) renderMissions();
@@ -635,7 +640,14 @@ function updateArena() {
   let html = '';
   if (!fmt && !form.mode) { s.classList.add('idle'); s.textContent = '항목을 고르면 신청 내용이 여기에 적힙니다.'; return; }
   if (form.mode === 'single') html = `<b>${t} 정규전</b> · ${fmt ?? '종목 선택'} 15점 — ${form.fmt === 'doubles' ? '파트너와 함께 ' : ''}${t} AI를 이기면 점수 차만큼 승급 포인트가 쌓입니다.`;
-  else if (form.mode === 'multi' && form.multi) html = (form.multi === 'tour' ? (me.ranked ? `<b>랭킹 ${tierName(me.tier)} ${me.points}P</b> · ` : '<b>손님</b> · 로그인하면 랭킹 급수가 기록됩니다 · ') : '') + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.') + (form.multi === 'friend' && form.fmt === 'doubles' ? ' 복식은 4명이 모두 준비하면 시작하며, 2~3명이면 방장이 지금 시작할 수 있습니다.' : '');
+  else if (form.mode === 'multi' && form.multi) {
+    const modeRank = form.fmt === 'doubles' ? user?.ranking?.doubles : user?.ranking?.singles;
+    const modeLabel = form.fmt === 'doubles' ? '복식 랭킹' : '단식 랭킹';
+    const tourPrefix = form.multi === 'tour'
+      ? (me.ranked ? `<b>${modeLabel} ${tierName(modeRank?.rank ?? me.tier)} ${Math.floor(modeRank?.points ?? me.points)}P · MMR ${modeRank?.mmr ?? 1000}</b> · ` : '<b>손님</b> · 로그인하면 단식·복식 랭킹이 따로 기록됩니다 · ')
+      : '';
+    html = tourPrefix + (arenaReady() ? '상대가 입장했습니다. 신청서를 제출하세요.' : '상대 선수의 입장을 기다립니다.') + (form.multi === 'friend' && form.fmt === 'doubles' ? ' 복식은 4명이 모두 준비하면 시작하며, 2~3명이면 방장이 지금 시작할 수 있습니다.' : '');
+  }
   else if (form.mode === 'multi') html = '<b>멀티 플레이</b> — 친구 대전 또는 대회 출전을 고르세요.';
   else html = `<b>${fmt}</b> · 15점 — 참가 방식을 고르세요.`;
   typeInto(s, html);
@@ -1068,8 +1080,8 @@ function renderMissions() {
 }
 $('missions').addEventListener('click', e => { if (e.target === $('missions')) closeOverlays(); });
 
-/* ───────── 대회 랭킹 (12-12, 시상대 + 동적 프로필 목걸이 배너 + 실시간 순위표) ───────── */
-let rankingData = null, rankingSeason = null, rankingLoading = false, rankingError = '', rankingPollTimer = null;
+/* ───────── 대회 랭킹 (12-12, 12-13 단식·복식 분리 + MMR) ───────── */
+let rankingData = null, rankingSeason = null, rankingMode = 'singles', rankingLoading = false, rankingError = '', rankingPollTimer = null;
 let rankingSocket = null, rankingRequest = null, rankingDirty = false, rankingSignature = '';
 function stopRankingPoll() {
   clearInterval(rankingPollTimer);
@@ -1101,8 +1113,13 @@ function openRanking() {
   rankingSeason = null;
   rankingData = null;
   rankingSignature = '';
-  if (user && !user.master && lastRankPos !== null) {
-    try { localStorage.setItem(rankSeenKey(user.name, lastRankSeason ?? rankingSeason), lastRankPos); } catch {}
+  if (user && !user.master) {
+    const s = lastRankSeason ?? seasonOf(Date.now());
+    try {
+      for (const m of ['singles', 'doubles']) {
+        if (lastRankPos[m] !== null) localStorage.setItem(rankSeenKey(user.name, s, m), lastRankPos[m]);
+      }
+    } catch {}
   }
   rankingChanged = false;
   syncBadges();
@@ -1121,8 +1138,9 @@ async function loadRanking(showLoading = false) {
   const timeout = setTimeout(() => request.abort(), 10000);
   if (showLoading) { rankingLoading = true; rankingError = ''; renderRanking(); }
   try {
-    const q = rankingSeason != null ? '?season=' + encodeURIComponent(rankingSeason) + '&limit=50' : '?limit=50';
-    const res = await fetch('/api/ranking/leaderboard' + q, {cache: 'no-store', signal: request.signal});
+    const params = new URLSearchParams({limit: '50', mode: rankingMode});
+    if (rankingSeason != null) params.set('season', String(rankingSeason));
+    const res = await fetch('/api/ranking/leaderboard?' + params.toString(), {cache: 'no-store', signal: request.signal});
     if (!res.ok) throw Error('랭킹을 불러오지 못했습니다.');
     const {updates, updatedAt, ...data} = await res.json();
     if (rankingRequest !== request) return;
@@ -1188,15 +1206,16 @@ function renderRanking() {
   const rest = entries.slice(3);
   const myAcc = d?.me?.account ?? null;
 
+  const modeLabel = rankingMode === 'doubles' ? '복식' : '단식';
   let listHtml;
   if (rankingLoading && !d) {
-    listHtml = `<div class="rk-empty">실시간 대회 랭킹을 불러오는 중…</div>`;
+    listHtml = `<div class="rk-empty">실시간 ${modeLabel} 대회 랭킹을 불러오는 중…</div>`;
   } else if (rankingError && !d) {
     listHtml = `<div class="rk-empty">${esc(rankingError)} <button type="button" class="rk-retry" data-rk-retry>다시 시도</button></div>`;
   } else if (!entries.length) {
-    listHtml = `<div class="rk-empty">아직 ${esc(seasonName(curSeason))} 대회 랭킹 기록이 없습니다.<br>대회 출전에 참가해 첫 번째 1위에 올라 보세요!</div>`;
+    listHtml = `<div class="rk-empty">아직 ${esc(seasonName(curSeason))} ${modeLabel} 대회 랭킹 기록이 없습니다.<br>${modeLabel} 대회 출전에 참가해 첫 번째 1위에 올라 보세요!</div>`;
   } else if (!rest.length) {
-    listHtml = `<div class="rk-empty small">현재 ${entries.length}명이 랭킹에 등재되어 있습니다. 대회에 출전해 상위권에 도전해 보세요!</div>`;
+    listHtml = `<div class="rk-empty small">현재 ${entries.length}명이 ${modeLabel} 랭킹에 등재되어 있습니다. 대회에 출전해 상위권에 도전해 보세요!</div>`;
   } else if (touchCourt) {
     listHtml = `<div class="rk-cards">${rest.map(r => `<div class="rk-row-card${r.account === myAcc ? ' is-me' : ''}">
       <span class="rk-pos">${r.pos}</span>
@@ -1217,35 +1236,45 @@ function renderRanking() {
 
   let mineHtml;
   const mine = d?.me;
+  const myMode = rankingMode === 'doubles' ? user?.ranking?.doubles : user?.ranking?.singles;
   if (!user) {
     mineHtml = `<div class="rk-mine guest"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-msg">로그인 후 대회에 출전하면 내 순위가 표시됩니다.</span><button type="button" class="rk-login-btn" data-rk-login>로그인</button></div>`;
   } else if (mine?.master || user.master) {
     mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">마스터</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(me.name)}</b></span><span class="rk-tier-pill tier-fx" data-tier="7">국가대표</span><span class="rk-pts">순위 외</span></div>`;
   } else if (mine?.ranked) {
-    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">${mine.pos}${touchCourt ? '위' : ''}</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(mine.nickname)}</b></span><span class="rk-tier-pill tier-fx" data-tier="${mine.tier}">${esc(tierName(mine.tier))}</span><span class="rk-pts">${formatPts(mine.points)}</span></div>`;
+    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">${mine.pos}${touchCourt ? '위' : ''}</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(mine.nickname)}</b>${!touchCourt && mine.mmr ? `<small>MMR ${mine.mmr}</small>` : ''}</span><span class="rk-tier-pill tier-fx" data-tier="${mine.tier}">${esc(tierName(mine.tier))}</span><span class="rk-pts">${formatPts(mine.points)}</span></div>`;
   } else {
-    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">—</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(me.name)}</b></span><span class="rk-tier-pill tier-fx" data-tier="${me.tier}">${esc(myTierName())}</span><span class="rk-pts">${formatPts(me.points)}</span></div>`;
+    const mt = myMode?.rank ?? 0, mp = myMode?.points ?? 0;
+    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">—</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(me.name)}</b></span><span class="rk-tier-pill tier-fx" data-tier="${mt}">${esc(tierName(mt))}</span><span class="rk-pts">${formatPts(mp)}</span></div>`;
   }
 
   const bgArt = touchCourt ? '/lobby/park/arena-portrait-in.jpg' : '/lobby/park/arena-in.jpg';
   const listScroll = shell.querySelector('.rk-rows, .rk-cards')?.scrollTop || 0;
   const focused = shell.contains(document.activeElement) ? document.activeElement : null;
+  const focusedMode = focused?.dataset?.rkMode || null;
   shell.style.setProperty('--rk-bg', `url('${bgArt}')`);
   shell.innerHTML = `<div class="rk-top">
       <button type="button" class="rk-back" data-close aria-label="뒤로"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
       <img class="rk-logo" src="/lobby/park/shuttlepark-logo.png?v=2" alt="Shuttle Park" draggable="false">
       <span class="rk-sep" aria-hidden="true"></span>
-      <label class="rk-season-wrap"><select id="ranking-season" aria-label="시즌 선택">${seasons.map(s => `<option value="${s.id}" ${s.id === curSeason ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+      <div class="rk-filters">
+        <label class="rk-season-wrap"><select id="ranking-season" aria-label="시즌 선택">${seasons.map(s => `<option value="${s.id}" ${s.id === curSeason ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+        <div class="rk-mode-tabs" role="tablist" aria-label="종목 선택">
+          <button type="button" role="tab" aria-selected="${rankingMode === 'singles'}" data-rk-mode="singles">단식</button>
+          <button type="button" role="tab" aria-selected="${rankingMode === 'doubles'}" data-rk-mode="doubles">복식</button>
+        </div>
+      </div>
       <span class="rk-live-pill" title="실시간 대회 순위 반영"><i class="live-dot"></i>LIVE${d ? ` · ${d.total.toLocaleString()}명` : ''}</span>
     </div>
     <div class="rk-stage">
-      <h2 id="ranking-title" class="rk-title"><span class="rk-laurel l" aria-hidden="true"></span>대회 랭킹<span class="rk-laurel r" aria-hidden="true"></span></h2>
+      <h2 id="ranking-title" class="rk-title"><span class="rk-laurel l" aria-hidden="true"></span>${modeLabel} 대회 랭킹<span class="rk-laurel r" aria-hidden="true"></span></h2>
       <div class="rk-podium">${podiumSlotHtml(2, top3[0])}${podiumSlotHtml(1, top3[1])}${podiumSlotHtml(3, top3[2])}</div>
       <div class="rk-panel">${listHtml}${mineHtml}</div>
     </div>`;
   const list = shell.querySelector('.rk-rows, .rk-cards');
   if (list) list.scrollTop = listScroll;
   if (focused?.id === 'ranking-season') shell.querySelector('#ranking-season').focus({preventScroll:true});
+  if (focusedMode) shell.querySelector(`[data-rk-mode="${focusedMode}"]`)?.focus({preventScroll:true});
   if (focused?.hasAttribute('data-close')) shell.querySelector('[data-close]').focus({preventScroll:true});
   shell.querySelector('[data-close]').onclick = () => closeOverlays();
   shell.querySelector('#ranking-season').onchange = e => {
@@ -1255,6 +1284,15 @@ function renderRanking() {
     rankingSignature = '';
     loadRanking(true);
   };
+  for (const b of shell.querySelectorAll('[data-rk-mode]')) {
+    b.onclick = () => {
+      if (rankingMode === b.dataset.rkMode) return;
+      rankingMode = b.dataset.rkMode;
+      rankingData = null;
+      rankingSignature = '';
+      loadRanking(true);
+    };
+  }
   shell.querySelector('[data-rk-retry]')?.addEventListener('click', () => loadRanking(true));
   shell.querySelector('[data-rk-login]')?.addEventListener('click', () => { closeOverlays(); accountPanel('login'); });
 }
@@ -1266,7 +1304,10 @@ function openProfile() {
   // P1 (12-13): finish all DOM writes before showing the overlay and freeze heavy holo/glare blend layers during swing-in.
   setLook(card, 'pdeco-', me.equip.card);
   const r = RACKETS.find(x => x.id === me.equip.racket), s = SHOES.find(x => x.id === me.equip.shoes), u = UNIFORMS.find(x => x.id === me.equip.uniform);
-  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${myTierName()}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
+  const splitSub = me.ranked && user?.ranking?.singles && user?.ranking?.doubles
+    ? `단식 ${tierName(user.ranking.singles.rank)} · 복식 ${tierName(user.ranking.doubles.rank)}`
+    : 'Shuttle Park · 선수 카드';
+  $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${myTierName()}</small></h3><span class="b-sub">${esc(splitSub)}</span>
     <div class="b-stats"><div><b>${me.wins}</b><small>승</small></div><div><b>${me.losses}</b><small>패</small></div><div><b>${Math.round(me.wins / Math.max(1,me.wins + me.losses) * 100)}%</b><small>승률</small></div><div><b>${me.best}</b><small>최고 연승</small></div></div>
     <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>${me.ranked?`랭킹 포인트 <b>${me.points}</b>/100P`:'랭킹 없음 · 로그인하면 기록'}</span><span>${!me.ranked?'':me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+Math.round((100-me.points)*10)/10+'P'}</span></div></div>
     <div class="b-recent">최근 ${me.recent.map(x => `<span class="${x}">${x === 'w' ? '승' : '패'}</span>`).join('')}<span class="b-gear" style="background:none;width:auto;color:#c7d2e6;font-weight:600">${r.name} · ${u.name} · ${s.name}</span></div>`;
@@ -1387,7 +1428,8 @@ function touchArt(k) {
 }
 function renderSettings() {
   const st = readSettings(), k = keymap(), acts = KEY_ACTIONS;
-  const range = (name, label, min, max, def, fmt) => { const v = st[name] ?? def; return `<label class="range"><span>${label}</span><input type="range" min="${min}" max="${max}" step=".05" value="${v}" data-range="${name}" data-fmt="${fmt}"><output>${fmt === 'x' ? Number(v).toFixed(2) + '×' : Math.round(v * 100) + '%'}</output></label>`; };
+  const fmtVal = (v, fmt) => fmt === 'x' ? Number(v).toFixed(2) + '×' : fmt === 's' ? Number(v).toFixed(1) + '초' : Math.round(v * 100) + '%';
+  const range = (name, label, min, max, def, fmt, step = .05) => { const v = st[name] ?? def; return `<label class="range"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-range="${name}" data-fmt="${fmt}"><output>${fmtVal(v, fmt)}</output></label>`; };
   // 12-08 (user): phones and the app have no keyboard - instead of the key list they get the touch controls explained
   // and the button layout editor; the storage line is said in plain words.
   const touchSec = `<section class="set-sec touch-sec"><h3>터치 조작<small>버튼 위치는 직접 옮길 수 있어요</small></h3>
@@ -1416,15 +1458,16 @@ function renderSettings() {
           </ul>
         </div>
       </div></section>`;
+  const serveRow = range('serveWait', '상대 서브 시작 시간', 1, 6, 3.5, 's', .5);
   const perfRow = `<label class="perf-toggle"><span>성능 모드 (애니메이션 간소화)<small>멀티탭 PC·저사양 폰에서 문 열림 영상·날씨·블러를 줄여 부드럽게 실행합니다</small></span><input type="checkbox" data-perf-mode ${st.perfMode ? 'checked' : ''}></label>`;
   $('set-body').innerHTML = touchCourt ? `${touchSec}
-    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${perfRow}</section>
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${serveRow}${perfRow}</section>
     <div class="set-foot"><span>설정은 이 기기에 저장되고, 로그인하면 계정에도 함께 저장됩니다.</span></div>` : `
     <section class="set-sec"><h3>키 설정<small>칸을 누르고 바꿀 키를 누르세요 · 겹치면 서로 바뀜</small></h3>
       <div class="keymap">${acts.map(([a, n, sub]) => `<div class="kb${['attack', 'lift', 'place'].includes(a) ? ' shot' : ''}"><span>${n}${sub ? `<small>${sub}</small>` : ''}</span><button data-bind-key="${a}" class="${rebinding === a ? 'listening' : ''}">${rebinding === a ? '키 입력…' : esc(keyLabel(k[a]))}</button></div>`).join('')}</div>
       <p class="key-note${keyNote ? ' warn' : ''}">${keyNote || '경기 화면의 설정과 같은 곳에 저장됩니다. 로비에서 바꾸면 경기에도 바로 적용됩니다.'}</p></section>
     ${pcGuideSec}
-    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${perfRow}</section>
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${serveRow}${perfRow}</section>
     <div class="set-foot"><span>저장 위치: <code>${STORE}</code> (계정 동기화 대상)</span><button data-reset>기본 키로 되돌리기</button></div>`;
   const links=document.createElement('nav');links.id='account-links';links.setAttribute('aria-label','계정 및 게임 정보');
   const sc = getSocialCounts?.() || { incoming: 0, alerts: 0 };
@@ -1446,7 +1489,7 @@ function renderSettings() {
   $('set-body').append(links);
   for (const b of $('set-body').querySelectorAll('[data-bind-key]')) b.onclick = () => { rebinding = rebinding === b.dataset.bindKey ? null : b.dataset.bindKey; keyNote = ''; renderSettings(); };
   for (const r of $('set-body').querySelectorAll('[data-range]')) r.oninput = () => {
-    writeSettings({[r.dataset.range]: Number(r.value)}); r.nextElementSibling.textContent = r.dataset.fmt === 'x' ? Number(r.value).toFixed(2) + '×' : Math.round(r.value * 100) + '%';
+    writeSettings({[r.dataset.range]: Number(r.value)}); r.nextElementSibling.textContent = fmtVal(Number(r.value), r.dataset.fmt);
   };
   const perfToggle = $('set-body').querySelector('[data-perf-mode]');
   if (perfToggle) perfToggle.onchange = () => {
@@ -1611,10 +1654,10 @@ for(let id=1;id<4;id++){
   badge.querySelectorAll('[data-bind]').forEach(el=>el.removeAttribute('data-bind'));
   $('view').append(badge);badges.push(badge);
 }
-// 12-06 (user): banners show only as the players walk in - about four seconds from the start of the game, then fade.
-const BADGE_SHOW=4000,BADGE_FADE=600;let badgesShownAt=0;
+// 12-06 (user), 12-13: banners show as players walk in and hide immediately once the serve starts (max 4 s fallback).
+const BADGE_SHOW=4000,BADGE_FADE=600,BADGE_SERVE_FADE=160;let badgesShownAt=0,badgesServedAt=0;
 function prepareBadges(){
-  badgesShownAt=performance.now();
+  badgesShownAt=performance.now();badgesServedAt=0;
   const lessonCoach=cfg.mode==='lesson',practice=cfg.mode==='practice';
   for(const [id,badge] of badges.entries()){
     const roster=cfg.mode==='multi'?roomState:null;
@@ -1645,8 +1688,10 @@ function prepareBadges(){
 const TAIL_Y=34.6/61;   // where the tail tip sits on the artwork's height
 window.addEventListener('park-player-anchors',e=>{
   if(scene!=='match'||e.detail.frame!==courtFrame)return;
-  const {players,width,height}=e.detail,age=performance.now()-badgesShownAt;
-  const alpha=Math.max(0,Math.min(1,(BADGE_SHOW+BADGE_FADE-age)/BADGE_FADE));
+  const {players,width,height,served}=e.detail,now=performance.now(),age=now-badgesShownAt;
+  if(served&&!badgesServedAt)badgesServedAt=now;
+  let alpha=Math.max(0,Math.min(1,(BADGE_SHOW+BADGE_FADE-age)/BADGE_FADE));
+  if(badgesServedAt)alpha=Math.min(alpha,Math.max(0,1-(now-badgesServedAt)/BADGE_SERVE_FADE));
   for(const badge of badges)if(!players.some(p=>badges[p.id]===badge))badge.hidden=true;
   for(const p of players){
     const badge=badges[p.id];if(!badge)continue;

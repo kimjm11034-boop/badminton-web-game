@@ -234,25 +234,33 @@ function rankCard(standing, label = '랭킹 급수 · 대회 출전') {
   const top = standing.rank === tiers.length - 1;
   const meter = element('div', undefined, 'meter');
   meter.style.setProperty('--fill', top ? 1 : (standing.points ?? 0) / PROMOTE_POINTS);
+  const mmrText = Number.isFinite(standing.mmr) ? ` · MMR ${standing.mmr}` : '';
   card.append(
     element('small', label),
     element('strong', tiers[standing.rank].name),
     meter,
-    element('span', (top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name) + (standing.shield ? ' · 강등 보호 ' + standing.shield + '판' : ''))
+    element('span', (top ? '최고 등급 · 국가대표' : Math.floor(standing.points ?? 0) + ' / ' + PROMOTE_POINTS + 'P · 다음 등급 ' + tiers[standing.rank + 1].name) + mmrText + (standing.shield ? ' · 강등 보호 ' + standing.shield + '판' : ''))
   );
   return card;
 }
 function showProfile() {
 
   if (!user) {
-    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 랭킹 급수로 기록됩니다.'), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
+    body.append(element('p','게스트로 플레이 중입니다. 로그인하면 대회 출전 결과가 단식·복식 랭킹 급수로 기록됩니다.'), button('로그인하고 랭킹 시작하기',()=>show('login', 'push')), rewardList({rank: 0}));
     return;
   }
   const heading = element('h3', (user.nickname || user.name) + ' ', 'profile-name');
   const ranking = user.ranking ?? {rank: 0, points: 0};
   heading.append(tierBadge(ranking));
   if (user.master) heading.append(masterBadge());
-  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), rankCard(ranking, '랭킹 급수 · 대회 출전 · ' + seasonName(ranking.season ?? 0)), seasonRecord(ranking), element('p','최근 로그인 기록'));
+  const sLabel = seasonName(ranking.season ?? 0);
+  const splitBox = element('div', undefined, 'rank-split');
+  splitBox.append(
+    rankCard(ranking.singles ?? ranking, `단식 랭킹 · ${sLabel}`),
+    rankCard(ranking.doubles ?? {rank: 0, points: 0, mmr: 1000}, `복식 랭킹 · ${sLabel}`),
+  );
+  const totalSummary = element('p', `통합 대회 전적 · ${ranking.games ?? 0}전 ${ranking.wins ?? 0}승 ${ranking.losses ?? 0}패 (단식·복식 합산)`, 'profile-id');
+  body.append(heading, element('p', '아이디 ' + user.name + (user.master ? ' · 이 기기에서는 1년 동안 자동 로그인됩니다' : ''), 'profile-id'), splitBox, totalSummary, seasonRecord(ranking), element('p','최근 로그인 기록'));
   const list = element('ul',undefined,'rows');
   // 12-07 (user): the latest three only (the server keeps 20, see the privacy note).
   for (const time of user.logins.slice(0, 3)) list.append(element('li',new Date(time).toLocaleString('ko-KR')));

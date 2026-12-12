@@ -93,10 +93,17 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     db.prepare('INSERT INTO player_data(account, data, updated) VALUES(?,?,?)')
       .run(id, JSON.stringify({ v: 1, keys: { 'astra-equipment': { card } } }), now);
     for (let i = 0; i < wins; i++) {
-      db.prepare('INSERT INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
+      db.prepare('INSERT INTO ranking_log(account, room, won, margin, at, doubles) VALUES(?,?,?,?,?,0)')
         .run(id, `E2E-${id}-${i}`, 1, margin, now - 5000 + i * 10);
     }
   }
+  // Seed separate doubles tournament records so 단식 / 복식 leaderboards clearly diverge
+  for (let i = 0; i < 3; i++) {
+    db.prepare('INSERT INTO ranking_log(account, room, won, margin, at, doubles) VALUES(?,?,?,?,?,1)')
+      .run(104, `E2E-D-104-${i}`, 1, 14, now - 4000 + i * 10);
+  }
+  db.prepare('INSERT INTO ranking_log(account, room, won, margin, at, doubles) VALUES(?,?,?,?,?,1)')
+    .run(103, 'E2E-D-103-0', 1, 9, now - 3000);
   db.close();
 
   // ── 1. PC Web (1280x800, pointer) ─────────────────────────────────────────
@@ -147,16 +154,22 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     assert.match(rkText, /새벽민턴/);
     const hasGoldPass = await page.locator('.rk-slot.p1 .rk-pass.pdeco-gold').count();
     assert.equal(hasGoldPass, 1, 'Podium #1 dynamic lanyard card should reflect player shop card look');
+    // Toggle 단식 -> 복식 -> 단식 in Ranking header
+    await page.click('#ranking [data-rk-mode="doubles"]');
+    await page.waitForFunction(() => document.querySelector('#ranking .rk-slot.p1 .rk-pass-name')?.textContent === '새벽민턴');
+    assert.equal(await page.textContent('#ranking .rk-slot.p2 .rk-pass-name'), '민트콕');
+    await page.click('#ranking [data-rk-mode="singles"]');
+    await page.waitForFunction(() => document.querySelector('#ranking .rk-slot.p1 .rk-pass-name')?.textContent === '셔틀왕');
     const standings = new DatabaseSync(dbPath);
-    const old = standings.prepare('SELECT rank FROM ranking_standing WHERE account=102 AND season=0').get();
+    const old = standings.prepare("SELECT rank FROM ranking_mode_standing WHERE account=102 AND season=0 AND mode='singles'").get();
     try {
-      standings.prepare('UPDATE ranking_standing SET rank=7 WHERE account=102 AND season=0').run();
+      standings.prepare("UPDATE ranking_mode_standing SET rank=7 WHERE account=102 AND season=0 AND mode='singles'").run();
       feed.send('changed');
       await page.waitForSelector('.rk-slot.p1 .rk-pass.pdeco-holo', {timeout: 3500});
       assert.equal(await page.textContent('.rk-slot.p1 .rk-pass-name'), '코트별');
       assert.equal(await page.textContent('.rk-slot.p2 .rk-pass-name'), '셔틀왕');
     } finally {
-      standings.prepare('UPDATE ranking_standing SET rank=? WHERE account=102 AND season=0').run(old.rank);
+      standings.prepare("UPDATE ranking_mode_standing SET rank=? WHERE account=102 AND season=0 AND mode='singles'").run(old.rank);
       standings.close();
     }
     await page.keyboard.press('Escape');
@@ -183,13 +196,29 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.body.classList.contains('lobby-paused'));
 
-    // Open PC Settings -> verify Controls Guide section & Performance Mode toggle
+    // Open PC Settings -> verify Controls Guide, Opponent Serve Delay slider & Performance Mode toggle
     await page.click('#gear-btn');
     await page.waitForSelector('#settings:not([hidden]) .pc-guide-sec');
     const setGuideText = await page.textContent('#set-body');
     assert.match(setGuideText, /조작법 안내/);
     assert.match(setGuideText, /3키 상황별 샷/);
     assert.match(setGuideText, /파워 스매시/);
+    assert.match(setGuideText, /상대 서브 시작 시간/);
+    const serveCheck = await page.evaluate(() => {
+      const inp = document.querySelector('#set-body input[data-range="serveWait"]');
+      const out = inp?.closest('label')?.querySelector('output');
+      const before = out?.textContent;
+      inp.value = '2';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      const after = out?.textContent;
+      const saved = JSON.parse(localStorage.getItem('astra-third-settings') || '{}').serveWait;
+      inp.value = '3.5';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return { before, after, saved };
+    });
+    assert.equal(serveCheck.before, '3.5초');
+    assert.equal(serveCheck.after, '2.0초');
+    assert.equal(serveCheck.saved, 2);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.perf), 'full');
     await page.click('#set-body [data-perf-mode]');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.perf), 'lite');
@@ -286,12 +315,18 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     await page.waitForSelector('#ranking:not([hidden]) .rk-row-card');
     assert.match(await page.textContent('#ranking-shell'), /셔틀왕/);
     assert.match(await page.textContent('#ranking-shell'), /내 순위/);
+    // Mobile 단식 <-> 복식 toggle check
+    await page.click('#ranking [data-rk-mode="doubles"]');
+    await page.waitForFunction(() => document.querySelector('#ranking .rk-slot.p1 .rk-pass-name')?.textContent === '새벽민턴');
+    await page.click('#ranking [data-rk-mode="singles"]');
+    await page.waitForFunction(() => document.querySelector('#ranking .rk-slot.p1 .rk-pass-name')?.textContent === '셔틀왕');
     await page.click('.rk-back');
     await page.waitForSelector('#ranking[hidden]', { state: 'attached' });
 
-    // Track F-3 Mobile E2E: Settings -> Friends -> search '셔틀왕' -> send request -> accept + invite -> Alerts & Banner
+    // Track F-3 Mobile E2E: Settings (also verify serveWait slider) -> Friends -> search '셔틀왕' -> send request -> accept + invite -> Alerts & Banner
     await page.click('#gear-btn');
     await page.waitForSelector('#settings:not([hidden]) #account-links');
+    assert.equal(await page.locator('#set-body input[data-range="serveWait"]').count(), 1, 'Mobile Settings must include 상대 서브 시작 시간 slider');
     await page.click('#account-links button[data-link-key="friends"]');
     await page.waitForSelector('#account-panel[open][data-panel="friends"] .fr-search input');
     await page.fill('#account-panel .fr-search input', '셔틀왕');

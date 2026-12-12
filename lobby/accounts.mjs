@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import { tiers, replay, rankedRecord, legacyEvents } from '../game/rules/ranks.js';
 import { isMaster, minPassword } from '../game/rules/masters.js';
 import { cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME } from '../game/rules/nickname.js';
-import { replayLadder } from '../game/rules/ladder.js';
+import { replaySplitLadder, MAX_MMR } from '../game/rules/ladder.js';
 import { validSingleScore } from '../game/rules/gold.js';
 import { balance, ownedItems, settle, paySingle, buy, payRename } from '../server/src/gold.js';
 import { SINGLE_MIN_MS, SINGLE_MAX_MS } from '../server/src/tickets.js';
@@ -73,9 +73,10 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
   } catch {}
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_nickname ON accounts(nickname)');
   db.exec("INSERT OR IGNORE INTO play_entries SELECT account,match FROM ranked_wins UNION SELECT account,match FROM ranked_log;");
-  // 랭킹 (12-11, same as server/migrations/0009_ranking.sql). Locally no tournament rooms write here; kept for parity.
+  // 랭킹 (12-11, 12-13 단식/복식 분리, same as server/migrations/0009 + 0014).
   db.exec(`CREATE TABLE IF NOT EXISTS ranking_log (account INTEGER NOT NULL REFERENCES accounts(id), room TEXT NOT NULL, won INTEGER NOT NULL,
-    margin INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, room))`);
+    margin INTEGER NOT NULL, at INTEGER NOT NULL, doubles INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(account, room))`);
+  try { db.exec('ALTER TABLE ranking_log ADD COLUMN doubles INTEGER NOT NULL DEFAULT 0'); } catch {}
   db.exec("DELETE FROM ranked_log WHERE match LIKE 'tour:%'");
   // 금화 (12-09, same as server/migrations/0008_gold.sql).
   db.exec(`
@@ -103,6 +104,13 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       PRIMARY KEY (account, season)
     );
     CREATE INDEX IF NOT EXISTS ranking_standing_board ON ranking_standing(season, rank DESC, points DESC, wins DESC, updated ASC);
+    CREATE TABLE IF NOT EXISTS ranking_mode_standing (
+      account INTEGER NOT NULL REFERENCES accounts(id), season INTEGER NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('singles', 'doubles')),
+      rank INTEGER NOT NULL DEFAULT 0, points REAL NOT NULL DEFAULT 0, mmr INTEGER NOT NULL DEFAULT 1000,
+      wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, best_tier INTEGER NOT NULL DEFAULT 0,
+      games INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL, PRIMARY KEY (account, season, mode)
+    );
+    CREATE INDEX IF NOT EXISTS ranking_mode_standing_board ON ranking_mode_standing(season, mode, rank DESC, points DESC, mmr DESC, wins DESC, updated ASC);
     CREATE TABLE IF NOT EXISTS friendships (
       requester INTEGER NOT NULL REFERENCES accounts(id),
       addressee INTEGER NOT NULL REFERENCES accounts(id),
@@ -159,8 +167,13 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
     return {standing,record:rankedRecord(events)};
   }
   function ladder(account, until = Number.MAX_SAFE_INTEGER) {
-    const ranking = replayLadder(db.prepare('SELECT won, margin, at FROM ranking_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until).map(e => ({ won: !!e.won, margin: e.margin, at: e.at })), Math.min(until, Date.now()));
-    if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) Object.assign(ranking, { rank: tiers.length - 1, points: 100, shield: 0 });
+    const ranking = replaySplitLadder(db.prepare('SELECT won, margin, at, coalesce(doubles, 0) AS doubles FROM ranking_log WHERE account=? AND at<? ORDER BY at, rowid').all(account, until).map(e => ({ won: !!e.won, margin: e.margin, at: e.at, doubles: !!e.doubles })), Math.min(until, Date.now()));
+    if (isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(account)?.name)) {
+      const top = { rank: tiers.length - 1, points: 100, shield: 0, mmr: MAX_MMR };
+      Object.assign(ranking, top);
+      Object.assign(ranking.singles, top);
+      Object.assign(ranking.doubles, top);
+    }
     return ranking;
   }
   async function profile(account) {
@@ -207,8 +220,9 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/ranking/leaderboard') {
         const sParam = url.searchParams.get('season');
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
+        const mode = url.searchParams.get('mode') === 'doubles' ? 'doubles' : 'singles';
         const limit = Number(url.searchParams.get('limit')) || 50;
-        return reply(200, await getLeaderboard(d1, { season, viewerAccount: session?.account ?? null, limit, now }));
+        return reply(200, await getLeaderboard(d1, { season, mode, viewerAccount: session?.account ?? null, limit, now }));
       }
       if (url.pathname === '/api/friends' || url.pathname.startsWith('/api/friends/')) {
         if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
@@ -267,6 +281,7 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
         try {
           db.prepare('DELETE FROM friend_invites WHERE from_account=? OR to_account=?').run(id, id);
           db.prepare('DELETE FROM friendships WHERE requester=? OR addressee=?').run(id, id);
+          db.prepare('DELETE FROM ranking_mode_standing WHERE account=?').run(id);
           db.prepare('DELETE FROM ranking_standing WHERE account=?').run(id);
           db.prepare('DELETE FROM mission_log WHERE account=?').run(id);
           db.prepare('DELETE FROM owned_items WHERE account=?').run(id);

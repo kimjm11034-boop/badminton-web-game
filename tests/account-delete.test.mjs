@@ -61,6 +61,7 @@ test('account delete (Worker): rejects unauthenticated/wrong password/master and
   db.prepare('INSERT INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)').run(id1, 'RM123', 1, 5, now);
   db.prepare('INSERT INTO mission_log(account, ref, kind, won, margin, smash, perfect, at) VALUES(?,?,?,?,?,?,?,?)').run(id1, 'lesson:abc123', 'lesson', 0, 0, 0, 0, now);
   db.prepare('INSERT INTO ranking_standing(account, season, rank, points, wins, losses, best_tier, games, updated) VALUES(?,0,1,10,1,0,1,1,?)').run(id1, now);
+  db.prepare("INSERT INTO ranking_mode_standing(account, season, mode, rank, points, mmr, wins, losses, best_tier, games, updated) VALUES(?,0,'singles',1,10,1040,1,0,1,1,?)").run(id1, now);
   db.prepare("INSERT INTO friendships(requester, addressee, status, created, updated) VALUES(?,?,'accepted',?,?)").run(id1, id2, now, now);
   db.prepare('INSERT INTO friend_invites(id, from_account, to_account, room_code, doubles, created, expires) VALUES(?,?,?,?,?,?,?)').run('inv-del-1', id1, id2, 'ABC12', 0, now, now + 300000);
 
@@ -81,6 +82,7 @@ test('account delete (Worker): rejects unauthenticated/wrong password/master and
   assert.equal(db.prepare('SELECT count(*) AS n FROM friendships WHERE requester=? OR addressee=?').get(id1, id1).n, 0);
   assert.equal(db.prepare('SELECT count(*) AS n FROM friend_invites WHERE from_account=? OR to_account=?').get(id1, id1).n, 0);
   assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_standing WHERE account=?').get(id1).n, 0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_mode_standing WHERE account=?').get(id1).n, 0);
   assert.equal(db.prepare('SELECT count(*) AS n FROM gold_log WHERE account=?').get(id1).n, 0);
 
   // Former session cookie is now invalid (returns guest)

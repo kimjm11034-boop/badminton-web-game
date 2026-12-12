@@ -125,7 +125,7 @@ if(embeddedPark){
     const saved=JSON.parse(localStorage.getItem(STORE)||'{}');
     settings.touchLayout=saved.touchLayout||{};if(mobile)layoutTouch();
     for(const k of ['control','keys','mouseKeys'])if(saved[k]!=null)settings[k]=saved[k];
-    for(const [k,,lo,hi] of controls)if(Number.isFinite(saved[k])&&['volume','pace','sensitivity','swingLook'].includes(k))updateSettings(k,clamp(saved[k],lo,hi));
+    for(const [k,,lo,hi] of controls)if(Number.isFinite(saved[k])&&['volume','pace','serveWait','sensitivity','swingLook'].includes(k))updateSettings(k,clamp(saved[k],lo,hi));
     if($('control'))$('control').value=settings.control;controlLabels();keyPanel();$('guides').innerHTML=thirdGuide({mobile,keyboard:keyboardMode(),keys:keyLabels()});
    }catch{}
    if(e.data.type==='park-settings-advanced')panel('settings',returnToPause?'pause':null,true);
@@ -1051,7 +1051,7 @@ function placeParkLabels(pose){
   const side=court.project({x:p.x+.37,y:p.y,z:height});
   return {id:p.id,courtX:p.x,x:(1+chest.x)*50,y:(1-chest.y)*50,radius:Math.abs(side.x-chest.x)*50,visible:chest.visible};
  });
- parent.dispatchEvent(new parent.CustomEvent('park-player-anchors',{detail:{frame:frameElement,players,width:innerWidth,height:innerHeight}}));
+ parent.dispatchEvent(new parent.CustomEvent('park-player-anchors',{detail:{frame:frameElement,players,width:innerWidth,height:innerHeight,served:s.phase!=='serve'||s.rally>0||!!s.lastShot}}));
 }
 let lastParkUpdate=null;
 function reportCourt(){

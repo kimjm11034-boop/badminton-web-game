@@ -10,7 +10,23 @@ import {tiers, pointsFor, PROMOTE_POINTS, DEMOTE_TO, CARRY_MAX, rankedRecord} fr
 export const WIN_RATE = [1.5, 1.3, 1.15, 1, .9, .8, .7, .6];
 export const LOSS_RATE = [.5, .7, .85, 1, 1.1, 1.2, 1.35, 1.5];
 export const SHIELD_GAMES = 3;
+export const DEFAULT_MMR = 1000, MIN_MMR = 400, MAX_MMR = 3000;
 const top = tiers.length - 1, tenth = v => Math.round(v * 10) / 10;
+
+// MMR (2026-12-13): Elo-like skill rating per mode (singles / doubles) used for queue matchmaking and tie-breaking.
+export function applyMmr(mmr, won, margin) {
+  const cur = Number.isFinite(mmr) ? mmr : DEFAULT_MMR;
+  const m = Math.max(0, Math.min(21, Number.isFinite(margin) ? margin : 0));
+  const expected = 1 / (1 + 10 ** ((DEFAULT_MMR - cur) / 600));
+  // Mild damping against runaway inflation at very high MMR while keeping clear progression per win/loss.
+  const damp = won ? Math.max(0.55, 1.15 - expected * 0.6) : Math.max(0.65, 0.55 + expected * 0.6);
+  const step = won ? Math.round((22 + Math.min(12, m * 0.8)) * damp) : -Math.round((20 + Math.min(10, m * 0.6)) * damp);
+  return Math.max(MIN_MMR, Math.min(MAX_MMR, Math.round(cur + step)));
+}
+export function softResetMmr(mmr) {
+  const cur = Number.isFinite(mmr) ? mmr : DEFAULT_MMR;
+  return Math.max(MIN_MMR, Math.min(MAX_MMR, Math.round(DEFAULT_MMR + (cur - DEFAULT_MMR) * 0.75)));
+}
 
 // Points one tournament result moves at `rank`, with the parts the result card shows.
 export function ladderPoints(rank, won, margin) {
@@ -51,23 +67,68 @@ export const seasonName = n => n > 0 ? '시즌 ' + n : '프리시즌';
 
 // events: [{won, margin, at}] oldest first (no `at`: the preseason). `now` decides the current season.
 export function replayLadder(events, now = Date.now()) {
-  let s = {rank: 0, points: 0, shield: 0}, season = 0, peak = 0, last = null;
+  let s = {rank: 0, points: 0, shield: 0}, mmr = DEFAULT_MMR, season = 0, peak = 0, last = null;
   const seasons = new Map([[0, {season: 0, best: 0, games: 0}]]);
   const reach = n => {
     // Every season passed starts one tier lower; the tier it starts at counts as reached in it.
-    while (season < n) { season++; s = {rank: Math.max(0, s.rank - 1), points: 0, shield: 0}; seasons.set(season, {season, best: s.rank, games: 0}); }
+    while (season < n) { season++; s = {rank: Math.max(0, s.rank - 1), points: 0, shield: 0}; mmr = softResetMmr(mmr); seasons.set(season, {season, best: s.rank, games: 0}); }
   };
   for (const e of events) {
     reach(seasonOf(e.at ?? 0));
     s = applyLadder(s, e.won, e.margin); last = s.last;
+    mmr = applyMmr(mmr, !!e.won, e.margin);
     const r = seasons.get(season); r.games++; r.best = Math.max(r.best, s.rank); peak = Math.max(peak, s.rank);
   }
   reach(seasonOf(now));
   const cur = seasons.get(season), prev = seasons.get(season - 1);
   // seasonBest / lastSeasonBest: best tier this season and last season (`best` is the record's best win streak).
-  return {rank: s.rank, points: s.points, shield: s.shield, last, season, seasonBest: cur.best, lastSeasonBest: prev?.best ?? null,
+  return {rank: s.rank, points: s.points, shield: s.shield, mmr, last, season, seasonBest: cur.best, lastSeasonBest: prev?.best ?? null,
     rewardTier: Math.max(cur.best, prev?.best ?? 0), peak, history: [...seasons.values()].filter(h => h.games > 0),
     ...rankedRecord(events), games: events.length};
+}
+// 단식·복식 분리 랭킹 (2026-12-13):
+// - singles / doubles 각각 독립된 급수·포인트·MMR을 계산한다.
+// - 프로필 승/패/연승/최근 5경기는 단식+복식 합산(combined)을 유지하고,
+//   대표 공개 급수(로비 배지·상점 잠금·시즌 보상 기준)는 두 종목 중 더 높은 급수를 따른다.
+export function replaySplitLadder(events, now = Date.now()) {
+  const singlesEvents = [], doublesEvents = [];
+  for (const e of events) (e.doubles ? doublesEvents : singlesEvents).push(e);
+  const singles = replayLadder(singlesEvents, now);
+  const doubles = replayLadder(doublesEvents, now);
+  const pickDoubles = doubles.games > 0 && (
+    singles.games === 0 ||
+    doubles.rank > singles.rank ||
+    (doubles.rank === singles.rank && doubles.points > singles.points) ||
+    (doubles.rank === singles.rank && doubles.points === singles.points && doubles.mmr > singles.mmr)
+  );
+  const rep = pickDoubles ? doubles : singles;
+  const bySeason = new Map();
+  for (const h of [...singles.history, ...doubles.history]) {
+    const cur = bySeason.get(h.season);
+    if (!cur) bySeason.set(h.season, {season: h.season, best: h.best, games: h.games});
+    else { cur.best = Math.max(cur.best, h.best); cur.games += h.games; }
+  }
+  const history = [...bySeason.values()].sort((a, b) => a.season - b.season);
+  const lastSeasonBest = singles.lastSeasonBest === null && doubles.lastSeasonBest === null
+    ? null
+    : Math.max(singles.lastSeasonBest ?? 0, doubles.lastSeasonBest ?? 0);
+  return {
+    rank: rep.rank,
+    points: rep.points,
+    shield: rep.shield,
+    mmr: rep.mmr,
+    last: rep.last,
+    season: rep.season,
+    seasonBest: Math.max(singles.seasonBest, doubles.seasonBest),
+    lastSeasonBest,
+    rewardTier: Math.max(singles.rewardTier, doubles.rewardTier),
+    peak: Math.max(singles.peak, doubles.peak),
+    history,
+    ...rankedRecord(events),
+    games: events.length,
+    singles,
+    doubles,
+  };
 }
 // The smallest winning margin that promotes now (undefined: no single win does).
 export function ladderMarginToPromote(state) {

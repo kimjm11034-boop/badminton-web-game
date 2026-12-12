@@ -125,7 +125,7 @@ export class Room {
       if (this.exists && !this.over) return Response.json({error: 'busy'}, {status: 409});
       const b = await request.json();
       this.reset();
-      this.cfg = {code: /^[A-Z0-9]{5}$/.test(b.code || '') ? b.code : null, target: [11, 15, 21].includes(b.target) ? b.target : 21, doubles: !!b.doubles, quick: !!b.quick, need: Math.max(2, Math.min(4, Number(b.need) || 2))};
+      this.cfg = {code: /^[A-Z0-9]{5}$/.test(b.code || '') ? b.code : null, target: [11, 15, 21].includes(b.target) ? b.target : 21, doubles: !!b.doubles, quick: !!b.quick, need: Math.max(2, Math.min(4, Number(b.need) || 2)), seatPlan: Array.isArray(b.seatPlan) ? b.seatPlan : null};
       this.exists = true; this.created = Date.now(); await this.ctx.storage.put('cfg', this.cfg);
       this.setAlarm(IDLE_TTL_MS);
       return Response.json(this.info());
@@ -139,11 +139,15 @@ export class Room {
     }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', {status: 426});
     if (url.searchParams.has('resume')) return this.resume(url.searchParams.get('resume'));
-    const seat = this.order.find(s => !this.seats.has(s));
+    const joinName = decodeURIComponent(request.headers.get('X-Player-Name') || '게스트');
+    const joinAccount = Number(request.headers.get('X-Account')) || null;
+    const planKey = joinAccount ? 'a:' + joinAccount : 'n:' + joinName;
+    const planned = this.cfg.seatPlan?.find(e => e?.key === planKey && this.order.includes(e.seat) && !this.seats.has(e.seat))?.seat;
+    const seat = planned !== undefined ? planned : this.order.find(s => !this.seats.has(s));
     const pair = new WebSocketPair(), [client, ws] = Object.values(pair);
     ws.accept();
     if (seat === undefined || this.over || this.game || !this.exists) { ws.send(JSON.stringify({t: 'error', message: '방이 가득 찼거나 이미 시작한 경기입니다.'})); ws.close(4001, 'full'); return new Response(null, {status: 101, webSocket: client}); }
-    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), joined: (this.joins = (this.joins ?? 0) + 1), name: decodeURIComponent(request.headers.get('X-Player-Name') || '게스트'), account: Number(request.headers.get('X-Account')) || null,
+    const player = {ws, key: crypto.randomUUID(), seen: Date.now(), joined: (this.joins = (this.joins ?? 0) + 1), name: joinName, account: joinAccount,
       ready: this.cfg.quick && url.searchParams.get('ready')!=='manual', input: {x: 0, y: 0, boost: 1}};
     player.rank=Number(request.headers.get('X-Player-Rank'))||0;this.seats.set(seat, player);
     // 금화 상점 (12-09): what this account bought, so a racket or shoes it does not own cannot be brought into the game.
@@ -499,11 +503,10 @@ export class Room {
       const won = (seat >> 1) === winnerTeam ? 1 : 0;
       rows.push(this.env.DB.prepare('INSERT INTO online_results(room, account, won, score, at) VALUES(?,?,?,?,?)')
         .bind(this.ctx.id.toString(), p.account, won, score.join(':'), now));
-      // 랭킹 (12-11): tournament results go to ranking_log only (game/rules/ladder.js), not the single-play tier.
-      // A team-mate who stayed when their partner left is not marked down; the leaver is.
+      // 랭킹 (12-11, 12-13 단식/복식 분리): tournament results record doubles (0=singles, 1=doubles) in ranking_log.
       if (this.cfg.quick && (won || leftSeat == null || seat === leftSeat))
-        rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
-          .bind(p.account, this.ctx.id.toString(), won, margin, now));
+        rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at, doubles) VALUES(?,?,?,?,?,?)')
+          .bind(p.account, this.ctx.id.toString(), won, margin, now, this.cfg.doubles ? 1 : 0));
       // 미션 (12-12): count finished games for players who stayed (not leavers).
       // Friend rooms require either a natural finish or at least 5 total points so instant-leave cannot farm friend3.
       const playedEnough = this.cfg.quick || leftSeat == null || (score[0] + score[1]) >= 5;
@@ -566,8 +569,8 @@ export class Room {
     if (!p?.account || !this.env.DB) return;
     const now = Date.now(), score = this.game?.s?.score ?? [0, 0], id = this.ctx.id.toString();
     const rows = [this.env.DB.prepare('INSERT INTO online_results(room, account, won, score, at) VALUES(?,?,?,?,?)').bind(id, p.account, 0, score.join(':'), now)];
-    if (this.cfg.quick) rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
-      .bind(p.account, id, 0, this.cfg.target, now));
+    if (this.cfg.quick) rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at, doubles) VALUES(?,?,?,?,?,?)')
+      .bind(p.account, id, 0, this.cfg.target, now, this.cfg.doubles ? 1 : 0));
     try { await this.env.DB.batch(rows); } catch (e) { console.error('room leaver:', e.message); }
     if (this.cfg.quick) {
       try {

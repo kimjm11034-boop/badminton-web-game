@@ -56,8 +56,9 @@ export default {
         const viewer = await sessionAccount(env, request);
         const sParam = url.searchParams.get('season');
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
+        const mode = url.searchParams.get('mode') === 'doubles' ? 'doubles' : 'singles';
         const limit = Number(url.searchParams.get('limit')) || 50;
-        const board = await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit});
+        const board = await getLeaderboard(env.DB, {season, mode, viewerAccount: viewer?.id ?? null, limit});
         return json(200, {...board, updates: wsBase(request.url) + '/ws/ranking'});
       }
       if (path === '/ws/ranking' && request.method === 'GET') {
@@ -175,7 +176,17 @@ export default {
         if (!allowedOrigin(env, request)) return new Response('forbidden origin', {status: 403});
         const t = await readTicket(env, url.searchParams.get('t'));
         if (!t || t.code !== 'QUEUE') return new Response('bad ticket', {status: 401});
+        const mode = url.searchParams.get('mode') === 'doubles' ? 'doubles' : 'singles';
         const headers = new Headers(request.headers); headers.set('X-Player-Name', encodeURIComponent(t.name)); headers.set('X-Account', t.account || ''); headers.set('X-WS-Base', wsBase(request.url));
+        if (t.account) {
+          const r = await ladder(env, t.account);
+          const ms = mode === 'doubles' ? r.doubles : r.singles;
+          headers.set('X-Player-Mmr', String(ms?.mmr ?? 1000));
+          headers.set('X-Player-Rank', String(ms?.rank ?? 0));
+        } else {
+          headers.set('X-Player-Mmr', '1000');
+          headers.set('X-Player-Rank', '0');
+        }
         return env.QUEUE.get(env.QUEUE.idFromName(url.searchParams.get('target')==='15'?'park-15':'global'), DO_APAC).fetch(new Request(request, {headers}));
       }
       const m = path.match(/^\/ws\/room\/([A-Z0-9]{5})$/);

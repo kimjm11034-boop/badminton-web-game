@@ -630,7 +630,7 @@ sequenceDiagram
 |---|---|---|
 | `GET /api/health` | | `{ok, service, at, ms, checks:{secret, db, queue}}` Readiness 점검(D1 `SELECT 1`·Queue DO·`TICKET_SECRET` 유무, 정상 `200` / 장애 `503`). 5xx 발생 시 선택 시크릿 `ALERT_WEBHOOK_URL`로 5분 쿨다운 비동기 알림 전송 |
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트(방이 시작·종료·120초마다 보고, 300초 지나면 제외) |
-| `GET /api/ranking/leaderboard` | `?season=&limit=50`, 선택 쿠키 | 시즌별 대회 랭킹, 로그인 본인 순위, 선수별 카드 꾸미기, Worker의 구독 주소 `updates`를 반환한다. 마스터는 순위 외로 표시한다. |
+| `GET /api/ranking/leaderboard` | `?season=&mode=singles\|doubles&limit=50`, 선택 쿠키 | 시즌·종목별(단식/복식) 대회 랭킹(MMR 포함), 로그인 본인 순위, 선수별 카드 꾸미기, Worker의 구독 주소 `updates`를 반환한다. 마스터는 순위 외로 표시한다. |
 | `GET /ws/ranking` | WebSocket 업그레이드 | 랭킹 화면을 연 동안 `RankingFeed`에 연결한다. 대회 결과나 복식 중도 이탈로 순위표를 갱신하면 서버가 `changed`를 보내고, 각 화면이 자기 세션으로 순위표와 단상 목걸이를 다시 읽는다. 재연결·화면 복귀 때도 재조회한다. 15초 재조회는 연결 장애와 프로필 변경을 보완한다. |
 | `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목)·`missions`(일일·주간 미션 보드). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
@@ -682,14 +682,15 @@ sequenceDiagram
 | `player_data` | account, data(JSON), updated | 설정·장비 | 0001 |
 | `online_results` | room, account, won, score, at | 온라인 전적 | 0001 |
 | `ranked_log` | account, match, rank, won, at, margin | 싱글 급수 기록(싱글 정규전 `match`=경기 id). 12-11에 예전 대회 출전 행(`tour:…`)은 지움. 색인 `ranked_log_owner_at(account, at)` | 0002, 0003, 0009, 0010 |
-| `ranking_log` | account, room, won, margin, at | 랭킹 급수 기록(대회 출전, 방마다 한 줄) | 0009 |
+| `ranking_log` | account, room, won, margin, at, doubles | 랭킹 급수 기록(대회 출전, 방마다 한 줄. `doubles` 0=단식/1=복식, 색인 `ranking_log_account_mode`) | 0009, 0014 |
 | `ranked_standing` | account, rank, points, last, wins, losses, best, streak, recent, legacy, logs, last_at, last_rowid | 싱글 급수 누적 스냅샷(캐시, 지워도 다시 만들어짐). 트리거 6개가 오래된 기록이 바뀌면 지움 | 0010 |
 | `play_entries` | account, match | 신청서 번호(실제 시작한 경기) | 0004 |
 | `active_games` | account, code, at | 계정별 진행 중 온라인 경기(다른 기기 재접속) | 0007 |
 | `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, mission, buy, rename | 0008 |
 | `owned_items` | account, item, at | 금화로 산 품목 | 0008 |
 | `mission_log` | account, ref, kind, won, margin, smash, perfect, at, `PRIMARY KEY(account, ref)` | 일일·주간 미션 진행 기록(single·tour·friend·lesson). 색인 `mission_log_at(account, at)` | 0011 |
-| `ranking_standing` | account, season, rank, points, wins, losses, best_tier, games, updated, `PRIMARY KEY(account, season)` | 대회 랭킹 리더보드 물질화 테이블(CQRS Read Model). `Room.finish`·`recordLeaver` 실시간 갱신 + 기존 `ranking_log` 지연 동기화. 색인 `ranking_standing_board` | 0012 |
+| `ranking_standing` | account, season, rank, points, wins, losses, best_tier, games, updated, `PRIMARY KEY(account, season)` | 레거시 호환 대회 랭킹 물질화 테이블(Expand-Contract 유지) | 0012 |
+| `ranking_mode_standing` | account, season, mode(`singles`/`doubles`), rank, points, mmr, wins, losses, best_tier, games, updated, `PRIMARY KEY(account, season, mode)` | 단식·복식 분리 대회 랭킹 및 MMR 물질화 테이블(CQRS Read Model). `Room.finish`·`recordLeaver` 실시간 갱신 + 기존 `ranking_log` 지연 동기화. 색인 `ranking_mode_standing_board` | 0014 |
 | `friendships` | requester, addressee, status(`pending`/`accepted`), created, updated, `PRIMARY KEY(requester, addressee)` | 양방향 친구 관계 및 친구 요청. 최대 100명, 상호 요청 자동 수락. 색인 `friendships_addressee`, `friendships_requester` | 0013 |
 | `friend_invites` | id, from_account, to_account, room_code, doubles, created, expires | 공원 다중 채널(`main`..`main-16`)·다른 화면 간에도 전달되는 5분 TTL 1클릭 대전 초대. 재초대 시 최신 방 코드로 교체 | 0013 |
 
@@ -705,6 +706,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-13 | Antigravity | 단식·복식 분리 대회 랭킹·MMR 매칭 + 서브 배너 즉시 숨김 + 상대 서브 시작 시간 설정(PC·모바일 공통): D1 `0014_ranking_modes.sql`(`ranking_log.doubles`, `ranking_mode_standing`), `game/rules/ladder.js`(`replaySplitLadder` 단식/복식 독립 급수·포인트·MMR, 프로필 전적 합산 유지), `server/src/queue.js`(대기 시간 확장 MMR 창 + 복식 4인 `(p0+p3) vs (p1+p2)` 팀 밸런스 `seatPlan`), `server/src/leaderboard.js`·`lobby/accounts.mjs`(`?mode=singles\|doubles`), 랭킹 헤더 `[프리시즌 ▼][단식\|복식]` 토글, `match.js`·`park.js` 서브 개시 시 선수 배너 160ms 즉시 페이드아웃 및 설정→게임 `상대 서브 시작 시간`(1.0~6.0초, 0.5초 단위) 슬라이더 추가, `tests/ranking-mmr.test.mjs`·E2E 검증 확장 |
 | 2026-12-13 | Codex | 대회 순위 변경을 열린 PC·모바일 랭킹 화면에 푸시한다. Worker에 `RANKING_FEED` 바인딩과 DO 마이그레이션 v5를 추가했다. 갱신 중 목록 스크롤을 보존하고 단상 명패가 선수 발에 가려지던 배치를 조정했다. |
 | 2026-12-12 | Antigravity | 트랙 D(Play 스토어 정식 오픈 준비): 인앱 계정 삭제(`POST /api/account/delete`, 비밀번호 재확인·마스터 보호·전 16개 테이블 원자적 삭제, 프로필 `계정 삭제` UI) 구현, `privacy/index.html`·`delete-account/index.html` 전체 데이터(`0001..0013`) 기준 최신화, Capacitor 앱 ID를 기존 Play Console 비공개 테스트 패키지(`app.shuttlepark.game` / `.test`)로 정렬, 모바일 뒤로가기 `.invite-banner` 닫기 보강, `tests/account-delete.test.mjs`·E2E 삭제 시나리오·`docs/PLAY_STORE_RELEASE.md` 추가 |
 | 2026-12-12 | Antigravity | 트랙 F-3(친구·알림·1클릭 크로스채널 대전 초대) 및 트랙 F-2(2027-01-01 KST 시즌 1 전환 리허설): D1 `0013_friends.sql`(`friendships`, `friend_invites`), `server/src/friends.js`, `/api/friends*`(검색·요청·수락/거절·삭제·5분 TTL 대전 초대·알림 정리, Worker+로컬 서버 동등성 + `Limiter` DO Rate Limit), PC/모바일 친구·알림 모달·설정 알림 배지·로비 1클릭 초대 배너·친구 방 내 바로 초대 버튼, `tests/friends.test.mjs`, `tests/season-rehearsal.test.mjs`, E2E 친구·초대 시나리오 확장 |
