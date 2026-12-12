@@ -3,9 +3,9 @@ import {ready,user,currentStanding,currentRanking,refreshStanding,accountPanel,g
 import {queueSync} from './sync.js';
 import {initSeason, destArt} from './park-season.js';
 import {showMatchLoading, hideMatchLoading} from './park-vs.js';
-import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, RENAME_TICKET} from '/game/rules/gear.js';
+import {RACKETS, SHOES, UNIFORMS, COSTUMES, GRIP_COLORS, RACKET_STATS, SHOE_STATS, BANNER_LOOKS, PROFILE_LOOKS, SMASH_EFFECTS, RENAME_TICKET} from '/game/rules/gear.js';
 import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickname.js';
-import {catalogItem, ownsItem} from '/game/rules/gold.js';
+import {catalogItem, ownsItem, benefitUnlocked} from '/game/rules/gold.js';
 import {missionBoard} from '/game/rules/missions.js';
 import {tiers,pointsFor} from '/game/rules/ranks.js';
 import {ladderPoints,ladderMarginToPromote,seasonName,seasonOf} from '/game/rules/ladder.js';
@@ -16,7 +16,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ───────── 계정과 게스트 전적 ───────── */
-const defaultEquip = {racket:'starter',shoes:'basic',uniform:'basic',grip:GRIP_COLORS[0],head:null,face:null,banner:'basic',card:'basic'};
+const defaultEquip = {racket:'starter',shoes:'basic',uniform:'basic',grip:GRIP_COLORS[0],head:null,face:null,banner:'basic',card:'basic',smash:'arcade'};
 // 12-11 (user): me.tier / me.points are the public ranking tier (tournament games; profile, banners, park, rooms).
 // me.single is the single-play tier (AI games), only used where the player picks AI games. Guests have no ranking
 // (me.ranked = false, shown as 손님).
@@ -27,7 +27,7 @@ function restoreProfile(){
   me.single={rank:standing.rank??0,points:standing.points??0};
   me.ranked=!!ranking; me.tier=ranking?.rank??0; me.points=ranking?.points??0; me.shield=ranking?.shield??0;
   try { me.equip={...defaultEquip,...JSON.parse(localStorage.getItem('astra-equipment')||'{}')}; } catch {}
-  for (const [slot,list] of [['racket',RACKETS],['shoes',SHOES],['uniform',UNIFORMS],['banner',BANNER_LOOKS],['card',PROFILE_LOOKS]]) {
+  for (const [slot,list] of [['racket',RACKETS],['shoes',SHOES],['uniform',UNIFORMS],['banner',BANNER_LOOKS],['card',PROFILE_LOOKS],['smash',SMASH_EFFECTS]]) {
     if (!list.some(item=>item.id===me.equip[slot])) me.equip[slot]=defaultEquip[slot];
   }
   // The player card's record is the tournament record too.
@@ -793,10 +793,23 @@ const svgCostume = id => ({
   sunglasses: '<path d="M18 42h28c0 14-4 20-14 20s-14-8-14-20zM54 42h28c0 14-4 20-14 20s-14-8-14-20z" fill="#111"/><path d="M46 46h8" stroke="#111" stroke-width="4"/>',
   goggles: '<rect x="16" y="38" width="68" height="24" rx="12" fill="#3fe0e0" stroke="#1c6d7a" stroke-width="4"/><path d="M50 40v20" stroke="#1c6d7a" stroke-width="3"/>',
 }[id] ?? '');
+const svgSmashFx = (id, accent) => ({
+  arcade: '<g><circle cx="50" cy="45" r="26" fill="none" stroke="#ff4f87" stroke-width="3.5" opacity=".85"/><circle cx="50" cy="45" r="19" fill="none" stroke="#fbbf24" stroke-width="4"/><polygon points="50,11 56,37 82,45 56,53 50,79 44,53 18,45 44,37" fill="#fff8d6" stroke="#fbbf24" stroke-width="2"/><polygon points="50,22 54,41 72,45 54,49 50,68 46,49 28,45 46,41" fill="#fff"/></g>',
+  sonic:  '<g><ellipse cx="50" cy="45" rx="34" ry="18" fill="none" stroke="#5eead4" stroke-width="3" opacity=".8"/><ellipse cx="50" cy="45" rx="22" ry="11" fill="none" stroke="#fff" stroke-width="3.2"/><path d="M18 58 Q46 22 82 32" fill="none" stroke="#99f6e4" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="45" r="5" fill="#fff"/></g>',
+  comic:  '<g><polygon points="50,12 58,28 76,20 68,38 86,46 68,54 74,72 56,64 48,80 40,64 22,70 30,52 14,44 32,36 26,18 44,28" fill="#fef08a" stroke="#111827" stroke-width="3.5"/><text x="50" y="50" text-anchor="middle" font-size="13" font-weight="900" font-style="italic" fill="#111827">SMASH!</text></g>',
+  paint:  '<g><circle cx="48" cy="46" r="22" fill="#ff3b7f"/><circle cx="64" cy="36" r="12" fill="#fde047"/><circle cx="32" cy="34" r="9" fill="#38bdf8"/><circle cx="24" cy="56" r="6" fill="#ff3b7f"/><circle cx="76" cy="58" r="7" fill="#38bdf8"/><circle cx="58" cy="68" r="5" fill="#fde047"/></g>',
+  volt:   '<g><circle cx="50" cy="45" r="26" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="6 4"/><polygon points="56,12 30,48 48,48 42,78 72,40 53,40" fill="#fef08a" stroke="#0284c7" stroke-width="3" stroke-linejoin="round"/></g>',
+  prism:  '<g><polygon points="50,12 72,45 50,78 28,45" fill="#a5f3fc" stroke="#fff" stroke-width="2.5"/><polygon points="50,12 72,45 50,45" fill="#f0abfc" opacity=".75"/><polygon points="50,45 72,45 50,78" fill="#fde68a" opacity=".75"/><polygon points="22,26 28,34 22,42 16,34" fill="#fff"/><polygon points="80,54 85,61 80,68 75,61" fill="#a5f3fc"/></g>',
+  laser:  '<g><polygon points="50,15 76,30 76,60 50,75 24,60 24,30" fill="none" stroke="#22d3ee" stroke-width="3.5"/><polygon points="50,24 68,34 68,56 50,66 32,56 32,34" fill="none" stroke="#e879f9" stroke-width="2.8"/><line x1="12" y1="68" x2="88" y2="22" stroke="#e879f9" stroke-width="8" stroke-linecap="round" opacity=".7"/><line x1="12" y1="68" x2="88" y2="22" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>',
+  ink:    '<g><circle cx="50" cy="45" r="24" fill="none" stroke="#111827" stroke-width="4.5"/><path d="M16 64 Q48 24 86 24 Q52 48 16 64 Z" fill="#111827" stroke="#e11d48" stroke-width="2.5"/><path d="M26 56 Q50 36 74 30" fill="none" stroke="#fde047" stroke-width="2.5" stroke-linecap="round"/><circle cx="74" cy="60" r="4" fill="#111827"/><circle cx="24" cy="28" r="3.5" fill="#e11d48"/></g>',
+  blaze:  '<g><circle cx="50" cy="48" r="25" fill="#ef4444" opacity=".28"/><path d="M50 12 C64 28 74 40 70 58 C67 70 59 76 50 76 C37 76 28 66 30 52 C32 38 42 30 50 12 Z" fill="#f97316" stroke="#b91c1c" stroke-width="2.5"/><path d="M50 30 C58 42 62 50 58 62 C55 68 52 70 50 70 C43 70 39 63 41 53 C43 45 47 38 50 30 Z" fill="#fde047"/></g>',
+  meteor: '<g><circle cx="50" cy="45" r="28" fill="none" stroke="#a855f7" stroke-width="3" opacity=".55"/><circle cx="50" cy="45" r="19" fill="none" stroke="#fde047" stroke-width="2.5"/><circle cx="34" cy="54" r="9" fill="#c084fc" opacity=".45"/><circle cx="44" cy="48" r="10" fill="#a855f7" opacity=".72"/><circle cx="56" cy="41" r="11" fill="#fff" stroke="#a855f7" stroke-width="3"/></g>',
+}[id] ?? `<circle cx="50" cy="45" r="22" fill="${accent}"/>`);
 // 상점 (12-04 2차): 왼쪽은 내 캐릭터 3D, 오른쪽은 라켓·옷·신발 칸. 고르면 캐릭터가 바로 바뀐다.
 let shopTab = 'racket', shopSub = 'racket', avatar = null, fitting = {}, pendingBuy = null, buying = false;
 // 12-06 (user): a fourth tab, 기타 - banner looks, the nickname change ticket and profile card looks.
-const SHOP_TABS = [['racket', '라켓', [['racket', '라켓'], ['grip', '그립 색']]], ['wear', '옷', [['uniform', '유니폼'], ['costume', '모자 · 안경']]], ['shoes', '신발', [['shoes', '신발']]],
+// 12-13 (user): 스매시 연출 (PERFECT 스매시 발동, 아케이드 펀치 기본 무료 + 나머지는 금화 또는 급수 혜택).
+const SHOP_TABS = [['racket', '라켓', [['racket', '라켓'], ['grip', '그립 색'], ['smash', '스매시 연출']]], ['wear', '옷', [['uniform', '유니폼'], ['costume', '모자 · 안경']]], ['shoes', '신발', [['shoes', '신발']]],
   ['etc', '기타', [['banner', '배너 꾸미기'], ['rename', '닉네임 변경권'], ['card', '프로필 꾸미기']]]];
 const lookClass = (prefix, id) => id && id !== 'basic' ? prefix + id : '';
 function setLook(el, prefix, id) { for (const c of [...el.classList]) if (c.startsWith(prefix)) el.classList.remove(c); if (lookClass(prefix, id)) el.classList.add(lookClass(prefix, id)); }
@@ -854,14 +867,26 @@ function renderShop() {
   const panel = $('shop-panel'), tab = SHOP_TABS.find(t => t[0] === shopTab);
   if (!tab[2].some(x => x[0] === shopSub)) shopSub = tab[2][0][0];
   const statBars = (stats, defs) => `<div class="stats">${defs.map(([k, n]) => `<span class="stat">${n}<i style="--v:${stats[k]}%"></i></span>`).join('')}</div>`;
-  // 금화 (12-09): owned items (user.owned from the server, free starters, everything for a master) show 보유; the rest
-  // show their price, or the tier they need.
-  const owns = key => ownsItem(user?.owned, key, !!user?.master);
-  const price = (it, key) => `<span class="price">${key ? owns(key) ? '<em>보유</em>' : (it.minTier ?? 0) > me.tier ? '🔒 ' + tierName(it.minTier) + '부터' : '🪙 ' + it.price.toLocaleString() : user?.master ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
+  // 금화 (12-09): owned items (user.owned from the server, free starters, tier-benefit unlocks, everything for a master)
+  // show 보유 or 혜택; the rest show their price, or the tier they need.
+  const peakTier = Math.max(me.tier, me.best ?? 0, user?.ranking?.peak ?? 0);
+  const owns = key => ownsItem(user?.owned, key, !!user?.master, peakTier);
+  const price = (it, key) => {
+    if (!key) return `<span class="price">${user?.master ? '<em>보유</em>' : '🪙 ' + it.price.toLocaleString()}<span>${it.type ?? ''}</span></span>`;
+    if (owns(key)) {
+      const viaBenefit = !user?.master && !user?.owned?.includes(key) && benefitUnlocked(key, peakTier);
+      return `<span class="price">${viaBenefit ? '<em class="benefit">🎁 ' + tierName(it.unlockTier) + ' 혜택</em>' : '<em>' + (it.price === 0 && !it.benefitOnly ? '기본 보유' : '보유') + '</em>'}<span>${it.type ?? ''}</span></span>`;
+    }
+    if (it.benefitOnly) return `<span class="price"><em class="benefit-lock">🔒 ${tierName(it.unlockTier)} 혜택</em><span>전용</span></span>`;
+    if ((it.minTier ?? 0) > peakTier) return `<span class="price">🔒 ${tierName(it.minTier)}부터<span>${it.type ?? ''}</span></span>`;
+    const sub = it.unlockTier ? tierName(it.unlockTier) + ' 무료 혜택' : (it.type ?? '');
+    return `<span class="price">🪙 ${it.price.toLocaleString()}<span>${sub}</span></span>`;
+  };
   const cur = RACKETS.find(r => r.id === me.equip.racket);
   let body = '';
   if (shopSub === 'racket') body = `<div class="items">${RACKETS.map(r => `<button class="item${me.equip.racket === r.id ? ' equipped' : ''}" data-eq="racket:${r.id}"><span class="pic rk">${svgRacket(r.frame, r.accent, fitting.grip)}</span><strong>${r.name}</strong>${statBars(r.stats, RACKET_STATS)}${price(r, 'racket:' + r.id)}</button>`).join('')}</div>`;
   if (shopSub === 'grip') body = `<div class="swatches">${GRIP_COLORS.map(c => `<button style="background:${c}" aria-label="그립 ${c}" aria-pressed="${me.equip.grip === c}" data-grip="${c}"></button>`).join('')}</div><p class="shop-note">${cur.name}에 감는 그립 색입니다. 디자인만 바뀝니다. 첫 색은 무료, 다른 색은 🪙 ${catalogItem('grip:' + GRIP_COLORS[1]).price}입니다.</p>`;
+  if (shopSub === 'smash') body = `<div class="items">${SMASH_EFFECTS.map(fx => `<button class="item${me.equip.smash === fx.id ? ' equipped' : ''}" data-eq="smash:${fx.id}"><span class="pic smash-pic" style="--fx:${fx.accent}"><svg viewBox="0 0 100 90">${svgSmashFx(fx.id, fx.accent)}</svg></span><strong>${fx.name}</strong><small>${fx.note}</small>${price(fx, 'smash:' + fx.id)}</button>`).join('')}</div><p class="shop-note">경기에서 <b>PERFECT 스매시</b>를 때릴 때 발동합니다. 아케이드 펀치는 기본 무료이며, 상점 5종(등급 1~3)은 금화로 구매하고 4종은 A조·자강조·실업·국가대표 달성 전용 혜택으로 자동 해금됩니다.</p>`;
   if (shopSub === 'shoes') body = `<div class="items">${SHOES.map(x => `<button class="item${me.equip.shoes === x.id ? ' equipped' : ''}" data-eq="shoes:${x.id}"><span class="pic">${svgShoe(x.color, x.accent)}</span><strong>${x.name}</strong><small>${x.type}</small>${statBars(x.stats, SHOE_STATS)}${price(x, 'shoes:' + x.id)}</button>`).join('')}</div>`;
   if (shopSub === 'uniform') body = `<div class="items">${UNIFORMS.map(u => `<button class="item${me.equip.uniform === u.id ? ' equipped' : ''}" data-eq="uniform:${u.id}"><span class="pic">${svgShirt(u.jersey, u.trim, u.shorts)}</span><strong>${u.name}</strong><small>디자인만 바뀝니다</small>${price(u, 'uniform:' + u.id)}</button>`).join('')}</div>`;
   if (shopSub === 'banner') body = `<div class="items">${BANNER_LOOKS.map(b => `<button class="item${me.equip.banner === b.id ? ' equipped' : ''}" data-eq="banner:${b.id}"><span class="pic"><span class="mini-banner ${lookClass('bdeco-', b.id)}"><b>${esc(me.name)}</b><i>/</i><span class="tier-fx" data-tier="${me.tier}">${myTierName()}</span></span></span><strong>${b.name}</strong><small>${b.note}</small>${price(b, 'banner:' + b.id)}</button>`).join('')}</div><p class="shop-note">경기 시작 때 보이는 내 배너에 적용됩니다.</p>`;
@@ -885,7 +910,7 @@ function renderShop() {
     pendingBuy=!owned&&fitting[slot]!==null?{slot,id,label,key:slot+':'+id}:null;
     const scroll=panel.querySelector('.items')?.scrollTop||0;
     renderShop();if(panel.querySelector('.items'))panel.querySelector('.items').scrollTop=scroll;
-    avatar?.update(fitting);toast((owned?'장착 · ':'미리보기 · ')+label,1400);
+    avatar?.update(fitting);if(slot==='smash')avatar?.previewSmash?.(id);toast((owned?'장착 · ':'미리보기 · ')+label,1400);
   }
   for(const it of panel.querySelectorAll('[data-eq]')){
     const [slot,id]=it.dataset.eq.split(':');
@@ -911,10 +936,16 @@ function renderShop() {
 // 금화 (12-09): the bar under the shelf for the item being previewed - buy, log in first, or why it cannot be bought yet.
 function buyBar(){
   if(!pendingBuy)return '';
-  const it=catalogItem(pendingBuy.key);if(!it||ownsItem(user?.owned,it.item,!!user?.master)){pendingBuy=null;return '';}
-  const coins=user?.coins??0,short=it.price-coins,locked=it.minTier>me.tier;
+  const peakTier=Math.max(me.tier,me.best??0,user?.ranking?.peak??0);
+  const it=catalogItem(pendingBuy.key);if(!it||ownsItem(user?.owned,it.item,!!user?.master,peakTier)){pendingBuy=null;return '';}
+  if(it.benefitOnly){
+    const need=tierName(it.unlockTier);
+    return `<div class="buy-bar"><span><b>${esc(pendingBuy.label)}</b><small>🎁 ${need} 달성 시 자동 해금 · 미리보기 중</small></span><button type="button" disabled>${need} 혜택 전용</button></div>`;
+  }
+  const coins=user?.coins??0,short=it.price-coins,locked=it.minTier>peakTier;
   const label=!user?'로그인 후 구매':locked?tierName(it.minTier)+'부터 구매':short>0?short.toLocaleString()+'금화 부족':buying?'구매 중…':'구매';
-  return `<div class="buy-bar"><span><b>${esc(pendingBuy.label)}</b><small>🪙 ${it.price.toLocaleString()} · 지금 미리보기 중</small></span><button type="button" data-buy ${user&&(locked||short>0||buying)?'disabled':''}>${label}</button></div>`;
+  const note=it.unlockTier?`🪙 ${it.price.toLocaleString()} · 또는 ${tierName(it.unlockTier)} 달성 무료 혜택`:`🪙 ${it.price.toLocaleString()} · 지금 미리보기 중`;
+  return `<div class="buy-bar"><span><b>${esc(pendingBuy.label)}</b><small>${note}</small></span><button type="button" data-buy ${user&&(locked||short>0||buying)?'disabled':''}>${label}</button></div>`;
 }
 async function buyItem(){
   const want=pendingBuy;if(!want||buying)return;buying=true;renderShop();

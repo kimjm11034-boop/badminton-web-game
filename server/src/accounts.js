@@ -276,7 +276,7 @@ export async function handleAccount(request, env, action, ctx = null) {
       if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
       const {item} = (await readJson(request)) ?? {};
       const owner = await env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(session.account).first();
-      if (!isMaster(owner?.name)) await buy(env.DB, session.account, item, (await ladder(env, session.account)).rank, now);
+      if (!isMaster(owner?.name)) { const r = await ladder(env, session.account); await buy(env.DB, session.account, item, Math.max(r.rank ?? 0, r.peak ?? 0), now); }
       return json(200, {user: await profile(env, session.account)});
     }
     if (action === 'nickname') {

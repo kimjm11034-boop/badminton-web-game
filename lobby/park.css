@@ -299,6 +299,9 @@ button.dash-card:hover{transform:translateY(-3px);border-color:rgba(255,207,115,
 .item .stat i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:linear-gradient(90deg,#e8a43a,#e2463f);border-radius:inherit}
 .item .price{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800}
 .item .price em{font-style:normal;color:#2fb67c}
+.item .price em.benefit{color:#b45309}
+.item .price em.benefit-lock{color:#7c3aed}
+.item .pic.smash-pic{background:radial-gradient(circle at 50% 48%,color-mix(in srgb,var(--fx,#fbbf24) 24%,#141f2d),#0f1724)}
 .swatches{display:flex;flex-wrap:wrap;gap:8px;padding:6px 20px 24px}
 .swatches button{width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 3px rgba(0,0,0,.15),0 4px 10px rgba(0,0,0,.3);transition:transform .2s var(--spring)}
 .swatches button[aria-pressed=true]{box-shadow:0 0 0 3px #fff,0 0 0 6px #2fb67c}

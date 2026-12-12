@@ -3,7 +3,7 @@
 //   Earned in single play against the AI (singles and doubles) and in tournament games (quick match, singles and
 //   doubles). Friend rooms, AI practice and hand-fed lessons pay nothing.
 //   One game = a base + a score bonus, times the player's tier rate. Tournament games also weigh the tier gap.
-import {RACKETS, SHOES, UNIFORMS, COSTUMES, BANNER_LOOKS, PROFILE_LOOKS, GRIP_COLORS, GRIP_PRICE, RENAME_TICKET} from './gear.js';
+import {RACKETS, SHOES, UNIFORMS, COSTUMES, BANNER_LOOKS, PROFILE_LOOKS, SMASH_EFFECTS, GRIP_COLORS, GRIP_PRICE, RENAME_TICKET} from './gear.js';
 
 export const TIER_RATE = [1, 1.1, 1.2, 1.3, 1.45, 1.6, 1.8, 2];
 // 12-11 (user, confirmed later the same day): tier benefits on - promotion gifts (once per account, by the highest
@@ -71,13 +71,27 @@ export function monthStart(now = Date.now(), back = 0) {
 }
 export const monthKey = start => new Date(start + KST).toISOString().slice(0, 7);
 
-// What can be bought: "kind:id" -> {price, minTier}. Free and starter items are owned by everyone.
+// What can be bought: "kind:id" -> {price, minTier[, unlockTier]}. Free starters and benefit-unlocked items are owned.
 export function catalogItem(item) {
   const [kind, ...rest] = String(item ?? '').split(':'), id = rest.join(':');
-  const list = {racket: RACKETS, shoes: SHOES, uniform: UNIFORMS, banner: BANNER_LOOKS, card: PROFILE_LOOKS, head: COSTUMES, face: COSTUMES}[kind];
+  const list = {racket: RACKETS, shoes: SHOES, uniform: UNIFORMS, banner: BANNER_LOOKS, card: PROFILE_LOOKS, smash: SMASH_EFFECTS, head: COSTUMES, face: COSTUMES}[kind];
   if (kind === 'grip') return GRIP_COLORS.includes(id) ? {item: 'grip:' + id, price: id === GRIP_COLORS[0] ? 0 : GRIP_PRICE, minTier: 0} : null;
   if (kind === 'rename') return {item: 'rename', price: RENAME_TICKET.price, minTier: 0, consumable: true};
   const it = list?.find(x => x.id === id && (kind !== 'head' && kind !== 'face' || x.slot === kind));
-  return it ? {item: kind + ':' + id, price: it.owned ? 0 : it.price ?? 0, minTier: it.minTier ?? 0} : null;
+  if (!it) return null;
+  const entry = {item: kind + ':' + id, price: it.owned ? 0 : it.price ?? 0, minTier: it.minTier ?? 0};
+  if (it.unlockTier > 0) entry.unlockTier = it.unlockTier;
+  if (it.benefitOnly) entry.benefitOnly = true;
+  return entry;
 }
-export const ownsItem = (owned, item, master = false) => master || catalogItem(item)?.price === 0 || !!owned?.includes(item);
+export const benefitUnlocked = (item, rank = 0) => {
+  const it = catalogItem(item);
+  return Boolean(it && it.unlockTier > 0 && rank >= it.unlockTier);
+};
+export function ownsItem(owned, item, master = false, rank = 0) {
+  if (master) return true;
+  const it = catalogItem(item);
+  if (!it) return false;
+  if (it.benefitOnly) return Boolean(it.unlockTier > 0 && rank >= it.unlockTier);
+  return it.price === 0 || benefitUnlocked(item, rank) || !!owned?.includes(item);
+}

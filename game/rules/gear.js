@@ -88,3 +88,23 @@ export const PROFILE_LOOKS = [
   look('galaxy', '별빛 카드', 1200, '밤하늘 별이 반짝입니다'), look('flame', '불꽃 오라', 1500, '붉은 오라가 타오릅니다'),
 ];
 export const RENAME_TICKET = {id: 'rename', name: '닉네임 변경권', price: 1000};
+
+// 스매시 연출 (user 12-13): PERFECT 스매시 타격 시 발동.
+// - 기본 무료(1종): 아케이드 펀치
+// - 상점 금화 판매(5종): 등급 1 (1,200) · 등급 2 (2,000) · 등급 3 (3,200)
+// - 랭킹 급수 달성 전용 혜택(4종 · 구매 불가): A조(블레이즈) · 자강조(하이볼트) · 실업 선수(잔상 메테오) · 국가대표(수묵 일섬)
+const smashFx = (id, name, price, accent, hitStopMs, note, {grade = 0, unlockTier = 0, benefitOnly = false} = {}) =>
+  ({id, name, price, accent, hitStopMs, note, owned: price === 0 && !benefitOnly, ...(grade ? {grade, type: '등급 ' + grade} : {}), ...(unlockTier ? {unlockTier} : {}), ...(benefitOnly ? {benefitOnly} : {})});
+export const SMASH_EFFECTS = [
+  smashFx('arcade', '아케이드 펀치', 0, '#fbbf24', 48, '기본 지급 · 화이트 8광선 & 골드·핑크 링'),
+  smashFx('sonic', '마하 소닉붐', 1200, '#5eead4', 42, '마하 콘 공기 충격파 & 나선 기류', {grade: 1}),
+  smashFx('paint', '페인트 스플래시', 1200, '#ff3b7f', 46, '3색 페인트 방울 & 코트 스플랫 자국', {grade: 1}),
+  smashFx('comic', '코믹 팝 버스트', 2000, '#a3e635', 56, '방사형 집중선 · 깃털 비산 · SMASH!!', {grade: 2}),
+  smashFx('prism', '크리스탈 파쇄', 2000, '#a5f3fc', 50, '다면체 보석 파편 16개 & 프리즘 궤적', {grade: 2}),
+  smashFx('laser', '네온 레이저', 3200, '#e879f9', 45, '직선 관통 레이저 빔 & 육각 홀로그램', {grade: 3}),
+  smashFx('blaze', '블레이즈 피니시', 0, '#fb7185', 65, '화염 혜성 & 크레이터 · A조 달성 전용 혜택', {unlockTier: 4, benefitOnly: true}),
+  smashFx('volt', '하이볼트 전격', 0, '#38bdf8', 52, '3D 7갈래 번개 & 지면 전격 아크 · 자강조 전용 혜택', {unlockTier: 5, benefitOnly: true}),
+  smashFx('meteor', '팬텀 잔상 메테오', 0, '#a855f7', 62, '라켓·셔틀 잔상 & 3중 중력파 · 실업 선수 전용 혜택', {unlockTier: 6, benefitOnly: true}),
+  smashFx('ink', '수묵 일섬', 0, '#f43f5e', 60, '먹물 일섬 검기 & 낙인 · 국가대표 전용 혜택', {unlockTier: 7, benefitOnly: true}),
+];
+export const smashEffectById = id => SMASH_EFFECTS.find(s => s.id === id) ?? SMASH_EFFECTS[0];

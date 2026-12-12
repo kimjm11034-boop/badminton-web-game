@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {createFigure, poseLimbs, paintFigure, dressHead, PELVIS} from '/game/render/figure.js';
 import {createRacketModel,MATCH_RACKET_SCALE} from '/game/render/racket-model.js';
-import {racketById, shoeById, uniformById} from '/game/rules/gear.js';
+import {racketById, shoeById, uniformById, smashEffectById} from '/game/rules/gear.js';
 
 import {GLTFLoader} from '/vendor/jsm/loaders/GLTFLoader.js';
 
@@ -84,6 +84,35 @@ export function createAvatar(canvas) {
   }
   new ResizeObserver(resize).observe(canvas);
 
+  // 상점 3D 스매시 연출 미리보기 버스트 (라켓 헤드 주변에서 짧은 링 + 스파크 + 스윙 반동)
+  const fxGroup = new THREE.Group(); turn.add(fxGroup);
+  const fxRing = new THREE.Mesh(
+    new THREE.RingGeometry(.84, 1, 36),
+    new THREE.MeshBasicMaterial({color: '#fbbf24', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false})
+  );
+  fxRing.visible = false; fxGroup.add(fxRing);
+  const fxRing2 = new THREE.Mesh(
+    new THREE.RingGeometry(.88, 1, 6),
+    new THREE.MeshBasicMaterial({color: '#ffffff', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false})
+  );
+  fxRing2.visible = false; fxGroup.add(fxRing2);
+  const fxSparks = Array.from({length: 10}, (_, i) => {
+    const a = (i / 10) * Math.PI * 2;
+    const m = new THREE.Mesh(
+      new THREE.OctahedronGeometry(.045, 0),
+      new THREE.MeshBasicMaterial({color: '#fbbf24', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false})
+    );
+    m.visible = false; fxGroup.add(m);
+    return {m, dir: new THREE.Vector3(Math.cos(a), Math.sin(a) * .85, (i % 2 ? .35 : -.35)).normalize()};
+  });
+  let fxTime = -10, fxColor = '#fbbf24', fxAlt = '#ff4f87';
+  const FX_ALT = {arcade:'#ff4f87', sonic:'#ffffff', comic:'#fef08a', paint:'#fde047', volt:'#fef08a', prism:'#f0abfc', laser:'#22d3ee', ink:'#111827', blaze:'#fde047', meteor:'#fde047'};
+  function previewSmash(id) {
+    const fx = smashEffectById(id);
+    fxColor = fx.accent; fxAlt = FX_ALT[fx.id] || '#ffffff';
+    fxTime = 0;
+  }
+
   let last = performance.now(), running = true;
   function frame(now) {
     if (!running) return;
@@ -91,13 +120,34 @@ export function createAvatar(canvas) {
     if (!drag) yaw += vel * dt;
     turn.rotation.y = yaw;
     const t = now / 1000;
-    fig.body.position.y = PELVIS + Math.sin(t * 2.2) * .012;
-    fig.hand.position.y = .98 + Math.sin(t * 2.2 + .6) * .015;
+    const swingBump = fxTime >= 0 && fxTime < .32 ? Math.sin(fxTime / .32 * Math.PI) : 0;
+    fig.body.position.y = PELVIS + Math.sin(t * 2.2) * .012 + swingBump * .08;
+    fig.hand.position.y = .98 + Math.sin(t * 2.2 + .6) * .015 + swingBump * .22;
+    if (racket) racket.rotation.set(-.12 + swingBump * .65, 0, -.32 - swingBump * .25);
+    if (fxTime >= 0 && fxTime < .55) {
+      fxTime += dt;
+      const u = Math.min(1, fxTime / .55);
+      const cx = .46, cy = 1.65, cz = -.22;
+      fxRing.visible = true; fxRing.position.set(cx, cy, cz); fxRing.scale.setScalar(.12 + Math.pow(u, .5) * .68);
+      fxRing.material.color.set(fxColor); fxRing.material.opacity = (1 - u) * .95;
+      fxRing2.visible = true; fxRing2.position.set(cx, cy, cz - .04); fxRing2.rotation.z = fxTime * 4;
+      fxRing2.scale.setScalar(.09 + Math.pow(u, .6) * .48);
+      fxRing2.material.color.set(fxAlt); fxRing2.material.opacity = (1 - u) * .88;
+      for (let i = 0; i < fxSparks.length; i++) {
+        const s = fxSparks[i]; s.m.visible = true;
+        s.m.position.set(cx + s.dir.x * u * .75, cy + s.dir.y * u * .75, cz + s.dir.z * u * .45);
+        s.m.rotation.set(fxTime * 8, fxTime * 6, 0); s.m.scale.setScalar(1.1 - u * .7);
+        s.m.material.color.set(i % 2 ? fxColor : fxAlt); s.m.material.opacity = 1 - u;
+      }
+    } else if (fxRing.visible) {
+      fxRing.visible = fxRing2.visible = false;
+      for (const s of fxSparks) s.m.visible = false;
+    }
     glow.material.opacity = .14 + Math.sin(t * 1.6) * .05;
     poseLimbs(fig);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
   resize(); requestAnimationFrame(frame);
-  return {update, resize, stop: () => { running = false; }, start: () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }};
+  return {update, previewSmash, resize, stop: () => { running = false; }, start: () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }};
 }

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createAccounts } from '../lobby/accounts.mjs';
-import { singleGold, capSingle, validSingleScore, tourGold, catalogItem, ownsItem, monthStart, monthKey, dayStart } from '../game/rules/gold.js';
+import { singleGold, capSingle, validSingleScore, tourGold, catalogItem, ownsItem, benefitUnlocked, monthStart, monthKey, dayStart } from '../game/rules/gold.js';
 import { settle } from '../server/src/gold.js';
 
 // 12-11 (user): single play is a challenge and pays little; tournament games carry the economy.
@@ -62,6 +62,27 @@ test('shop catalogue: prices, free items, consumable ticket', () => {
   assert.equal(ownsItem([], 'racket:thunder'), false);
   assert.equal(ownsItem(['racket:thunder'], 'racket:thunder'), true);
   assert.equal(ownsItem([], 'racket:thunder', true), true);
+  // Smash effects (user 12-13): arcade default free; grade 1-3 shop items; 4 benefit-only tier exclusives.
+  assert.equal(catalogItem('smash:arcade').price, 0);
+  assert.equal(ownsItem([], 'smash:arcade'), true);
+  assert.equal(catalogItem('smash:sonic').price, 1200);
+  assert.equal(catalogItem('smash:paint').price, 1200);
+  assert.equal(catalogItem('smash:comic').price, 2000);
+  assert.equal(catalogItem('smash:prism').price, 2000);
+  assert.equal(catalogItem('smash:laser').price, 3200);
+  assert.equal(ownsItem([], 'smash:laser'), false);
+  assert.equal(ownsItem(['smash:laser'], 'smash:laser'), true);
+  // Benefit-only exclusives: A조(4)=blaze, 자강조(5)=volt, 실업 선수(6)=meteor, 국가대표(7)=ink
+  for (const [id, tier] of [['blaze', 4], ['volt', 5], ['meteor', 6], ['ink', 7]]) {
+    assert.equal(catalogItem('smash:' + id).benefitOnly, true);
+    assert.equal(catalogItem('smash:' + id).unlockTier, tier);
+    assert.equal(benefitUnlocked('smash:' + id, tier - 1), false);
+    assert.equal(benefitUnlocked('smash:' + id, tier), true);
+    assert.equal(ownsItem([], 'smash:' + id, false, tier - 1), false);
+    assert.equal(ownsItem(['smash:' + id], 'smash:' + id, false, tier - 1), false);
+    assert.equal(ownsItem([], 'smash:' + id, false, tier), true);
+    assert.equal(ownsItem([], 'smash:' + id, true, 0), true);
+  }
 });
 
 test('Korean days and months', () => {
@@ -104,6 +125,8 @@ test('ledger: sign-up gift, single play once, buying, renaming, promotion gifts,
   assert.equal((await send('buy', { item: 'uniform:blue' }, cookie)).status, 409);
   assert.equal((await send('buy', { item: 'racket:thunder' }, cookie)).status, 402);
   assert.equal((await send('buy', { item: 'racket:nothing' }, cookie)).status, 400);
+  // Benefit-only smash effect cannot be bought with gold (403).
+  assert.equal((await send('buy', { item: 'smash:blaze' }, cookie)).status, 403);
   // Rename for 1,000 once there is enough gold.
   const id = raw.prepare('SELECT id FROM accounts WHERE name=?').get('gold_one').id;
   raw.prepare("INSERT INTO gold_log(account, amount, reason, ref, at) VALUES(?, 2000, 'test', 'test', ?)").run(id, Date.now());

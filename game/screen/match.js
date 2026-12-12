@@ -9,12 +9,12 @@ import {clamp,integrate} from '../rules/physics.js';
 import {connectOnline,findMatch,toCourt} from '../online/online.js';
 import {interpDelay,reconcilePosition} from '../online/jitter.js';
 import {queueSync} from '../../lobby/sync.js';
-import {gearStats} from '../rules/gear.js';
+import {gearStats,smashEffectById} from '../rules/gear.js';
 import {gearEffect} from '../rules/simulation.js';
 import {createSwing} from '../racket/swing.js';
 import {CONFIG} from '../racket/config.js';
 import {thirdGuide,strokeArt} from '../guide/guide.js';
-import {singleGold,tourGold} from '../rules/gold.js';
+import {singleGold,tourGold,ownsItem} from '../rules/gold.js';
 // Mobile page /m/ (user 2026-11-30): third person only, touch controls, its own saved settings and a court
 // a little narrower than the desktop default so it fits a phone screen.
 // Third person plays a little slower (user 2026-11-30, 4th round: game speed 0.75 -> 0.66) and keeps its own
@@ -289,12 +289,20 @@ setChosen(chosen);setMate(chosenMate);
 const accountReady=accountCall('me').then(user=>{
  if(!user?.standing)return;
  account=user;const followed=chosen===progress.rank;progress=user.standing;
+ resolveSmashEffect();
  if(!matchId&&(followed||!(selectable(chosen,progress,practice)||user.master)))setChosen(progress.rank);else refreshRank();
 }).catch(()=>{});
-// Equipment (12-04, lobby shop): racket and shoe stats change play; the court draws the racket, grip, uniform and
-// costume.
+// Equipment (12-04, lobby shop): racket and shoe stats change play; the court draws the racket, grip, uniform,
+// costume and equipped PERFECT smash effect (default: 'arcade').
 let equipment={};try{equipment=JSON.parse(localStorage.getItem('astra-equipment')||'{}')||{};}catch{}
 settings.gear=gearStats(equipment);settings.equipment=equipment;
+let equippedSmash='arcade';
+function resolveSmashEffect(){
+ const want=smashEffectById(equipment.smash).id;
+ const peak=Math.max(account?.ranking?.rank??0,account?.ranking?.peak??0);
+ equippedSmash=ownsItem(account?.owned,'smash:'+want,!!account?.master,peak)?want:'arcade';
+}
+resolveSmashEffect();
 // The learned profile shapes real games only (the tutorial measures the raw swing).
 settings.calib=tutorial?null:calib;
 const game=createMatch(settings,Math.random,practice||tutorial),s=game.s;game.start();s.phase='ready';
@@ -1108,7 +1116,8 @@ function hud(){
  if(shotKey!==null&&previousShot!==shotKey){
   previousShot=shotKey;
   if(!online&&!practice&&!tutorial&&s.lastShot.id===0){if(s.lastShot.type==='smash')matchStats.smash++;if(s.lastShot.grade==='PERFECT')matchStats.perfect++;}
-  recordShot(s.lastShot,s.rally);audio.strike(s.lastShot,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);
+  const shotForAudio=perfectSmash(s.lastShot)?{...s.lastShot,smashFx:equippedSmash}:s.lastShot;
+  recordShot(s.lastShot,s.rally);audio.strike(shotForAudio,me,s.players[s.lastShot.id].hit,court?.yaw||0,settings.volume);buzz(s.lastShot);
  }
 
 }
@@ -1319,17 +1328,30 @@ let parkBackdropDrawn=false;
 // PERFECT is the grade shown above the shot name (qualityLabel).
 let stopSeq=null,stopUntil=-1;
 const perfectSmash=sh=>Boolean(sh&&sh.id===0&&sh.type==='smash'&&qualityLabel(sh.error,sh)==='PERFECT');
+function firePerfectSmash(sh){
+ if(!court?.triggerSmashVfx||!perfectSmash(sh))return;
+ const hit=s.players[0].hit??s.ball;
+ const vel=s.ball?{x:s.ball.vx,y:s.ball.vy,z:s.ball.vz}:null;
+ court.triggerSmashVfx(equippedSmash,hit,vel,s.landing,sh.seq??sh.at);
+}
 function holdImpact(time){
  const sh=s.lastShot,seq=sh?.seq??null;
  if(seq===stopSeq)return false;
  stopSeq=seq;
- if(perfectSmash(sh)){stopUntil=time+CONFIG.timing.hitStopMs;return true;}
+ if(perfectSmash(sh)){
+  firePerfectSmash(sh);
+  stopUntil=time+(smashEffectById(equippedSmash).hitStopMs??CONFIG.timing.hitStopMs);
+  return true;
+ }
  return false;
 }
 function hitStop(time){holdImpact(time);return time<stopUntil;}
 function frame(time){
  const dt=Math.min(.09,Math.max(0,(time-last)/1000));last=time;
- if(matchId&&hitStop(time)){requestAnimationFrame(frame);return;}
+ if(matchId&&hitStop(time)){
+  if(court)court.render(renderedState(),null,tracker.offset,false);
+  requestAnimationFrame(frame);return;
+ }
  if(embeddedPark&&!matchId){
   if(!parkBackdropDrawn){court.render(s,null,tracker.offset,false);parkBackdropDrawn=true;}
   requestAnimationFrame(frame);return;
@@ -1358,4 +1380,4 @@ async function startParkEntry(){
 }
 try{audio.prepare?.();court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);await startParkEntry();}
 catch(e){notifyPark('failed',{text:e.message});$('intro').querySelector('p').textContent='3D 코트를 열지 못했습니다. '+e.message;$('start').querySelector('span').textContent='다시 불러오기';$('start').disabled=false;$('start').onclick=()=>location.reload();console.error(e);}
-window.shuttleLab={glStats:()=>court?.glStats?.(),netStats:()=>online?{rtt:Math.round(net?.rtt??0),jitter:+(net?.jitter??0).toFixed(1),interpMs:Math.round(netInterp*1000),history:netHistory.length}:null,snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,quality:court?.quality?.(),lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};
+window.shuttleLab={glStats:()=>court?.glStats?.(),netStats:()=>online?{rtt:Math.round(net?.rtt??0),jitter:+(net?.jitter??0).toFixed(1),interpMs:Math.round(netInterp*1000),history:netHistory.length}:null,snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,quality:court?.quality?.(),lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount,equippedSmash,smashVfx:court?.smashVfxState?.()}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance}),triggerSmashPreview:(id=equippedSmash)=>{const p=s.players[0];const hit={x:p.x+.28,y:p.y+.45,z:2.18};const vel={x:-.5,y:16,z:-4.8};const land={x:-.6,y:3.5};court?.triggerSmashVfx?.(id,hit,vel,land,(s.lastShot?.seq??0)+999);}};

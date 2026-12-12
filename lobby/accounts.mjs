@@ -355,7 +355,7 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       if (action === 'buy') {
         if (!session) deny(401, '로그인한 계정만 금화로 살 수 있습니다.');
         const { item } = (await readJson(req)) ?? {};
-        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) await buy(d1, session.account, item, ladder(session.account).rank, now);
+        if (!isMaster(db.prepare('SELECT name FROM accounts WHERE id=?').get(session.account)?.name)) { const r = ladder(session.account); await buy(d1, session.account, item, Math.max(r.rank ?? 0, r.peak ?? 0), now); }
         return reply(200, { user: await profile(session.account) });
       }
       if (action === 'nickname') {

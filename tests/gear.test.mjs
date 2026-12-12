@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RACKETS, SHOES, gearStats } from '../game/rules/gear.js';
+import { RACKETS, SHOES, SMASH_EFFECTS, smashEffectById, gearStats } from '../game/rules/gear.js';
 import { gearEffect, createMatch, defaults } from '../game/rules/simulation.js';
 
 test('shop rackets cover attack, defence, control, speed and all-round profiles (user 12-04)', () => {
@@ -34,4 +34,26 @@ test('side-step shoes move faster sideways, sprint shoes faster forward', () => 
   };
   assert.ok(run('switch', { x: 1, y: 0 }).dx > run('basic', { x: 1, y: 0 }).dx);
   assert.ok(run('sprint', { x: 0, y: 1 }).dy > run('basic', { x: 0, y: 1 }).dy);
+});
+
+test('smash effects catalog: arcade default free, 5 tiered shop items (grade 1 < 2 < 3), 4 tier-benefit exclusives', () => {
+  assert.equal(SMASH_EFFECTS.length, 10);
+  assert.equal(smashEffectById().id, 'arcade');
+  assert.equal(smashEffectById('unknown').id, 'arcade');
+  assert.equal(smashEffectById('arcade').price, 0);
+  assert.equal(smashEffectById('arcade').owned, true);
+  // Shop items: grade 1 (sonic, paint) < grade 2 (comic, prism) < grade 3 (laser)
+  const g1 = SMASH_EFFECTS.filter(fx => fx.grade === 1);
+  const g2 = SMASH_EFFECTS.filter(fx => fx.grade === 2);
+  const g3 = SMASH_EFFECTS.filter(fx => fx.grade === 3);
+  assert.deepEqual(g1.map(x => x.id).sort(), ['paint', 'sonic']);
+  assert.deepEqual(g2.map(x => x.id).sort(), ['comic', 'prism']);
+  assert.deepEqual(g3.map(x => x.id), ['laser']);
+  assert.ok(g1[0].price > 0 && g1[0].price < g2[0].price && g2[0].price < g3[0].price);
+  // Tier-benefit exclusives: A조(4)=blaze, 자강조(5)=volt, 실업 선수(6)=meteor, 국가대표(7)=ink
+  assert.deepEqual(
+    SMASH_EFFECTS.filter(fx => fx.benefitOnly).map(x => [x.id, x.unlockTier]),
+    [['blaze', 4], ['volt', 5], ['meteor', 6], ['ink', 7]]
+  );
+  for (const fx of SMASH_EFFECTS) assert.ok(fx.hitStopMs >= 40 && fx.hitStopMs <= 70, fx.id);
 });

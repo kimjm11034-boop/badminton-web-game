@@ -9,6 +9,7 @@ import {createRacketModel,MATCH_RACKET_SCALE} from './racket-model.js';
 import {racketById,shoeById,uniformById} from '../rules/gear.js';
 import {createRacketMotion,floatGrip,LEAVE} from '../racket/swing.js';
 import {createCrowd} from './crowd.js';
+import {createSmashVfx} from './smash-vfx.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const mat=(color,roughness=.78)=>new T.MeshStandardMaterial({color,roughness});
@@ -205,6 +206,9 @@ export async function createCourt(canvas,settings){
   trailPositions.setXYZ(samples.length,s.ball.x,s.ball.z,-s.ball.y);
   trailGeometry.setDrawRange(0,samples.length+1);trailPositions.needsUpdate=true;
  }
+ const smashVfx=createSmashVfx({scene,cam,canvas,mobile});
+ const vfxHeadTmp=V(),vfxQuatTmp=new T.Quaternion(),vfxCamBase=V();
+ const BASE_EXPOSURE=1.22;
  let zoom=0,twist=0,pendingDir=null,lastToySwing=-10;
  const toyMotion=createRacketMotion(stringBedHeight*RS);
  const faceLocal=V(),leaveLocal=V(),toyAnchor=V(),toyYaw=new T.Quaternion(),toyInvYaw=new T.Quaternion(),toyFace=new T.Euler(0,0,0,'YXZ');
@@ -310,9 +314,28 @@ export async function createCourt(canvas,settings){
     f.groundShade.scale.setScalar(1+height*.4);f.groundShade.material.opacity=.74/(1+height*3);
    }
   seeShuttle(b);
+  const vfxNow=performance.now()/1000;
+  own.localToWorld(vfxHeadTmp.set(0,stringBedHeight,0));
+  own.getWorldQuaternion(vfxQuatTmp);
+  smashVfx.recordRacket(vfxHeadTmp,vfxQuatTmp,vfxNow);
+  const fxCam=smashVfx.update({s,now:vfxNow,camPos:cam.position});
+  vfxCamBase.copy(cam.position);const baseFov=cam.fov;
+  if(fxCam.shakeX||fxCam.shakeY||fxCam.punchZ||fxCam.fovKick){
+   cam.position.set(vfxCamBase.x+fxCam.shakeX,vfxCamBase.y+fxCam.shakeY,vfxCamBase.z+fxCam.punchZ);
+   if(fxCam.fovKick){cam.fov=baseFov+fxCam.fovKick;cam.updateProjectionMatrix();}
+   cam.updateMatrixWorld();
+  }
+  gl.toneMappingExposure=BASE_EXPOSURE+(fxCam.exposureDelta||0);
   if(gpuTimer)gpuTimer.begin();
   gl.render(scene,cam);adaptQuality(renderStart);
   if(gpuTimer)gpuTimer.end();
+  smashVfx.draw2D(vfxNow);
+  if(fxCam.shakeX||fxCam.shakeY||fxCam.punchZ||fxCam.fovKick){
+   cam.position.copy(vfxCamBase);
+   if(cam.fov!==baseFov){cam.fov=baseFov;cam.updateProjectionMatrix();}
+   cam.updateMatrixWorld();
+  }
+  if(fxCam.exposureDelta)gl.toneMappingExposure=BASE_EXPOSURE;
  }
  // Fixed lens and downward pitch. Widen the shot by moving back along its
  // optical axis: the court lines keep their orientation throughout the rally.
@@ -665,7 +688,13 @@ export async function createCourt(canvas,settings){
    targetYaw=wrap(targetYaw-dx*rate);targetPitch=T.MathUtils.clamp(targetPitch-dy*rate,-1.44,1.54);
   },
   clearShuttles(){clearGrounded();hasLastAir=false;},get groundedCount(){return grounded.length;},
-  resetView(){camReady=false;zoom=0;lift=0;holdUntil=-Infinity;toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
+  triggerSmashVfx(effectId,contact,vel,landing,seq){
+   if(!contact)return;
+   const c=world(contact),v=vel?V(vel.x,vel.z,-vel.y):null;
+   smashVfx.trigger({effectId,contact:c,vel:v,landing,seq,now:performance.now()/1000});
+  },
+  smashVfxState(){return {active:smashVfx.active,effectId:smashVfx.effectId};},
+  resetView(){camReady=false;zoom=0;lift=0;holdUntil=-Infinity;toyMotion?.reset();smashVfx.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
   faceShuttle(p){
    const v=world(p).sub(eye.position);turnToShuttle=true;
    targetYaw=Math.atan2(-v.x,-v.z);

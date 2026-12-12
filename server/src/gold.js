@@ -71,7 +71,8 @@ export async function payTour(db, account, {room, won, mine, theirs, rank, gap, 
 export async function buy(db, account, item, rank, now) {
   const it = catalogItem(item);
   if (!it || it.consumable) fail(400, '살 수 없는 품목입니다.');
-  if (!it.price) return it;
+  if (it.benefitOnly) fail(403, tiers[it.unlockTier].name + ' 달성 혜택으로만 받을 수 있습니다.');
+  if (!it.price || (it.unlockTier > 0 && rank >= it.unlockTier)) return it;
   if (rank < it.minTier) fail(403, tiers[it.minTier].name + ' 이상만 살 수 있습니다.');
   if (await db.prepare('SELECT 1 FROM owned_items WHERE account = ? AND item = ?').bind(account, it.item).first()) fail(409, '이미 가지고 있는 품목입니다.');
   const ref = 'buy:' + it.item;

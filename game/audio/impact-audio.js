@@ -94,6 +94,20 @@ export function createImpactAudio(){
   layer(bus,t+.004,{tone:'triangle',freq:3150,level:.12*P.ping,decay:.22});
   layer(bus,t,{noiseFilter:'bandpass',freq:2600,q:.7,level:.22*P.swish,attack:.02,decay:.12});
   layer(bus,t,{noiseFilter:'bandpass',freq:700,q:2.2,level:.5*P.clack,decay:.06});
+  // PERFECT smash signature accent layer (user 12-13): subtle tactile sweetener per equipped smash effect.
+  const fx=shot.smashFx;
+  if(fx&&shot.type==='smash'&&P.grade==='PERFECT'){
+   if(fx==='arcade'){layer(bus,t+.005,{tone:'triangle',freq:2800,glide:3400,level:.18,decay:.18});layer(bus,t+.016,{tone:'sine',freq:1760,glide:2200,level:.11,decay:.15});}
+   else if(fx==='volt'){layer(bus,t,{noiseFilter:'bandpass',freq:5600,q:2.2,level:.28,decay:.09});layer(bus,t+.008,{tone:'square',freq:1850,glide:520,level:.10,decay:.11});}
+   else if(fx==='comic'){layer(bus,t+.01,{tone:'triangle',freq:587,glide:880,level:.20,decay:.13});layer(bus,t+.045,{tone:'triangle',freq:880,glide:1318,level:.14,decay:.15});}
+   else if(fx==='sonic'){layer(bus,t,{tone:'sine',freq:145,glide:34,level:.35,decay:.24});layer(bus,t+.025,{noiseFilter:'bandpass',freq:3400,q:1.6,level:.20,attack:.01,decay:.15});}
+   else if(fx==='blaze'){layer(bus,t,{tone:'sine',freq:150,glide:28,level:.40,decay:.28});layer(bus,t,{tone:'sawtooth',freq:115,glide:40,level:.16,decay:.22});}
+   else if(fx==='laser'){layer(bus,t,{tone:'sawtooth',freq:2400,glide:280,level:.14,decay:.13});layer(bus,t+.01,{tone:'triangle',freq:1320,glide:1760,level:.13,decay:.15});}
+   else if(fx==='ink'){layer(bus,t,{tone:'sine',freq:118,glide:36,level:.42,decay:.26});layer(bus,t+.015,{noiseFilter:'highpass',freq:6200,level:.22,decay:.11});}
+   else if(fx==='paint'){layer(bus,t+.014,{tone:'sine',freq:420,glide:980,level:.20,decay:.10});layer(bus,t+.05,{tone:'sine',freq:680,glide:1420,level:.14,decay:.09});}
+   else if(fx==='prism'){layer(bus,t+.006,{tone:'triangle',freq:2637,glide:2740,level:.11,decay:.22});layer(bus,t+.02,{tone:'triangle',freq:3951,glide:4100,level:.10,decay:.24});}
+   else if(fx==='meteor'){layer(bus,t+.02,{tone:'sine',freq:165,glide:26,level:.44,decay:.30});layer(bus,t+.02,{tone:'sawtooth',freq:120,glide:34,level:.16,decay:.24});}
+  }
   source.onended=()=>{source.disconnect();gain.disconnect();setTimeout(()=>{bus.disconnect();air.disconnect();pan.disconnect();},400);};
   played++;
  }
