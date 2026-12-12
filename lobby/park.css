@@ -78,7 +78,7 @@ kbd{font:700 .72em/1 var(--font);display:inline-grid;place-items:center;min-widt
 .badge:hover{transform:translateY(-.15cqw);box-shadow:0 .5cqw 1.6cqw rgba(0,0,0,.45),0 0 0 1px rgba(94,240,196,.55),0 0 1.6cqw rgba(94,240,196,.35)}
 .gear-btn{position:absolute;left:96.6%;top:3.1%;width:2.9%;height:9.1%;z-index:5;border-radius:50%;display:grid;place-items:center;background:#1a1d2c;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);transition:transform .5s var(--ease-out)}
-.gear-btn .ico{width:1.7cqw;height:1.7cqw}.gear-btn:hover{transform:rotate(90deg)}
+.gear-btn .ico{width:1.7cqw;height:1.7cqw;transition:transform .5s var(--ease-out)}.gear-btn:hover .ico{transform:rotate(90deg)}
 
 /* 대시보드 줄 */
 .dash{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr 1.05fr;gap:clamp(8px,1vw,16px);align-content:center;
@@ -615,8 +615,20 @@ html[data-device=pointer] .badge-live{order:1;padding-left:0;padding-right:10px;
 html[data-device=pointer] .badge-coins{order:2}
 html[data-device=pointer] .drawer-act.mission-act{order:3}
 html[data-device=pointer] .drawer-act.ranking-act{order:4}
-.gear-btn{position:static;left:auto;top:auto;width:clamp(40px,3.2vw,52px);height:clamp(40px,3.2vw,52px);background:rgba(20,22,36,.9);box-shadow:0 6px 20px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.12)}
+.gear-btn{position:relative;left:auto;top:auto;width:clamp(40px,3.2vw,52px);height:clamp(40px,3.2vw,52px);background:rgba(20,22,36,.9);box-shadow:0 6px 20px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.12)}
 .gear-btn .ico{width:45%;height:45%}
+.gear-btn.has-alert::after{content:attr(data-alerts);position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font:900 10.5px/18px var(--font);text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+#account-links button.has-alert{color:#ffe3a5;border-color:#ffe3a566;background:#ffe3a51a}
+.room-code .act button.invite-act{background:linear-gradient(180deg,#f3d58f,#e0b25a);color:#3a2508}
+.invite-banner{position:fixed;left:50%;top:max(74px,calc(env(safe-area-inset-top) + 64px));transform:translateX(-50%);z-index:62;width:min(440px,calc(100vw - 24px));
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 12px;padding:12px 14px;border-radius:16px;
+  background:linear-gradient(160deg,#21304af8,#161c30fc);border:1px solid #ffe3a580;box-shadow:0 18px 46px #02060fb8;color:#fff}
+.invite-banner .inv-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.invite-banner .inv-copy b{font-size:14.5px;font-weight:800;color:#fff}
+.invite-banner .inv-copy small{font-size:12px;color:#d6e3f2}
+.invite-banner .inv-acts{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.invite-banner button{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid #ffe3a544;background:#ffffff12;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.invite-banner button[data-join]{background:linear-gradient(180deg,#f3d58f,#e0b25a);color:#3a2508;border-color:transparent;font-weight:800}
 .badge-back,.dash{display:none!important}
 html[data-device=touch] .badge-reveal,html[data-device=touch] .badge-wrap:hover .badge-reveal{right:0;top:calc(100% + 8px);padding-right:0;transform:translateY(-6px);max-width:none;overflow:visible}
 html[data-device=touch] .badge-wrap:not(.open) .badge-reveal{visibility:hidden;opacity:0;pointer-events:none}

@@ -247,6 +247,49 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     await page.waitForSelector('#ranking:not([hidden]) .rk-row-card');
     assert.match(await page.textContent('#ranking-shell'), /셔틀왕/);
     assert.match(await page.textContent('#ranking-shell'), /내 순위/);
+    await page.click('.rk-back');
+    await page.waitForSelector('#ranking[hidden]', { state: 'attached' });
+
+    // Track F-3 Mobile E2E: Settings -> Friends -> search '셔틀왕' -> send request -> accept + invite -> Alerts & Banner
+    await page.click('#gear-btn');
+    await page.waitForSelector('#settings:not([hidden]) #account-links');
+    await page.click('#account-links button[data-link-key="friends"]');
+    await page.waitForSelector('#account-panel[open][data-panel="friends"] .fr-search input');
+    await page.fill('#account-panel .fr-search input', '셔틀왕');
+    await page.click('#account-panel .fr-search button[type="submit"]');
+    await page.waitForSelector('#account-panel .fr-results .fr-row');
+    assert.match(await page.textContent('#account-panel .fr-results'), /셔틀왕/);
+    await page.click('#account-panel .fr-results .fr-btn.gold');
+    await page.waitForSelector('#account-panel .fr-results .fr-chip');
+    assert.equal(await page.textContent('#account-panel .fr-results .fr-chip'), '요청 보냄');
+    await page.click('#close');
+
+    // Simulate 셔틀왕 accepting the request and sending a cross-channel match invite in DB
+    const db2 = new DatabaseSync(dbPath);
+    const mobAcc = db2.prepare("SELECT id FROM accounts WHERE name='mob_e2e'").get();
+    const now2 = Date.now();
+    db2.prepare("UPDATE friendships SET status='accepted', updated=? WHERE requester=? AND addressee=101").run(now2, mobAcc.id);
+    db2.prepare('INSERT INTO friend_invites(id, from_account, to_account, room_code, doubles, created, expires) VALUES(?,?,?,?,?,?,?)')
+      .run('e2e-inv-1', 101, mobAcc.id, 'E2E99', 1, now2, now2 + 300000);
+    db2.close();
+
+    // Reload -> live invite banner & gear alert badge appear on Mobile!
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#mobile-arrival.ready', { timeout: 7000 });
+    await page.waitForSelector('.invite-banner');
+    assert.match(await page.textContent('.invite-banner'), /셔틀왕님의 복식 대전 초대/);
+    assert.match(await page.textContent('.invite-banner'), /E2E99/);
+    assert.equal(await page.evaluate(() => document.getElementById('gear-btn').classList.contains('has-alert')), true);
+
+    // Open Alerts panel from Settings and verify invite card is listed
+    await page.click('#gear-btn');
+    await page.waitForSelector('#settings:not([hidden]) #account-links button[data-link-key="alerts"]');
+    await page.click('#account-links button[data-link-key="alerts"]');
+    await page.waitForSelector('#account-panel[open][data-panel="alerts"] .al-invite');
+    assert.match(await page.textContent('#account-panel'), /E2E99/);
+    await page.click('#account-panel .al-invite .fr-btn.ghost');
+    await page.waitForSelector('#account-panel .fr-empty');
+    await page.click('#close');
 
     assert.deepEqual(errors, [], `Unexpected mobile page/console errors: ${errors.join('; ')}`);
     await ctx.close();

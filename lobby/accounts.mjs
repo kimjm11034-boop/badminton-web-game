@@ -13,6 +13,7 @@ import { SINGLE_MIN_MS, SINGLE_MAX_MS } from '../server/src/tickets.js';
 import { missions, missionRow, claimMissions } from '../server/src/missions.js';
 import { SINGLE_SMASH_MAX, SINGLE_PERFECT_MAX } from '../game/rules/missions.js';
 import { getLeaderboard } from '../server/src/leaderboard.js';
+import { searchUsers, listFriends, requestFriend, respondFriend, removeFriend, sendInvite, dismissInvite } from '../server/src/friends.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -102,6 +103,29 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       PRIMARY KEY (account, season)
     );
     CREATE INDEX IF NOT EXISTS ranking_standing_board ON ranking_standing(season, rank DESC, points DESC, wins DESC, updated ASC);
+    CREATE TABLE IF NOT EXISTS friendships (
+      requester INTEGER NOT NULL REFERENCES accounts(id),
+      addressee INTEGER NOT NULL REFERENCES accounts(id),
+      status TEXT NOT NULL CHECK(status IN ('pending', 'accepted')),
+      created INTEGER NOT NULL,
+      updated INTEGER NOT NULL,
+      PRIMARY KEY (requester, addressee),
+      CHECK (requester <> addressee)
+    );
+    CREATE INDEX IF NOT EXISTS friendships_addressee ON friendships(addressee, status, updated DESC);
+    CREATE INDEX IF NOT EXISTS friendships_requester ON friendships(requester, status, updated DESC);
+    CREATE TABLE IF NOT EXISTS friend_invites (
+      id TEXT PRIMARY KEY,
+      from_account INTEGER NOT NULL REFERENCES accounts(id),
+      to_account INTEGER NOT NULL REFERENCES accounts(id),
+      room_code TEXT NOT NULL,
+      doubles INTEGER NOT NULL DEFAULT 0,
+      created INTEGER NOT NULL,
+      expires INTEGER NOT NULL,
+      CHECK (from_account <> to_account)
+    );
+    CREATE INDEX IF NOT EXISTS friend_invites_to ON friend_invites(to_account, expires DESC);
+    CREATE INDEX IF NOT EXISTS friend_invites_pair ON friend_invites(from_account, to_account);
   `);
   // The gold & mission ledgers (server/src/gold.js, missions.js) speak the D1 API; this gives node:sqlite the same shape.
   const wrapRun = r => ({ changes: Number(r.changes), meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
@@ -185,6 +209,31 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
         const limit = Number(url.searchParams.get('limit')) || 50;
         return reply(200, await getLeaderboard(d1, { season, viewerAccount: session?.account ?? null, limit, now }));
+      }
+      if (url.pathname === '/api/friends' || url.pathname.startsWith('/api/friends/')) {
+        if ((req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
+        if (!session) deny(401, '로그인이 필요합니다.');
+        const sub = url.pathname === '/api/friends' ? '' : url.pathname.slice('/api/friends/'.length);
+        if (req.method === 'GET' && sub === '') return reply(200, await listFriends(d1, session.account, now));
+        if (req.method === 'GET' && sub === 'search') {
+          throttle(String(session.account), 'friend-search', 30, 60000);
+          return reply(200, await searchUsers(d1, session.account, url.searchParams.get('q'), now));
+        }
+        if (!['request', 'respond', 'remove', 'invite', 'invite/dismiss'].includes(sub)) deny(404, '지원하지 않는 요청입니다.');
+        if (req.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
+        const body = await readJson(req);
+        if (sub === 'request') {
+          throttle(String(session.account), 'friend-req', 20, 600000);
+          return reply(200, await requestFriend(d1, session.account, body, now));
+        }
+        if (sub === 'respond') return reply(200, await respondFriend(d1, session.account, body?.account, body?.accept, now));
+        if (sub === 'remove') return reply(200, await removeFriend(d1, session.account, body?.account));
+        if (sub === 'invite') {
+          throttle(String(session.account), 'friend-inv', 30, 600000);
+          return reply(200, await sendInvite(d1, session.account, body?.account, { code: body?.code, doubles: !!body?.doubles }, now));
+        }
+        if (sub === 'invite/dismiss') return reply(200, await dismissInvite(d1, session.account, body?.id));
       }
       if (req.method === 'GET' && action === 'me') return reply(200, { user: session ? await profile(session.account) : null });
       if (req.method === 'GET' && action === 'nickname') {

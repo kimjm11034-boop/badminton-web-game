@@ -60,8 +60,91 @@ function tierBadge(standing) {
   badge.dataset.tier = standing.rank;
   return badge;
 }
+const emptySocial = () => ({ friends: [], incoming: [], outgoing: [], invites: [], counts: { friends: 0, incoming: 0, outgoing: 0, invites: 0, alerts: 0 } });
+let socialState = emptySocial();
+let seenInviteIds = new Set();
+let socialTimer = null;
+let socialAccountName = null;
+
+function emitSocial(freshInvites = []) {
+  window.dispatchEvent(new CustomEvent('minton-social', { detail: { ...socialState, freshInvites } }));
+}
+async function friendsApi(subPath, payload) {
+  const res = await fetch('/api/friends' + subPath, payload ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  } : { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Error(data.error || '친구 정보를 불러오지 못했습니다.');
+  return data;
+}
+export async function refreshSocial({ silent = true } = {}) {
+  if (!user) {
+    socialState = emptySocial();
+    seenInviteIds.clear();
+    socialAccountName = null;
+    emitSocial([]);
+    return socialState;
+  }
+  try {
+    const data = await friendsApi('');
+    const freshInvites = [];
+    for (const inv of data.invites || []) {
+      if (!seenInviteIds.has(inv.id)) {
+        seenInviteIds.add(inv.id);
+        freshInvites.push(inv);
+      }
+    }
+    const activeIds = new Set((data.invites || []).map(i => i.id));
+    for (const id of [...seenInviteIds]) if (!activeIds.has(id)) seenInviteIds.delete(id);
+    socialState = data;
+    emitSocial(freshInvites);
+    return data;
+  } catch (err) {
+    if (!silent) throw err;
+    return socialState;
+  }
+}
+export async function dismissFriendInvite(id) {
+  seenInviteIds.add(id);
+  try { await friendsApi('/invite/dismiss', { id }); } catch {}
+  socialState = {
+    ...socialState,
+    invites: socialState.invites.filter(i => i.id !== id),
+  };
+  socialState.counts = {
+    ...socialState.counts,
+    invites: socialState.invites.length,
+    alerts: socialState.incoming.length + socialState.invites.length,
+  };
+  emitSocial([]);
+}
+export function getSocialCounts() { return socialState.counts; }
+
+function syncSocialPolling() {
+  if (socialTimer) { clearInterval(socialTimer); socialTimer = null; }
+  if (!user) {
+    socialState = emptySocial();
+    seenInviteIds.clear();
+    socialAccountName = null;
+    emitSocial([]);
+    return;
+  }
+  if (socialAccountName !== user.name) {
+    socialAccountName = user.name;
+    seenInviteIds.clear();
+    refreshSocial({ silent: true });
+  }
+  socialTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && user) refreshSocial({ silent: true });
+  }, 20000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && user) refreshSocial({ silent: true });
+});
+
 function showAccount() {
   window.dispatchEvent(new Event('minton-account'));
+  syncSocialPolling();
 }
 // 랭킹 급수 (12-11): the public tier from tournament games; null for a guest (and before the account answers).
 function currentRanking() { return user?.ranking ?? null; }
@@ -76,11 +159,11 @@ showAccount();
 // and if the account arrives later 'minton-account' updates the profile and re-enters the live park with the name.
 const meRequest = accountRequest('me').catch(() => { authAvailable = false; });
 const ready = Promise.race([meRequest, new Promise(resolve => setTimeout(resolve, 6000))]);
-const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', friends:'친구 추가', alerts:'알림', settings:'게임 설정',
+const names = { unavailable:"경기장을 열지 못했습니다", login:'로그인', register:'계정 만들기', friends:'친구', alerts:'알림', settings:'게임 설정',
   multi:'멀티 플레이', friend:'친구 초대', quick:'빠른 대전', view:'대회 참가 신청서', lesson:'레슨 접수', shop:'상점', profile:'프로필', achievements:'도전과제', privacy:'개인정보 처리방침', terms:'이용약관', contact:'문의하기' };
 const info = { unavailable:"브라우저의 WebGL과 하드웨어 가속을 확인한 후 다시 입장해 주세요.",
-  friends:'친구 추가와 초대 기능은 추후에 업데이트할 예정입니다.',
-  alerts:'새 알림이 없습니다. 친구 초대 알림은 멀티 플레이 업데이트 후 제공됩니다.',
+  friends:'로그인하면 친구를 추가하고 1클릭으로 대전에 초대할 수 있습니다.',
+  alerts:'새 알림이 없습니다. 친구 요청이나 대전 초대가 도착하면 이곳에 표시됩니다.',
   privacy:'계정을 만들면 이 게임 서버의 데이터베이스에 아이디, 닉네임, 비밀번호 검증값, 최근 로그인 성공 시각 20건을 저장합니다. 비밀번호는 계정별 솔트를 사용해 해시로 저장합니다. 로그인 유지 쿠키는 30일간 유효하고 접속할 때마다 다시 30일로 늘어나며, 로그아웃하면 해당 세션이 해제됩니다. 로그인하면 게임 설정, 튜토리얼 감도, 도전과제, 온라인 대전 기록도 계정에 저장되어 다른 기기에서 이어집니다. 게스트의 설정과 도전과제는 이 브라우저에만 저장됩니다. 계정 정보에 대한 문의는 아래 연락처로 보내 주세요.',
   terms:'로컬 플레이테스트 버전입니다. 싱글 플레이와 AI 연습은 게스트로도 이용할 수 있습니다. 다른 사람의 계정을 이용하거나 타인의 플레이를 방해하는 행위는 삼가 주세요.',
   contact:'플레이 중 겪은 문제나 개선 의견을 보내 주세요.'
@@ -212,11 +295,336 @@ function show(name, mode = 'reset') {
   else trail[trail.length - 1] = name;
   render(name);
 }
+function socialTierBadge(tier, master) {
+  if (master) return masterBadge();
+  const idx = Math.max(0, Math.min(tiers.length - 1, Number(tier) || 0));
+  return tierBadge({ rank: idx });
+}
+function friendStatusLine(box, msg, ok = true) {
+  box.textContent = msg || '';
+  box.className = 'fr-status' + (msg ? (ok ? ' ok' : ' bad') : '');
+}
+function enterInvitedMatch(code, doubles) {
+  if (panel.open) panel.close();
+  window.dispatchEvent(new CustomEvent('minton-friend-match', { detail: { code, doubles: !!doubles } }));
+}
+async function inviteFriendToMatch(friend, doubles, statusEl) {
+  const active = window.__shuttleActiveRoom?.() || null;
+  if (active) {
+    await friendsApi('/invite', { account: friend.account, code: active.code, doubles: active.doubles });
+    friendStatusLine(statusEl, `${friend.nickname}님에게 현재 방(${active.code}) 초대를 보냈습니다.`, true);
+    return;
+  }
+  const createRes = await fetch('/api/room/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target: 15, doubles: !!doubles }),
+  });
+  const room = await createRes.json().catch(() => ({}));
+  if (!createRes.ok || !room.code) throw Error(room.error || '친구 대전 방을 만들지 못했습니다. (온라인 서버 필요)');
+  await friendsApi('/invite', { account: friend.account, code: room.code, doubles: !!doubles });
+  enterInvitedMatch(room.code, !!doubles);
+}
+
+function showFriends() {
+  if (!user) {
+    body.append(element('p', info.friends), button('로그인하고 친구 기능 사용하기', () => show('login', 'push'), 'submit'));
+    return;
+  }
+  const statusEl = element('p', '', 'fr-status');
+  statusEl.setAttribute('role', 'status');
+
+  // 1. 닉네임 검색 폼
+  const searchForm = element('form', undefined, 'fr-search');
+  const input = element('input');
+  input.type = 'search';
+  input.placeholder = '닉네임 검색 (2자 이상)';
+  input.maxLength = 20;
+  input.setAttribute('aria-label', '친구 닉네임 검색');
+  const searchBtn = element('button', '검색', 'fr-btn gold');
+  searchBtn.type = 'submit';
+  searchForm.append(input, searchBtn);
+
+  const resultsBox = element('div', undefined, 'fr-results');
+  const listsBox = element('div', undefined, 'fr-lists');
+  listsBox.append(element('p', '친구 목록을 불러오는 중…', 'fr-empty'));
+  body.append(searchForm, statusEl, resultsBox, listsBox);
+
+  const renderLists = data => {
+    if (!panel.open || panel.dataset.panel !== 'friends') return;
+    listsBox.replaceChildren();
+    const active = window.__shuttleActiveRoom?.() || null;
+
+    // 받은 친구 요청
+    if (data.incoming?.length) {
+      const sec = element('section', undefined, 'fr-sec');
+      sec.append(element('h3', `받은 친구 요청 (${data.incoming.length})`));
+      const ul = element('ul', undefined, 'fr-list');
+      for (const req of data.incoming) {
+        const li = element('li', undefined, 'fr-row');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', req.nickname), socialTierBadge(req.tier, req.master));
+        const acts = element('span', undefined, 'fr-acts');
+        const acc = button('수락', async () => {
+          acc.disabled = true;
+          try {
+            await friendsApi('/respond', { account: req.account, accept: true });
+            friendStatusLine(statusEl, `${req.nickname}님과 친구가 되었습니다.`, true);
+            renderLists(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); acc.disabled = false; }
+        }, 'fr-btn gold');
+        const dec = button('거절', async () => {
+          dec.disabled = true;
+          try {
+            await friendsApi('/respond', { account: req.account, accept: false });
+            friendStatusLine(statusEl, `${req.nickname}님의 요청을 거절했습니다.`, true);
+            renderLists(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); dec.disabled = false; }
+        }, 'fr-btn ghost');
+        acts.append(acc, dec);
+        li.append(who, acts);
+        ul.append(li);
+      }
+      sec.append(ul);
+      listsBox.append(sec);
+    }
+
+    // 내 친구 목록
+    const fSec = element('section', undefined, 'fr-sec');
+    fSec.append(element('h3', `내 친구 (${data.friends?.length || 0})`));
+    if (active) {
+      fSec.append(element('p', `현재 열려 있는 친구 방(${active.code} · ${active.doubles ? '복식' : '단식'})으로 바로 초대합니다.`, 'fr-hint'));
+    }
+    if (!data.friends?.length) {
+      fSec.append(element('p', '등록된 친구가 없습니다. 위에서 닉네임을 검색해 친구를 추가해 보세요.', 'fr-empty'));
+    } else {
+      const ul = element('ul', undefined, 'fr-list');
+      for (const f of data.friends) {
+        const li = element('li', undefined, 'fr-row');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', f.nickname), socialTierBadge(f.tier, f.master));
+        const acts = element('span', undefined, 'fr-acts');
+        if (active) {
+          const invBtn = button('방 초대', async () => {
+            invBtn.disabled = true;
+            try { await inviteFriendToMatch(f, active.doubles, statusEl); }
+            catch (e) { friendStatusLine(statusEl, e.message, false); }
+            finally { invBtn.disabled = false; }
+          }, 'fr-btn gold');
+          acts.append(invBtn);
+        } else {
+          const sBtn = button('단식 초대', async () => {
+            sBtn.disabled = true;
+            try { await inviteFriendToMatch(f, false, statusEl); }
+            catch (e) { friendStatusLine(statusEl, e.message, false); sBtn.disabled = false; }
+          }, 'fr-btn gold');
+          const dBtn = button('복식 초대', async () => {
+            dBtn.disabled = true;
+            try { await inviteFriendToMatch(f, true, statusEl); }
+            catch (e) { friendStatusLine(statusEl, e.message, false); dBtn.disabled = false; }
+          }, 'fr-btn');
+          acts.append(sBtn, dBtn);
+        }
+        const delBtn = button('삭제', async () => {
+          delBtn.disabled = true;
+          try {
+            await friendsApi('/remove', { account: f.account });
+            friendStatusLine(statusEl, `${f.nickname}님을 친구 목록에서 삭제했습니다.`, true);
+            renderLists(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); delBtn.disabled = false; }
+        }, 'fr-btn ghost');
+        acts.append(delBtn);
+        li.append(who, acts);
+        ul.append(li);
+      }
+      fSec.append(ul);
+    }
+    listsBox.append(fSec);
+
+    // 보낸 친구 요청
+    if (data.outgoing?.length) {
+      const oSec = element('section', undefined, 'fr-sec');
+      oSec.append(element('h3', `보낸 요청 (${data.outgoing.length})`));
+      const ul = element('ul', undefined, 'fr-list');
+      for (const out of data.outgoing) {
+        const li = element('li', undefined, 'fr-row');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', out.nickname), socialTierBadge(out.tier, out.master));
+        const cancelBtn = button('취소', async () => {
+          cancelBtn.disabled = true;
+          try {
+            await friendsApi('/remove', { account: out.account });
+            friendStatusLine(statusEl, `${out.nickname}님에게 보낸 요청을 취소했습니다.`, true);
+            renderLists(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); cancelBtn.disabled = false; }
+        }, 'fr-btn ghost');
+        li.append(who, cancelBtn);
+        ul.append(li);
+      }
+      oSec.append(ul);
+      listsBox.append(oSec);
+    }
+  };
+
+  searchForm.onsubmit = async e => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (q.length < 2) { friendStatusLine(statusEl, '닉네임 2자 이상을 입력해 주세요.', false); return; }
+    searchBtn.disabled = true;
+    friendStatusLine(statusEl, '');
+    try {
+      const { users } = await friendsApi('/search?q=' + encodeURIComponent(q));
+      if (!panel.open || panel.dataset.panel !== 'friends') return;
+      resultsBox.replaceChildren();
+      if (!users.length) {
+        resultsBox.append(element('p', `'${q}'에 해당하는 플레이어가 없습니다.`, 'fr-empty'));
+        return;
+      }
+      const ul = element('ul', undefined, 'fr-list');
+      for (const u of users) {
+        const li = element('li', undefined, 'fr-row');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', u.nickname), socialTierBadge(u.tier, u.master));
+        let act;
+        if (u.relation === 'friend') {
+          act = element('span', '친구', 'fr-chip');
+        } else if (u.relation === 'outgoing') {
+          act = element('span', '요청 보냄', 'fr-chip');
+        } else if (u.relation === 'incoming') {
+          act = button('요청 수락', async () => {
+            act.disabled = true;
+            try {
+              await friendsApi('/respond', { account: u.account, accept: true });
+              friendStatusLine(statusEl, `${u.nickname}님과 친구가 되었습니다.`, true);
+              resultsBox.replaceChildren();
+              renderLists(await refreshSocial({ silent: false }));
+            } catch (err) { friendStatusLine(statusEl, err.message, false); act.disabled = false; }
+          }, 'fr-btn gold');
+        } else {
+          act = button('친구 추가', async () => {
+            act.disabled = true;
+            try {
+              const res = await friendsApi('/request', { account: u.account });
+              friendStatusLine(statusEl, res.status === 'accepted' ? `${u.nickname}님과 친구가 되었습니다.` : `${u.nickname}님에게 친구 요청을 보냈습니다.`, true);
+              act.replaceWith(element('span', res.status === 'accepted' ? '친구' : '요청 보냄', 'fr-chip'));
+              renderLists(await refreshSocial({ silent: false }));
+            } catch (err) { friendStatusLine(statusEl, err.message, false); act.disabled = false; }
+          }, 'fr-btn gold');
+        }
+        li.append(who, act);
+        ul.append(li);
+      }
+      resultsBox.append(ul);
+    } catch (err) {
+      friendStatusLine(statusEl, err.message, false);
+    } finally {
+      searchBtn.disabled = false;
+    }
+  };
+
+  refreshSocial({ silent: false }).then(renderLists).catch(err => {
+    if (!panel.open || panel.dataset.panel !== 'friends') return;
+    listsBox.replaceChildren();
+    friendStatusLine(statusEl, err.message, false);
+  });
+}
+
+function showAlerts() {
+  if (!user) {
+    body.append(element('p', info.alerts), button('로그인하기', () => show('login', 'push'), 'submit'));
+    return;
+  }
+  const statusEl = element('p', '', 'fr-status');
+  statusEl.setAttribute('role', 'status');
+  const box = element('div', undefined, 'fr-lists');
+  box.append(element('p', '알림을 불러오는 중…', 'fr-empty'));
+  body.append(statusEl, box);
+
+  const renderAlerts = data => {
+    if (!panel.open || panel.dataset.panel !== 'alerts') return;
+    box.replaceChildren();
+    const invites = data.invites || [], incoming = data.incoming || [];
+    if (!invites.length && !incoming.length) {
+      box.append(element('p', info.alerts, 'fr-empty'), button('친구 목록 열기', () => show('friends', 'push')));
+      return;
+    }
+    if (invites.length) {
+      const sec = element('section', undefined, 'fr-sec');
+      sec.append(element('h3', `대전 초대 (${invites.length})`));
+      const ul = element('ul', undefined, 'fr-list');
+      for (const inv of invites) {
+        const li = element('li', undefined, 'fr-row al-invite');
+        const copy = element('div', undefined, 'al-copy');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', inv.nickname), socialTierBadge(inv.tier, inv.master));
+        const remMin = Math.max(1, Math.ceil((inv.expires - Date.now()) / 60000));
+        copy.append(who, element('small', `${inv.doubles ? '복식' : '단식'} 친구 대전 · 방 코드 ${inv.code} · 약 ${remMin}분 남음`));
+        const acts = element('span', undefined, 'fr-acts');
+        const joinBtn = button('바로 입장', async () => {
+          joinBtn.disabled = true;
+          await dismissFriendInvite(inv.id);
+          enterInvitedMatch(inv.code, inv.doubles);
+        }, 'fr-btn gold');
+        const decBtn = button('거절', async () => {
+          decBtn.disabled = true;
+          await dismissFriendInvite(inv.id);
+          renderAlerts(await refreshSocial({ silent: true }));
+        }, 'fr-btn ghost');
+        acts.append(joinBtn, decBtn);
+        li.append(copy, acts);
+        ul.append(li);
+      }
+      sec.append(ul);
+      box.append(sec);
+    }
+    if (incoming.length) {
+      const sec = element('section', undefined, 'fr-sec');
+      sec.append(element('h3', `친구 요청 (${incoming.length})`));
+      const ul = element('ul', undefined, 'fr-list');
+      for (const req of incoming) {
+        const li = element('li', undefined, 'fr-row');
+        const who = element('span', undefined, 'fr-who');
+        who.append(element('strong', req.nickname), socialTierBadge(req.tier, req.master));
+        const acts = element('span', undefined, 'fr-acts');
+        const acc = button('수락', async () => {
+          acc.disabled = true;
+          try {
+            await friendsApi('/respond', { account: req.account, accept: true });
+            friendStatusLine(statusEl, `${req.nickname}님과 친구가 되었습니다.`, true);
+            renderAlerts(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); acc.disabled = false; }
+        }, 'fr-btn gold');
+        const dec = button('거절', async () => {
+          dec.disabled = true;
+          try {
+            await friendsApi('/respond', { account: req.account, accept: false });
+            friendStatusLine(statusEl, `${req.nickname}님의 요청을 거절했습니다.`, true);
+            renderAlerts(await refreshSocial({ silent: false }));
+          } catch (e) { friendStatusLine(statusEl, e.message, false); dec.disabled = false; }
+        }, 'fr-btn ghost');
+        acts.append(acc, dec);
+        li.append(who, acts);
+        ul.append(li);
+      }
+      sec.append(ul);
+      box.append(sec);
+    }
+  };
+
+  refreshSocial({ silent: false }).then(renderAlerts).catch(err => {
+    if (!panel.open || panel.dataset.panel !== 'alerts') return;
+    box.replaceChildren();
+    friendStatusLine(statusEl, err.message, false);
+  });
+}
+
 function render(name) {
   title.textContent = names[name]; body.replaceChildren(); panel.dataset.panel = name;
   if (!panel.open) panel.showModal();
   if (name==='login' || name==='register') return showAuth(name==='register');
   if (name==='profile') return showProfile();
+  if (name==='friends') return showFriends();
+  if (name==='alerts') return showAlerts();
   if (name==='achievements') {
     const progress=readProgress(),list=element('ul',undefined,'rows');
     body.append(element('p','이 브라우저에서 달성한 기록입니다.'));

@@ -48,13 +48,13 @@ export const json = (status, value, headers = {}) => new Response(JSON.stringify
 const AUTH_LIMIT = 25, AUTH_WINDOW_MS = 600000;
 const START_LIMIT = 60, RESULT_LIMIT = 20, RESULT_WINDOW_MS = 600000;
 const attempts = new Map();
-function throttle(ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
+export function throttle(ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
   const now = Date.now(), k = bucket + ':' + ip;
   for (const [key, e] of attempts) if (e.until <= now) attempts.delete(key);
   const u = attempts.get(k) ?? {count: 0, until: now + windowMs}; attempts.set(k, u);
   if (++u.count > limit) deny(429, '잠시 후 다시 시도해 주세요.');
 }
-async function sharedThrottle(env, ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
+export async function sharedThrottle(env, ip, bucket = 'auth', limit = AUTH_LIMIT, windowMs = AUTH_WINDOW_MS) {
   if (!env.LIMITER) return;
   let verdict = null;
   try {
@@ -100,7 +100,7 @@ async function profile(env, account) {
   // name = login ID (keys the saved data), nickname = what everyone sees.
   return {name: user.name, nickname: displayName(user), plays, master, coins: gold, owned, missions: board, logins: results.map(r => r.at), ...standing, ranking, online: {games: online.games, wins: online.wins}};
 }
-async function readJson(request, limit = 2048) {
+export async function readJson(request, limit = 2048) {
   const text = await request.text(); if (text.length > limit) deny(413, '입력 내용이 너무 깁니다.');
   try { return JSON.parse(text); } catch { deny(400, '입력을 확인해 주세요.'); }
 }

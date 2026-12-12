@@ -1,5 +1,5 @@
 import {touchLabels,touchPositions,orientationKey} from '/game/screen/touch-layout.js';
-import {ready,user,currentStanding,currentRanking,refreshStanding,accountPanel} from './home.js';
+import {ready,user,currentStanding,currentRanking,refreshStanding,accountPanel,getSocialCounts,dismissFriendInvite} from './home.js';
 import {queueSync} from './sync.js';
 import {initSeason, destArt} from './park-season.js';
 import {showMatchLoading, hideMatchLoading} from './park-vs.js';
@@ -274,10 +274,10 @@ function showDest(k, ticket) {
     } else {
       $('dest').classList.add('boarding');
       if (k === 'arena') arenaBoard();else lessonBoard();
-      // 12-06 live park: a challenge someone accepted opens the friend room (null = make one, else join that code).
+      // 12-06 live park / 12-12 friend invite: opens the friend room (null = make one, else join that code).
       if(k==='arena' && parkChallenge){
         const c=parkChallenge;parkChallenge=null;initialEntry=false;pendingInvite=c.code;
-        pickArena('fmt','singles');pickArena('mode','multi');pickArena('multi','friend');
+        pickArena('fmt', c.doubles ? 'doubles' : 'singles');pickArena('mode','multi');pickArena('multi','friend');
       }
       if(initialEntry){
         initialEntry=false;
@@ -467,9 +467,10 @@ function renderMultiDetail() {
   stopMatch(); roomState=null; form.code='';
   if (!form.fmt) {box.textContent='먼저 단식 또는 복식을 선택하세요.';return;}
   if(form.multi==='friend'){
-    box.innerHTML='<div class="room"><div class="room-code"><div><small>내 방 코드</small><b id="room-code">…</b></div><div class="act"><button data-copy><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>복사</button><button data-share><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>링크</button></div></div><div id="teams" class="teams"></div><form class="join"><input maxlength="5" minlength="5" required pattern="[A-Za-z0-9]{5}" placeholder="코드" aria-label="친구 방 코드"><button>코드로 입장</button></form><small id="room-status" role="status"></small></div>';
+    box.innerHTML='<div class="room"><div class="room-code"><div><small>내 방 코드</small><b id="room-code">…</b></div><div class="act"><button data-copy><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>복사</button><button data-share><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>링크</button>'+(user?'<button data-friend-invite class="invite-act">친구 초대</button>':'')+'</div></div><div id="teams" class="teams"></div><form class="join"><input maxlength="5" minlength="5" required pattern="[A-Za-z0-9]{5}" placeholder="코드" aria-label="친구 방 코드"><button>코드로 입장</button></form><small id="room-status" role="status"></small></div>';
     box.querySelector('[data-copy]').onclick=()=>copyInvite(false);
     box.querySelector('[data-share]').onclick=()=>copyInvite(true);
+    box.querySelector('[data-friend-invite]')?.addEventListener('click',()=>accountPanel('friends'));
     box.querySelector('form').onsubmit=e=>{e.preventDefault();prepareRoom(box.querySelector('input').value.toUpperCase());};
     prepareRoom(pendingInvite || 'create');pendingInvite=null;
   }else{
@@ -1168,9 +1169,15 @@ function renderSettings() {
     <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
     <div class="set-foot"><span>저장 위치: <code>${STORE}</code> (계정 동기화 대상)</span><button data-reset>기본 키로 되돌리기</button></div>`;
   const links=document.createElement('nav');links.id='account-links';links.setAttribute('aria-label','계정 및 게임 정보');
-  const linkList = [...(touchCourt && user ? [['profile','계정 관리']] : []), ['achievements','도전과제'],['friends','친구'],['alerts','알림'],['contact','문의하기'],['privacy','개인정보 처리방침'],['terms','이용약관']];
+  const sc = getSocialCounts?.() || { incoming: 0, alerts: 0 };
+  const linkList = [...(touchCourt && user ? [['profile','계정 관리']] : []), ['achievements','도전과제'],
+    ['friends', sc.incoming > 0 ? `친구 (${sc.incoming})` : '친구'],
+    ['alerts', sc.alerts > 0 ? `알림 (${sc.alerts})` : '알림'],
+    ['contact','문의하기'],['privacy','개인정보 처리방침'],['terms','이용약관']];
   for(const [key,label] of linkList){
-    const b=document.createElement('button');b.textContent=label;b.onclick=()=>accountPanel(key);links.append(b);
+    const b=document.createElement('button');b.dataset.linkKey=key;b.textContent=label;
+    if((key==='alerts'&&sc.alerts>0)||(key==='friends'&&sc.incoming>0))b.classList.add('has-alert');
+    b.onclick=()=>accountPanel(key);links.append(b);
   }
   if(scene==='match'){
     const more=document.createElement('button');more.textContent='경기장 · 카메라 설정';
@@ -1517,8 +1524,42 @@ $('result').querySelector('[data-act=again]').onclick=()=>{if(cfg.mode==='multi'
 $('account-open').onclick=()=>{ if(touchCourt && user) openRanking(); else accountPanel(user?'profile':'login'); };
 window.addEventListener('minton-account',restoreProfile);
 await ready;restoreProfile();
-// 12-06 live park: everyone connected walks the park (lobby/park-live.js).
-function friendMatch(code){parkChallenge={code};if(scene!=='lobby')toPark();enter('arena');}
+// 12-06 live park / 12-12 Track F-3 friend invite: everyone connected walks the park (lobby/park-live.js).
+function friendMatch(code, doubles = false){parkChallenge={code, doubles: !!doubles};if(scene!=='lobby')toPark();enter('arena');}
+window.__shuttleActiveRoom = () => (scene==='dest' && dest==='arena' && form.mode==='multi' && form.multi==='friend' && form.code ? {code: form.code, doubles: form.fmt==='doubles'} : null);
+window.addEventListener('minton-friend-match', e => {
+  const { code, doubles } = e.detail || {};
+  if (code) friendMatch(code, !!doubles);
+});
+function showInviteBanner(inv) {
+  document.querySelector('.invite-banner')?.remove();
+  const box = document.createElement('div');
+  box.className = 'invite-banner';
+  box.setAttribute('role', 'alertdialog');
+  box.innerHTML = `<div class="inv-copy"><b>${esc(inv.nickname)}님의 ${inv.doubles ? '복식' : '단식'} 대전 초대</b><small>방 코드 ${esc(inv.code)} · 바로 입장할 수 있습니다</small></div><div class="inv-acts"><button type="button" data-join>바로 입장</button><button type="button" data-no>닫기</button></div>`;
+  const timer = setTimeout(() => box.remove(), 25000);
+  box.querySelector('[data-join]').onclick = async () => {
+    clearTimeout(timer); box.remove();
+    await dismissFriendInvite(inv.id);
+    friendMatch(inv.code, inv.doubles);
+  };
+  box.querySelector('[data-no]').onclick = async () => {
+    clearTimeout(timer); box.remove();
+    await dismissFriendInvite(inv.id);
+  };
+  document.body.append(box);
+}
+window.addEventListener('minton-social', e => {
+  const { counts, freshInvites } = e.detail || {};
+  const n = counts?.alerts || 0;
+  const gear = $('gear-btn');
+  if (gear) {
+    gear.classList.toggle('has-alert', n > 0);
+    gear.dataset.alerts = n > 0 ? String(n > 9 ? '9+' : n) : '';
+  }
+  if (!$('settings').hidden) renderSettings();
+  if (scene !== 'match' && freshInvites?.length) showInviteBanner(freshInvites[0]);
+});
 // 12-07 (load tests on slow connections): the live park brings three.js and the walkers' model (~0.5 MB); importing it
 // up front made the whole park script - signs, forms, everything - wait for it. It now loads once the park picture is
 // up (or after 1.5 s), so the park is usable first and the walkers arrive a moment later.

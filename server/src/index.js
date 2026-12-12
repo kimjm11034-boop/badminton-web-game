@@ -10,9 +10,10 @@
 //   GET  /ws/queue?mode=&t=ticket    -> WebSocket into the queue; it answers {t:'matched', code, ticket, ws}
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
-import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError} from './accounts.js';
+import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError, throttle, sharedThrottle, readJson} from './accounts.js';
 import {getLeaderboard} from './leaderboard.js';
 import {checkHealth} from './health.js';
+import {searchUsers, listFriends, requestFriend, respondFriend, removeFriend, sendInvite, dismissInvite} from './friends.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
@@ -55,6 +56,34 @@ export default {
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
         const limit = Number(url.searchParams.get('limit')) || 50;
         return json(200, await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit}));
+      }
+      if (path === '/api/friends' || path.startsWith('/api/friends/')) {
+        if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');
+        const account = await sessionAccount(env, request);
+        if (!account) deny(401, '로그인이 필요합니다.');
+        const sub = path === '/api/friends' ? '' : path.slice('/api/friends/'.length);
+        if (request.method === 'GET' && sub === '') return json(200, await listFriends(env.DB, account.id));
+        if (request.method === 'GET' && sub === 'search') {
+          throttle(String(account.id), 'friend-search', 30, 60000);
+          return json(200, await searchUsers(env.DB, account.id, url.searchParams.get('q')));
+        }
+        if (!['request', 'respond', 'remove', 'invite', 'invite/dismiss'].includes(sub)) deny(404, '지원하지 않는 요청입니다.');
+        if (request.method !== 'POST') deny(405, '지원하지 않는 요청 방식입니다.');
+        if ((request.headers.get('Content-Type') || '').split(';')[0] !== 'application/json') deny(415, 'JSON 요청이 필요합니다.');
+        const body = await readJson(request);
+        if (sub === 'request') {
+          throttle(String(account.id), 'friend-req', 20, 600000);
+          await sharedThrottle(env, String(account.id), 'friend-req', 20, 600000);
+          return json(200, await requestFriend(env.DB, account.id, body));
+        }
+        if (sub === 'respond') return json(200, await respondFriend(env.DB, account.id, body?.account, body?.accept));
+        if (sub === 'remove') return json(200, await removeFriend(env.DB, account.id, body?.account));
+        if (sub === 'invite') {
+          throttle(String(account.id), 'friend-inv', 30, 600000);
+          await sharedThrottle(env, String(account.id), 'friend-inv', 30, 600000);
+          return json(200, await sendInvite(env.DB, account.id, body?.account, {code: body?.code, doubles: !!body?.doubles}));
+        }
+        if (sub === 'invite/dismiss') return json(200, await dismissInvite(env.DB, account.id, body?.id));
       }
       if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length), ctx);
       if (path === '/api/room/create' || path === '/api/room/join') {
