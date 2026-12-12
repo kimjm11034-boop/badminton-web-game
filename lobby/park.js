@@ -103,7 +103,7 @@ const marginToPromote = (points=me.single.points) => Array.from({length:15},(_,i
 
 /* ───────── 게임 설정 저장소 (경기 화면과 같은 키) ───────── */
 const incoming=new URLSearchParams(location.search);
-const touchCourt=incoming.get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches;
+const touchCourt=document.documentElement.dataset.device==='touch';
 const STORE = touchCourt?'astra-mobile-settings':'astra-third-settings';
 if(touchCourt)document.querySelector('.stage-cap span').textContent='밀어서 돌려 보기';
 const KEY_ACTIONS = [['attack', '공격', '스매시 · 드라이브 · 푸시'], ['lift', '올리기', '클리어 · 언더'], ['place', '놓기', '드롭 · 커트 · 헤어핀'], ['dash', '대시', ''], ['jump', '점프', ''],

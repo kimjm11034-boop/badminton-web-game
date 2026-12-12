@@ -13,10 +13,11 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
 <link rel="stylesheet" href="/lobby/park.css">
 <script>/* 12-07: pick this month's park art before anything loads, so only that season is downloaded (lobby/park-season.js keeps it in step).
-   12-08: data-device="touch" marks phones and the app (same rule as touchCourt in park.js); the mobile-only CSS hangs off it. */
+   The lobby uses data-device for both layout and Android Back handling. */
 {const q=new URLSearchParams(location.search).get('season'),m=new Date().getMonth()+1,S=['spring','summer','autumn','winter'],
 s=S.includes(q)?q:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter',d=document.documentElement,
-touch=new URLSearchParams(location.search).get('device')==='touch'||matchMedia('(pointer:coarse) and (hover:none)').matches,
+phone=navigator.userAgentData?.mobile ?? /Android.*Mobile|iPhone|iPod/i.test(navigator.userAgent),
+touch=new URLSearchParams(location.search).get('device')==='touch'||phone||matchMedia('(pointer:coarse) and (hover:none)').matches,
 wide='/lobby/park/'+(s==='spring'?'park-riverside-v2':'park-'+s)+'.webp',tall='/lobby/park/park-mobile'+(touch?'-full':'')+(s==='spring'?'':'-'+s)+'.webp',
 portrait=matchMedia('(orientation:portrait) and (max-width:1024px)').matches,l=document.createElement('link');
 d.dataset.season=s;d.dataset.device=touch?'touch':'pointer';d.style.setProperty('--park-mobile',"url('"+tall+"')");window.__parkArt=wide;
