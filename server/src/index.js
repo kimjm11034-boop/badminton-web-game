@@ -12,6 +12,8 @@
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
 import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError, throttle, sharedThrottle, readJson} from './accounts.js';
 import {getLeaderboard} from './leaderboard.js';
+import {rankingFeed} from './ranking-feed.js';
+export {RankingFeed} from './ranking-feed.js';
 import {checkHealth} from './health.js';
 import {searchUsers, listFriends, requestFriend, respondFriend, removeFriend, sendInvite, dismissInvite} from './friends.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
@@ -55,7 +57,12 @@ export default {
         const sParam = url.searchParams.get('season');
         const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
         const limit = Number(url.searchParams.get('limit')) || 50;
-        return json(200, await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit}));
+        const board = await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit});
+        return json(200, {...board, updates: wsBase(request.url) + '/ws/ranking'});
+      }
+      if (path === '/ws/ranking' && request.method === 'GET') {
+        if (!allowedOrigin(env, request)) return new Response(null, {status: 403});
+        return rankingFeed(env).fetch(request);
       }
       if (path === '/api/friends' || path.startsWith('/api/friends/')) {
         if (!allowedOrigin(env, request) || request.headers.get('Sec-Fetch-Site') === 'cross-site') deny(403, '이 주소에서 요청할 수 없습니다.');

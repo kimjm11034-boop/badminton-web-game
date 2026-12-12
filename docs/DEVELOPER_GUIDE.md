@@ -630,7 +630,8 @@ sequenceDiagram
 |---|---|---|
 | `GET /api/health` | | `{ok, service, at, ms, checks:{secret, db, queue}}` Readiness 점검(D1 `SELECT 1`·Queue DO·`TICKET_SECRET` 유무, 정상 `200` / 장애 `503`). 5xx 발생 시 선택 시크릿 `ALERT_WEBHOOK_URL`로 5분 쿨다운 비동기 알림 전송 |
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트(방이 시작·종료·120초마다 보고, 300초 지나면 제외) |
-| `GET /api/ranking/leaderboard` | `?season=&limit=50`, 선택 쿠키 | `{season, seasonLabel, seasons, total, entries, me}` 시즌별 대회 랭킹 Top N + 로그인 본인 순위 + 프로필 꾸미기(`card`), 마스터 제외, `ranking_standing` 실시간 조회(`no-store`) |
+| `GET /api/ranking/leaderboard` | `?season=&limit=50`, 선택 쿠키 | 시즌별 대회 랭킹, 로그인 본인 순위, 선수별 카드 꾸미기, Worker의 구독 주소 `updates`를 반환한다. 마스터는 순위 외로 표시한다. |
+| `GET /ws/ranking` | WebSocket 업그레이드 | 랭킹 화면을 연 동안 `RankingFeed`에 연결한다. 대회 결과나 복식 중도 이탈로 순위표를 갱신하면 서버가 `changed`를 보내고, 각 화면이 자기 세션으로 순위표와 단상 목걸이를 다시 읽는다. 재연결·화면 복귀 때도 재조회한다. 15초 재조회는 연결 장애와 프로필 변경을 보완한다. |
 | `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목)·`missions`(일일·주간 미션 보드). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
@@ -704,6 +705,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-13 | Codex | 대회 순위 변경을 열린 PC·모바일 랭킹 화면에 푸시한다. Worker에 `RANKING_FEED` 바인딩과 DO 마이그레이션 v5를 추가했다. 갱신 중 목록 스크롤을 보존하고 단상 명패가 선수 발에 가려지던 배치를 조정했다. |
 | 2026-12-12 | Antigravity | 트랙 D(Play 스토어 정식 오픈 준비): 인앱 계정 삭제(`POST /api/account/delete`, 비밀번호 재확인·마스터 보호·전 16개 테이블 원자적 삭제, 프로필 `계정 삭제` UI) 구현, `privacy/index.html`·`delete-account/index.html` 전체 데이터(`0001..0013`) 기준 최신화, Capacitor 앱 ID를 기존 Play Console 비공개 테스트 패키지(`app.shuttlepark.game` / `.test`)로 정렬, 모바일 뒤로가기 `.invite-banner` 닫기 보강, `tests/account-delete.test.mjs`·E2E 삭제 시나리오·`docs/PLAY_STORE_RELEASE.md` 추가 |
 | 2026-12-12 | Antigravity | 트랙 F-3(친구·알림·1클릭 크로스채널 대전 초대) 및 트랙 F-2(2027-01-01 KST 시즌 1 전환 리허설): D1 `0013_friends.sql`(`friendships`, `friend_invites`), `server/src/friends.js`, `/api/friends*`(검색·요청·수락/거절·삭제·5분 TTL 대전 초대·알림 정리, Worker+로컬 서버 동등성 + `Limiter` DO Rate Limit), PC/모바일 친구·알림 모달·설정 알림 배지·로비 1클릭 초대 배너·친구 방 내 바로 초대 버튼, `tests/friends.test.mjs`, `tests/season-rehearsal.test.mjs`, E2E 친구·초대 시나리오 확장 |
 | 2026-12-12 | Antigravity | 트랙 E-2/E-3(3D 렌더링·GC 최적화 + 적응형 지터 버퍼): `court.js` 중복 `adaptResolution` 제거(`adaptQuality` 단일화), 프레임당 `Vector3`·`{...b}` 할당 제거 및 `f.meshes` 캐시·`cam.fov` 가드 적용. `match.js` `captureTick()`·`renderedState()` 객체 풀링으로 오프라인 프레임당 할당 0화. `game/online/jitter.js` 추가(RFC 3550 지터 EWMA, 32~110ms 적응형 보간 버퍼, 고지연 이동 중 완만한 위치 보정, `shuttleLab.netStats`), `tests/netcode-perf.test.mjs` 추가 |

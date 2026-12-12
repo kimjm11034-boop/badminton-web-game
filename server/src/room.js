@@ -27,6 +27,7 @@ import {isMaster} from '../../game/rules/masters.js';
 import {payTour} from './gold.js';
 import {missionRow} from './missions.js';
 import {syncRankingStanding} from './leaderboard.js';
+import {notifyRankingChange} from './ranking-feed.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
 // 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
@@ -523,6 +524,7 @@ export class Room {
         if (p?.account && (won || leftSeat == null || seat === leftSeat)) rankedAccounts.add(p.account);
       }
       await Promise.all([...rankedAccounts].map(acc => syncRankingStanding(this.env.DB, acc, now).catch(e => console.error('ranking sync:', e.message))));
+      if (rankedAccounts.size && this.env.RANKING_FEED) this.ctx.waitUntil(notifyRankingChange(this.env));
       await this.payGold(score, winnerTeam, leftSeat, now, roster, ai);
     }
   }
@@ -567,7 +569,12 @@ export class Room {
     if (this.cfg.quick) rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
       .bind(p.account, id, 0, this.cfg.target, now));
     try { await this.env.DB.batch(rows); } catch (e) { console.error('room leaver:', e.message); }
-    if (this.cfg.quick) await syncRankingStanding(this.env.DB, p.account, now).catch(e => console.error('ranking sync:', e.message));
+    if (this.cfg.quick) {
+      try {
+        await syncRankingStanding(this.env.DB, p.account, now);
+        if (this.env.RANKING_FEED) this.ctx.waitUntil(notifyRankingChange(this.env));
+      } catch (e) { console.error('ranking sync:', e.message); }
+    }
   }
   leave(seat) {
     if (!this.seats.has(seat)) return;

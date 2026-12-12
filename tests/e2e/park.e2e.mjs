@@ -103,6 +103,12 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
+    let feed;
+    await page.routeWebSocket('**/ws/ranking', socket => { feed = socket; });
+    await page.route('**/api/ranking/leaderboard*', async route => {
+      const response = await route.fetch();
+      await route.fulfill({response, json: {...await response.json(), updates: BASE.replace('http:', 'ws:') + '/ws/ranking'}});
+    });
     const errors = [];
     const workerOnly = u => /\/api\/(?:lobby\/status|park\/enter|match\/active|account\/data)(?:\?|$)/.test(u);
     page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
@@ -132,7 +138,7 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
 
     // Open Ranking UI from PC hover drawer
     await page.click('#ranking-open');
-    await page.waitForSelector('#ranking:not([hidden]) .rk-slot.p1');
+    await page.waitForSelector('#ranking:not([hidden]) .rk-slot.p1 .pdeco-gold');
     const rkText = await page.textContent('#ranking-shell');
     assert.match(rkText, /대회 랭킹/);
     assert.match(rkText, /셔틀왕/);
@@ -141,6 +147,18 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     assert.match(rkText, /새벽민턴/);
     const hasGoldPass = await page.locator('.rk-slot.p1 .rk-pass.pdeco-gold').count();
     assert.equal(hasGoldPass, 1, 'Podium #1 dynamic lanyard card should reflect player shop card look');
+    const standings = new DatabaseSync(dbPath);
+    const old = standings.prepare('SELECT rank FROM ranking_standing WHERE account=102 AND season=0').get();
+    try {
+      standings.prepare('UPDATE ranking_standing SET rank=7 WHERE account=102 AND season=0').run();
+      feed.send('changed');
+      await page.waitForSelector('.rk-slot.p1 .rk-pass.pdeco-holo', {timeout: 3500});
+      assert.equal(await page.textContent('.rk-slot.p1 .rk-pass-name'), '코트별');
+      assert.equal(await page.textContent('.rk-slot.p2 .rk-pass-name'), '셔틀왕');
+    } finally {
+      standings.prepare('UPDATE ranking_standing SET rank=? WHERE account=102 AND season=0').run(old.rank);
+      standings.close();
+    }
     await page.keyboard.press('Escape');
     await page.waitForSelector('#ranking[hidden]', { state: 'attached' });
 
@@ -155,21 +173,28 @@ test('E2E: PC (1280x800) & Mobile (360x748) core lobby, mission, ranking & profi
     await page.click('.mission-board .m-x');
     await page.waitForSelector('#missions[hidden]', { state: 'attached' });
 
-    // Open Profile card & flip to back -> verify PC silver clasp ::after exists
+    // Open Profile card & flip to back -> verify lobby-paused P0 + PC silver clasp ::after exists
     await page.click('#badge');
     await page.waitForSelector('#profile:not([hidden])');
+    assert.equal(await page.evaluate(() => document.body.classList.contains('lobby-paused')), true, 'Opening profile must pause background lobby WebGL/weather loops');
     await page.click('#flip');
     const claspContent = await page.evaluate(() => getComputedStyle(document.getElementById('card-back'), '::after').content);
     assert.ok(claspContent && claspContent !== 'none', 'PC #card-back must render silver clasp ::after');
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.classList.contains('lobby-paused'));
 
-    // Open PC Settings -> verify Controls Guide section sits below Key Settings
+    // Open PC Settings -> verify Controls Guide section & Performance Mode toggle
     await page.click('#gear-btn');
     await page.waitForSelector('#settings:not([hidden]) .pc-guide-sec');
     const setGuideText = await page.textContent('#set-body');
     assert.match(setGuideText, /조작법 안내/);
     assert.match(setGuideText, /3키 상황별 샷/);
     assert.match(setGuideText, /파워 스매시/);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.perf), 'full');
+    await page.click('#set-body [data-perf-mode]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.perf), 'lite');
+    await page.click('#set-body [data-perf-mode]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.perf), 'full');
     await page.keyboard.press('Escape');
 
     assert.deepEqual(errors, [], `Unexpected PC page/console errors: ${errors.join('; ')}`);

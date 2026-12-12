@@ -69,7 +69,8 @@ export async function syncRankingStanding(db, account, now = Date.now()) {
      VALUES(?,?,?,?,?,?,?,?,?)
      ON CONFLICT(account, season) DO UPDATE SET
        rank = excluded.rank, points = excluded.points, wins = excluded.wins,
-       losses = excluded.losses, best_tier = excluded.best_tier, games = excluded.games, updated = excluded.updated`
+       losses = excluded.losses, best_tier = excluded.best_tier, games = excluded.games, updated = excluded.updated
+     WHERE excluded.games >= ranking_standing.games`
   ).bind(account, r.season, r.rank, r.points, r.wins, r.losses, r.best_tier, r.games, r.updated)));
 }
 

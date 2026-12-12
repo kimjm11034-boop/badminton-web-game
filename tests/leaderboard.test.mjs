@@ -77,7 +77,14 @@ test('leaderboard: Room.finish() updates ranking_standing in real time and Seaso
 
   const waits = [];
   const ctx = { id: { toString: () => 'LIVE1' }, blockConcurrencyWhile: f => f(), storage: { get: async () => null, put: async () => {} }, waitUntil: p => waits.push(p) };
-  const room = new Room(ctx, { DB: d1 });
+  let notified = 0;
+  const feed = {idFromName: name => name, get: () => ({fetch: async () => {
+    // Both sides must be materialized before a viewer is told to refetch.
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_standing').get().n, 2);
+    notified++;
+    return new Response(null, {status:204});
+  }})};
+  const room = new Room(ctx, { DB: d1, RANKING_FEED: feed });
   room.cfg = { target: 15, doubles: false, quick: true, need: 2 };
   room.exists = true;
   room.reportCourt = () => {};
@@ -87,6 +94,7 @@ test('leaderboard: Room.finish() updates ranking_standing in real time and Seaso
 
   await room.finish(null);
   await Promise.all(waits);
+  assert.equal(notified, 1);
 
   // Immediately query Worker HTTP endpoint GET /api/ranking/leaderboard
   const res = await worker.fetch(new Request('http://w/api/ranking/leaderboard'), { DB: d1, ALLOWED_ORIGINS: '' });

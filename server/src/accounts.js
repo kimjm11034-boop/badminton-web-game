@@ -3,6 +3,7 @@
 // Passwords: PBKDF2-SHA256 (Workers' WebCrypto; 100k iterations is the platform maximum), per-account salt.
 import {tiers} from '../../game/rules/ranks.js';
 import {career} from './standing.js';
+import {notifyRankingChange} from './ranking-feed.js';
 import {isMaster, minPassword} from '../../game/rules/masters.js';
 import {cleanNickname, nicknameProblem, displayName, MASTER_NICKNAME} from '../../game/rules/nickname.js';
 import {replayLadder} from '../../game/rules/ladder.js';
@@ -184,6 +185,7 @@ export async function handleAccount(request, env, action, ctx = null) {
         env.DB.prepare('DELETE FROM sessions WHERE account = ?').bind(id),
         env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(id),
       ]);
+      ctx?.waitUntil(notifyRankingChange(env));
       return json(200, {user: null, deleted: true}, cookie('', 0));
     }
     if (action === 'data') {

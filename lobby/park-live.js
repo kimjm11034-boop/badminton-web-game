@@ -219,10 +219,18 @@ export function startLive(hooks) {
   /* ───── each frame ───── */
   const M = new T.Matrix4(), S = new T.Matrix4(), TILT = new T.Matrix4().makeRotationX(.42), FLAT = new T.Matrix4().makeRotationX(-Math.PI / 2);
   const LIFT = new T.Matrix4(), TURN = new T.Matrix4(), SH = new T.Matrix4();
-  const myShirt = new T.Color();let lastTick=performance.now()/1000;
-  function tick() {
+  const myShirt = new T.Color();let lastTick=performance.now()/1000, rafActive = false;
+  const lobbyEl = document.getElementById('lobby');
+  const shouldRun = () => hooks.scene() === 'lobby' && !document.hidden && !document.body.classList.contains('lobby-paused');
+  function wakeLive() {
+    if (rafActive || !shouldRun()) return;
+    rafActive = true;
+    lastTick = performance.now() / 1000;
     requestAnimationFrame(tick);
-    if (hooks.scene() !== 'lobby' || document.hidden) return;
+  }
+  function tick() {
+    if (!shouldRun()) { rafActive = false; return; }
+    requestAnimationFrame(tick);
     if (!view) measure();
     const f = view; if (!f.w || !f.h) return;
     const now = Date.now() + offset, t = performance.now() / 1000;
@@ -265,7 +273,10 @@ export function startLive(hooks) {
     if (tip?.v) follow(tip.node, tip.v);
     if (menu?.v) follow(menu.node, menu.v);
   }
-  requestAnimationFrame(tick);
+  if (lobbyEl) new MutationObserver(wakeLive).observe(lobbyEl, {attributes: true, attributeFilter: ['class']});
+  new MutationObserver(wakeLive).observe(document.body, {attributes: true, attributeFilter: ['class']});
+  document.addEventListener('visibilitychange', wakeLive);
+  wakeLive();
   // Floating panels follow their person; the layer's page position is read once per frame only while one is open.
   function follow(node, v) {
     if (!v.at || !view) return;

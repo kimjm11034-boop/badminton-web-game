@@ -34,6 +34,10 @@ class_name = "Park"
 name = "LIMITER"
 class_name = "Limiter"
 
+[[durable_objects.bindings]]
+name = "RANKING_FEED"
+class_name = "RankingFeed"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -49,3 +53,7 @@ new_sqlite_classes = ["Park"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["Limiter"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["RankingFeed"]

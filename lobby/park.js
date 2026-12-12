@@ -37,6 +37,7 @@ function restoreProfile(){
   const accBtn = $('account-open');
   if (touchCourt && user) { accBtn.textContent = '랭킹'; accBtn.classList.add('ranking-go'); }
   else { accBtn.textContent = user ? '계정 관리' : '로그인'; accBtn.classList.remove('ranking-go'); }
+  syncPerfMode();
   if ($('ranking') && !$('ranking').hidden) loadRanking(false);
   // 12-07 (user): logging in or out in the park re-enters the live park, so everyone - me included - sees the
   // account's nickname and tier instead of the guest it joined as. 'minton-account' also fires on every account
@@ -198,7 +199,12 @@ const KEY_NAMES = {Space: 'SPACE', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 
   Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`'};
 const keyLabel = code => KEY_NAMES[code] ?? (/^(?:Key|Digit)(.)$/.exec(code)?.[1]) ?? code.replace(/^Numpad/, 'NUM ');
 function readSettings() { try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { return {}; } }
-function writeSettings(patch) { try { localStorage.setItem(STORE, JSON.stringify({...readSettings(), ...patch, v: 5})); queueSync(); } catch {} }
+function writeSettings(patch) { try { localStorage.setItem(STORE, JSON.stringify({...readSettings(), ...patch, v: 5})); syncPerfMode(); queueSync(); } catch {} }
+const isLitePerf = () => !!readSettings().perfMode || matchMedia('(prefers-reduced-motion:reduce)').matches;
+function syncPerfMode() {
+  document.documentElement.dataset.perf = isLitePerf() ? 'lite' : 'full';
+}
+syncPerfMode();
 // 12-06 (user): the keyboard is the only desktop control - the mouse-swing scheme is gone.
 const control = () => 'keyboard';
 const keymap = () => ({...DEFAULT_KEYS, ...(readSettings().keys || {})});
@@ -207,7 +213,20 @@ const shotKeys = () => ({...DEFAULT_KEYS, ...(readSettings().keys || {})});
 /* ───────── 장면 전환 ───────── */
 const scenes = {lobby: $('lobby'), dest: $('dest'), match: $('match')};
 let scene = 'lobby';
-function setScene(name) { $('lab-notes').hidden=true;$('lab-fab').setAttribute('aria-expanded','false');scene = name; for (const [k, el] of Object.entries(scenes)){el.classList.toggle('is-on', k === name);el.inert=k!==name;} }
+function syncLobbyPause() {
+  const paused = scene !== 'lobby' || scenes.lobby.classList.contains('entering')
+    || !!document.querySelector('.overlay:not([hidden]), dialog[open]');
+  document.body.classList.toggle('lobby-paused', paused);
+}
+// P0 (12-13): automatically pause background 3D park & snow loops whenever any overlay or modal dialog is open.
+{
+  const pauseObs = new MutationObserver(syncLobbyPause);
+  for (const el of document.querySelectorAll('.overlay, #account-panel')) {
+    pauseObs.observe(el, {attributes: true, attributeFilter: ['hidden', 'open']});
+  }
+  $('account-panel')?.addEventListener('close', syncLobbyPause);
+}
+function setScene(name) { $('lab-notes').hidden=true;$('lab-fab').setAttribute('aria-expanded','false');scene = name; for (const [k, el] of Object.entries(scenes)){el.classList.toggle('is-on', k === name);el.inert=k!==name;} syncLobbyPause(); }
 function toast(text, ms = 2200) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
 
 /* ───────── 1. 공원 로비 ───────── */
@@ -284,17 +303,35 @@ let visit = 0, cancelDoor = null;
 // QA-13: preload via Image() cache instead of <link rel="prefetch"> so clicking right after hover does not trigger a
 // second parallel download of the same 400+ KB door poster.
 const prefetched=new Map();
-function prefetchDoor(k){
-  if(!k||prefetched.has(k)||navigator.connection?.saveData)return;
-  const a=destArt(k),img=new Image();img.decoding='async';img.src=a.poster;prefetched.set(k,img);
+function prefetchImage(src){
+  if(!src||prefetched.has(src)||navigator.connection?.saveData)return;
+  const img=new Image();img.decoding='async';img.src=src;
+  img.decode?.().catch(()=>{});
+  prefetched.set(src,img);
 }
+function prefetchDoor(k){
+  if(!k)return;
+  const a=destArt(k);
+  prefetchImage(a.poster);
+  prefetchImage(a.inside);
+}
+// P1 (12-13): pre-decode profile pass artwork during idle so opening the Profile medal never stalls on first frame.
+{const idle=window.requestIdleCallback||(fn=>setTimeout(fn,1200));idle(()=>prefetchImage('/lobby/park/pass.webp'));}
 for(const el of document.querySelectorAll('.sign,.hit,.portrait-park [data-go]'))for(const ev of ['pointerenter','focus','touchstart'])el.addEventListener(ev,()=>prefetchDoor(el.dataset.go),{passive:true});
+let doorFilmSrc='';
 function prepareDoor(k) {
   film.pause();
   inside.classList.remove('on');
-  // 12-07: 목적지 외관·문 열림 영상도 계절별 (park-season.js destArt)
+  // P1 (12-13): set only poster & inside image before the park zoom; defer heavy MP4 src binding until after the zoom
+  // finishes so hardware H.264 decoder init never stutters the park zoom animation.
   const art = destArt(k);
-  film.poster = art.poster; film.src = art.film; inside.src = art.inside;
+  doorFilmSrc = art.film;
+  film.poster = art.poster;
+  inside.src = art.inside;
+}
+function bindDoorFilm() {
+  if (!doorFilmSrc || isLitePerf()) return;
+  if (!film.getAttribute('src') || !film.src.endsWith(doorFilmSrc)) film.src = doorFilmSrc;
 }
 async function enter(k) {
   if (busy) return;
@@ -308,14 +345,16 @@ async function enter(k) {
     parkCam.style.setProperty('--ox', ox + '%');
     parkCam.style.setProperty('--oy', oy + '%');
     lobby.classList.add('entering');
-    parkCam.style.setProperty('--zoom', 1.28);
-    await wait(360);
+    syncLobbyPause();
+    parkCam.style.setProperty('--zoom', isLitePerf() ? 1.12 : 1.28);
+    await wait(isLitePerf() ? 180 : 360);
     if (ticket !== visit) return;
   }
   closeOverlays(); showDest(k, ticket); setScene('dest');
-  await wait(520);
+  await wait(isLitePerf() ? 220 : 520);
   if (ticket !== visit) return;
   lobby.classList.remove('entering'); parkCam.style.setProperty('--zoom', 1.02);
+  syncLobbyPause();
   busy = false;
 }
 function toPark() {
@@ -342,12 +381,20 @@ function prefetchCourt(){
 }
 function showDest(k, ticket) {
   dest = k; const d = DEST[k];
-  if (k !== 'shop') prefetchCourt();
   $('dest').classList.remove('boarding');
   cam.style.setProperty('--cz', 1);
   $('hotspots').innerHTML = ''; $('board-wrap').innerHTML = ''; closeShop();
   $('dest-title').innerHTML = `<small>${d.kicker}</small>${d.title}`; $('dest-title').classList.add('on');
   $('back').querySelector('span').textContent = '공원으로';
+  // P1 (12-13): stagger heavy court prefetch & MP4 binding until after the entrance zoom + 3D board-in settle.
+  if (k !== 'shop') {
+    setTimeout(() => {
+      if (ticket !== visit || scene !== 'dest') return;
+      bindDoorFilm();
+      const idle = window.requestIdleCallback || (fn => setTimeout(fn, 150));
+      idle(() => { if (scene === 'dest') prefetchCourt(); });
+    }, isLitePerf() ? 450 : 1200);
+  }
   setTimeout(async () => {
     if (ticket !== visit || scene !== 'dest') return;
     if (k === 'shop') {
@@ -379,6 +426,14 @@ function showDest(k, ticket) {
 }
 // 정상 재생 시 실제 마지막 프레임을 유지한다. 영상 오류나 장시간 정지는 실내 원화로 연결한다.
 function openDoor() {
+  if (isLitePerf()) {
+    return new Promise(resolve => {
+      $('dest-title').classList.remove('on');
+      inside.classList.add('on');
+      const t = setTimeout(() => { cancelDoor = null; resolve(true); }, 260);
+      cancelDoor = () => { clearTimeout(t); cancelDoor = null; resolve(false); };
+    });
+  }
   return new Promise(resolve => {
     const events = new AbortController();
     const opts = {signal: events.signal};
@@ -398,6 +453,7 @@ function openDoor() {
     };
     cancelDoor = () => finish(false);
     $('dest-title').classList.remove('on');
+    bindDoorFilm();
     film.addEventListener('ended', () => finish(true), opts);
     film.addEventListener('error', onStall, opts);
     film.addEventListener('timeupdate', armWatchdog, opts);
@@ -1014,41 +1070,82 @@ $('missions').addEventListener('click', e => { if (e.target === $('missions')) c
 
 /* ───────── 대회 랭킹 (12-12, 시상대 + 동적 프로필 목걸이 배너 + 실시간 순위표) ───────── */
 let rankingData = null, rankingSeason = null, rankingLoading = false, rankingError = '', rankingPollTimer = null;
+let rankingSocket = null, rankingRequest = null, rankingDirty = false, rankingSignature = '';
 function stopRankingPoll() {
-  if (rankingPollTimer) { clearInterval(rankingPollTimer); rankingPollTimer = null; }
+  clearInterval(rankingPollTimer);
+  rankingPollTimer = null;
+  const socket = rankingSocket;
+  rankingSocket = null;
+  socket?.close();
+  rankingRequest?.abort();
+  rankingRequest = null;
+  rankingDirty = false;
 }
+function connectRankingFeed(url) {
+  if (!url || rankingSocket || document.hidden) return;
+  const socket = new WebSocket(url);
+  rankingSocket = socket;
+  const refresh = () => {
+    if (rankingSocket === socket && !document.hidden) loadRanking();
+  };
+  socket.onopen = refresh; // Catch changes between the initial fetch and subscription.
+  socket.onmessage = event => { if (event.data === 'changed') refresh(); };
+  socket.onclose = () => { if (rankingSocket === socket) rankingSocket = null; };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !$('ranking').hidden) loadRanking();
+});
 function openRanking() {
   closeOverlays();
   $('ranking').hidden = false;
-  if (rankingSeason == null) rankingSeason = seasonOf(Date.now());
+  rankingSeason = null;
+  rankingData = null;
+  rankingSignature = '';
   if (user && !user.master && lastRankPos !== null) {
     try { localStorage.setItem(rankSeenKey(user.name, lastRankSeason ?? rankingSeason), lastRankPos); } catch {}
   }
   rankingChanged = false;
   syncBadges();
-  renderRanking();
   loadRanking(true);
-  stopRankingPoll();
   rankingPollTimer = setInterval(() => {
     if (!$('ranking').hidden && !document.hidden) loadRanking(false);
   }, 15000);
 }
 async function loadRanking(showLoading = false) {
+  if ($('ranking').hidden) return;
+  if (rankingRequest && !showLoading) { rankingDirty = true; return; }
+  rankingRequest?.abort();
+  const request = new AbortController();
+  rankingRequest = request;
+  rankingDirty = false;
+  const timeout = setTimeout(() => request.abort(), 10000);
   if (showLoading) { rankingLoading = true; rankingError = ''; renderRanking(); }
   try {
     const q = rankingSeason != null ? '?season=' + encodeURIComponent(rankingSeason) + '&limit=50' : '?limit=50';
-    const res = await fetch('/api/ranking/leaderboard' + q, {cache: 'no-store', signal: AbortSignal.timeout?.(10000)});
+    const res = await fetch('/api/ranking/leaderboard' + q, {cache: 'no-store', signal: request.signal});
     if (!res.ok) throw Error('랭킹을 불러오지 못했습니다.');
-    const data = await res.json();
+    const {updates, updatedAt, ...data} = await res.json();
+    if (rankingRequest !== request) return;
+    connectRankingFeed(updates);
+    const signature = JSON.stringify(data);
+    const changed = signature !== rankingSignature || rankingError || rankingLoading;
+    rankingSignature = signature;
     rankingData = data;
-    rankingSeason = data.season;
     rankingError = '';
-    if (data.season === seasonOf(Date.now())) applyRankingSeen(data, !$('ranking').hidden);
-  } catch (err) {
-    rankingError = err.message || '랭킹을 불러오지 못했습니다.';
-  } finally {
     rankingLoading = false;
-    if (!$('ranking').hidden) renderRanking();
+    if (data.season === seasonOf(Date.now())) applyRankingSeen(data, !$('ranking').hidden);
+    if (changed) renderRanking();
+  } catch (err) {
+    if (rankingRequest !== request) return;
+    rankingError = err.message || '랭킹을 불러오지 못했습니다.';
+    rankingLoading = false;
+    if (!rankingData) renderRanking();
+  } finally {
+    clearTimeout(timeout);
+    if (rankingRequest === request) {
+      rankingRequest = null;
+      if (rankingDirty) loadRanking();
+    }
   }
 }
 function formatPts(v) {
@@ -1131,6 +1228,8 @@ function renderRanking() {
   }
 
   const bgArt = touchCourt ? '/lobby/park/arena-portrait-in.jpg' : '/lobby/park/arena-in.jpg';
+  const listScroll = shell.querySelector('.rk-rows, .rk-cards')?.scrollTop || 0;
+  const focused = shell.contains(document.activeElement) ? document.activeElement : null;
   shell.style.setProperty('--rk-bg', `url('${bgArt}')`);
   shell.innerHTML = `<div class="rk-top">
       <button type="button" class="rk-back" data-close aria-label="뒤로"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
@@ -1144,9 +1243,16 @@ function renderRanking() {
       <div class="rk-podium">${podiumSlotHtml(2, top3[0])}${podiumSlotHtml(1, top3[1])}${podiumSlotHtml(3, top3[2])}</div>
       <div class="rk-panel">${listHtml}${mineHtml}</div>
     </div>`;
+  const list = shell.querySelector('.rk-rows, .rk-cards');
+  if (list) list.scrollTop = listScroll;
+  if (focused?.id === 'ranking-season') shell.querySelector('#ranking-season').focus({preventScroll:true});
+  if (focused?.hasAttribute('data-close')) shell.querySelector('[data-close]').focus({preventScroll:true});
   shell.querySelector('[data-close]').onclick = () => closeOverlays();
   shell.querySelector('#ranking-season').onchange = e => {
-    rankingSeason = Number(e.target.value);
+    const selected = Number(e.target.value);
+    rankingSeason = selected === rankingData?.currentSeason ? null : selected;
+    rankingData = null;
+    rankingSignature = '';
     loadRanking(true);
   };
   shell.querySelector('[data-rk-retry]')?.addEventListener('click', () => loadRanking(true));
@@ -1156,20 +1262,34 @@ $('ranking').addEventListener('click', e => { if (e.target === $('ranking')) clo
 function openProfile() {
   closeOverlays();
   $('flip').lastChild.textContent='기록 보기';
-  const p = $('profile'), card = $('id-card'); p.hidden = false; setLook(card, 'pdeco-', me.equip.card);
-  card.style.setProperty('--flip', '0deg'); card.classList.remove('flipping'); card.style.animation = ''; void card.offsetWidth;
-  card.onanimationend = event => {
-    if (event.target === card && event.animationName === 'swing-in') card.style.animation = 'none';
-  };
+  const p = $('profile'), card = $('id-card');
+  // P1 (12-13): finish all DOM writes before showing the overlay and freeze heavy holo/glare blend layers during swing-in.
+  setLook(card, 'pdeco-', me.equip.card);
   const r = RACKETS.find(x => x.id === me.equip.racket), s = SHOES.find(x => x.id === me.equip.shoes), u = UNIFORMS.find(x => x.id === me.equip.uniform);
   $('card-back').innerHTML = `<span class="b-ava"></span><h3>${esc(me.name)}<small class="tier-fx" data-tier="${me.tier}">${myTierName()}</small></h3><span class="b-sub">Shuttle Park · 선수 카드</span>
     <div class="b-stats"><div><b>${me.wins}</b><small>승</small></div><div><b>${me.losses}</b><small>패</small></div><div><b>${Math.round(me.wins / Math.max(1,me.wins + me.losses) * 100)}%</b><small>승률</small></div><div><b>${me.best}</b><small>최고 연승</small></div></div>
     <div class="b-gauge"><div class="tier-gauge" style="--p:${me.points}%;--g:0%"><i></i></div><div class="tier-foot"><span>${me.ranked?`랭킹 포인트 <b>${me.points}</b>/100P`:'랭킹 없음 · 로그인하면 기록'}</span><span>${!me.ranked?'':me.tier===7?'최고 등급':tierName(me.tier+1)+'까지 '+Math.round((100-me.points)*10)/10+'P'}</span></div></div>
     <div class="b-recent">최근 ${me.recent.map(x => `<span class="${x}">${x === 'w' ? '승' : '패'}</span>`).join('')}<span class="b-gear" style="background:none;width:auto;color:#c7d2e6;font-weight:600">${r.name} · ${u.name} · ${s.name}</span></div>`;
   bind();
+  card.style.setProperty('--flip', '0deg');
+  card.classList.remove('flipping');
+  card.classList.add('is-entering');
+  card.style.animation = 'none';
+  p.hidden = false;
+  syncLobbyPause();
+  requestAnimationFrame(() => {
+    if (p.hidden) return;
+    card.style.animation = '';
+  });
+  card.onanimationend = event => {
+    if (event.target === card && (event.animationName === 'swing-in' || event.animationName === 'fade')) {
+      card.style.animation = 'none';
+      card.classList.remove('is-entering');
+    }
+  };
   const flip = () => {
     // The entrance keyframes also write transform. Release them before a quick first flip.
-    if (card.style.animation !== 'none') { card.style.animation = 'none'; void card.offsetWidth; }
+    if (card.style.animation !== 'none') { card.style.animation = 'none'; card.classList.remove('is-entering'); void card.offsetWidth; }
     card.classList.add('flipping');
     const back = card.style.getPropertyValue('--flip') !== '180deg';
     card.style.setProperty('--flip', back ? '180deg' : '0deg');
@@ -1180,13 +1300,36 @@ function openProfile() {
   };
   $('flip').onclick = flip; card.onclick = flip;
 }
-$('card-stage').addEventListener('pointermove', e => {
-  const card = $('id-card'), r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  card.style.setProperty('--rx', ((.5 - y) * 14).toFixed(2) + 'deg'); card.style.setProperty('--ry', ((x - .5) * 18).toFixed(2) + 'deg');
-  card.style.setProperty('--hx', (x * 100).toFixed(1) + '%'); card.style.setProperty('--hy', (y * 100).toFixed(1) + '%');
-  card.style.setProperty('--gx', (x * 100).toFixed(1) + '%'); card.style.setProperty('--gy', (y * 100).toFixed(1) + '%');
-});
-$('card-stage').addEventListener('pointerleave', () => { const c = $('id-card'); c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg'); });
+{
+  // P1 (12-13): rAF-batch tilt updates & cache card bounding rect to avoid per-pointermove layout thrashing.
+  let cardRect = null, tiltRaf = 0, tiltX = 0, tiltY = 0;
+  const stage = $('card-stage');
+  stage.addEventListener('pointerenter', () => { cardRect = $('id-card').getBoundingClientRect(); });
+  addEventListener('resize', () => { cardRect = null; });
+  stage.addEventListener('pointermove', e => {
+    if (isLitePerf()) return;
+    const card = $('id-card');
+    if (card.classList.contains('is-entering')) return;
+    if (!cardRect || !cardRect.width) cardRect = card.getBoundingClientRect();
+    tiltX = (e.clientX - cardRect.left) / cardRect.width;
+    tiltY = (e.clientY - cardRect.top) / cardRect.height;
+    if (tiltRaf) return;
+    tiltRaf = requestAnimationFrame(() => {
+      tiltRaf = 0;
+      card.style.setProperty('--rx', ((.5 - tiltY) * 14).toFixed(2) + 'deg');
+      card.style.setProperty('--ry', ((tiltX - .5) * 18).toFixed(2) + 'deg');
+      card.style.setProperty('--hx', (tiltX * 100).toFixed(1) + '%');
+      card.style.setProperty('--hy', (tiltY * 100).toFixed(1) + '%');
+      card.style.setProperty('--gx', (tiltX * 100).toFixed(1) + '%');
+      card.style.setProperty('--gy', (tiltY * 100).toFixed(1) + '%');
+    });
+  });
+  stage.addEventListener('pointerleave', () => {
+    cardRect = null;
+    if (tiltRaf) { cancelAnimationFrame(tiltRaf); tiltRaf = 0; }
+    const c = $('id-card'); c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg');
+  });
+}
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeOverlays();
 for (const o of document.querySelectorAll('.overlay')) o.addEventListener('click', e => { if (e.target === o && o.id !== 'vs' && o.id !== 'result') closeOverlays(); });
 function cardFace(name, tier, extra = '') {
@@ -1273,14 +1416,15 @@ function renderSettings() {
           </ul>
         </div>
       </div></section>`;
+  const perfRow = `<label class="perf-toggle"><span>성능 모드 (애니메이션 간소화)<small>멀티탭 PC·저사양 폰에서 문 열림 영상·날씨·블러를 줄여 부드럽게 실행합니다</small></span><input type="checkbox" data-perf-mode ${st.perfMode ? 'checked' : ''}></label>`;
   $('set-body').innerHTML = touchCourt ? `${touchSec}
-    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${perfRow}</section>
     <div class="set-foot"><span>설정은 이 기기에 저장되고, 로그인하면 계정에도 함께 저장됩니다.</span></div>` : `
     <section class="set-sec"><h3>키 설정<small>칸을 누르고 바꿀 키를 누르세요 · 겹치면 서로 바뀜</small></h3>
       <div class="keymap">${acts.map(([a, n, sub]) => `<div class="kb${['attack', 'lift', 'place'].includes(a) ? ' shot' : ''}"><span>${n}${sub ? `<small>${sub}</small>` : ''}</span><button data-bind-key="${a}" class="${rebinding === a ? 'listening' : ''}">${rebinding === a ? '키 입력…' : esc(keyLabel(k[a]))}</button></div>`).join('')}</div>
       <p class="key-note${keyNote ? ' warn' : ''}">${keyNote || '경기 화면의 설정과 같은 곳에 저장됩니다. 로비에서 바꾸면 경기에도 바로 적용됩니다.'}</p></section>
     ${pcGuideSec}
-    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
+    <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}${perfRow}</section>
     <div class="set-foot"><span>저장 위치: <code>${STORE}</code> (계정 동기화 대상)</span><button data-reset>기본 키로 되돌리기</button></div>`;
   const links=document.createElement('nav');links.id='account-links';links.setAttribute('aria-label','계정 및 게임 정보');
   const sc = getSocialCounts?.() || { incoming: 0, alerts: 0 };
@@ -1303,6 +1447,11 @@ function renderSettings() {
   for (const b of $('set-body').querySelectorAll('[data-bind-key]')) b.onclick = () => { rebinding = rebinding === b.dataset.bindKey ? null : b.dataset.bindKey; keyNote = ''; renderSettings(); };
   for (const r of $('set-body').querySelectorAll('[data-range]')) r.oninput = () => {
     writeSettings({[r.dataset.range]: Number(r.value)}); r.nextElementSibling.textContent = r.dataset.fmt === 'x' ? Number(r.value).toFixed(2) + '×' : Math.round(r.value * 100) + '%';
+  };
+  const perfToggle = $('set-body').querySelector('[data-perf-mode]');
+  if (perfToggle) perfToggle.onchange = () => {
+    writeSettings({perfMode: perfToggle.checked});
+    toast(perfToggle.checked ? '성능 모드를 켰습니다 (애니메이션 간소화)' : '성능 모드를 껐습니다', 2000);
   };
   const reset = $('set-body').querySelector('[data-reset]');
   if (reset) reset.onclick = () => { writeSettings({keys: {}}); rebinding = null; keyNote = '기본 키로 되돌렸습니다.'; renderSettings(); };

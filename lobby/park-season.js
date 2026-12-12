@@ -33,6 +33,20 @@ export function initSeason({lobby, img}) {
   lobby.append(canvas);
   const ctx = canvas.getContext('2d');
   const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const isLite = () => reduce || document.documentElement.dataset.perf === 'lite';
+  const isPaused = () => !lobby.classList.contains('is-on') || document.hidden || document.body.classList.contains('lobby-paused');
+  // P0 (12-13): pre-render soft radial glow sprites once instead of per-particle ctx.shadowBlur (10x+ faster on PC & mobile WebView).
+  function makeGlowSprite(inner, outer, size = 32) {
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const g = c.getContext('2d'), half = size / 2;
+    const grad = g.createRadialGradient(half, half, half * .12, half, half, half);
+    grad.addColorStop(0, inner); grad.addColorStop(.55, inner); grad.addColorStop(1, outer);
+    g.fillStyle = grad; g.fillRect(0, 0, size, size);
+    return c;
+  }
+  const snowSoft = makeGlowSprite('rgba(255,255,255,.95)', 'rgba(255,255,255,0)', 32);
+  const snowCrisp = makeGlowSprite('rgba(255,255,255,.98)', 'rgba(255,255,255,0)', 16);
+  const sunMote = makeGlowSprite('rgba(255,246,208,.95)', 'rgba(255,240,180,0)', 32);
   let parts = [], W = 0, H = 0, dpr = 1, last = performance.now(), running = false;
 
   function apply(s) {
@@ -50,8 +64,8 @@ export function initSeason({lobby, img}) {
     for (const b of chips?.querySelectorAll('button') ?? []) b.setAttribute('aria-pressed', String(b.dataset.season === s));
   }
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2); W = lobby.clientWidth; H = lobby.clientHeight;
-    canvas.width = W * dpr; canvas.height = H * dpr; seed();
+    dpr = Math.min(devicePixelRatio || 1, 1.5); W = lobby.clientWidth; H = lobby.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); seed();
   }
   const rnd = (a, b) => a + Math.random() * (b - a);
   // 계절마다 다른 입자: 겨울 눈(먼 눈·가까운 눈 두 겹), 가을 낙엽, 여름 빛 알갱이. 봄은 기존 꽃잎(DOM)을 쓴다.
@@ -70,7 +84,8 @@ export function initSeason({lobby, img}) {
   }
   function seed() {
     const area = W * H / (1440 * 800);
-    const n = reduce ? 0 : season === 'winter' ? Math.round(320 * Math.max(area, .45)) : season === 'autumn' ? Math.round(34 * area) : season === 'summer' ? Math.round(46 * area) : 0;
+    const touch = document.documentElement.dataset.device === 'touch';
+    const n = isLite() ? 0 : season === 'winter' ? Math.round((touch ? 115 : 190) * Math.max(area, .45)) : season === 'autumn' ? Math.round((touch ? 22 : 30) * Math.max(area, .5)) : season === 'summer' ? Math.round((touch ? 28 : 40) * Math.max(area, .5)) : 0;
     parts = Array.from({length: n}, () => make(true)).filter(Boolean);
     if (!n) ctx.clearRect(0, 0, canvas.width, canvas.height); else wake();
   }
@@ -88,31 +103,33 @@ export function initSeason({lobby, img}) {
   }
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    // 공원을 떠나 있으면(목적지·경기 화면) 그리지 않고 멈춘다. 공원으로 돌아오면 다시 시작.
-    if (!parts.length || !lobby.classList.contains('is-on') || document.hidden) { running = false; ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    // 공원을 떠나 있으면 지우고 멈춘다. 모달/전환(lobby-paused) 중에는 뒷배경 프레임을 유지한 채 rAF만 일시정지한다.
+    if (!parts.length || isLite() || !lobby.classList.contains('is-on')) { running = false; ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    if (document.hidden || document.body.classList.contains('lobby-paused')) { running = false; return; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const t = now / 1000;
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       if (season === 'winter') {
         p.y += p.vy * dt; p.x += Math.sin(t * p.sway + p.ph) * 14 * dt + 6 * dt;
-        ctx.globalAlpha = p.a; ctx.fillStyle = '#fff';
-        if (p.blur) { ctx.shadowColor = 'rgba(255,255,255,.9)'; ctx.shadowBlur = 6; } else ctx.shadowBlur = 0;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+        ctx.globalAlpha = p.a;
+        const spr = p.blur ? snowSoft : snowCrisp, rad = p.blur ? p.r * 2.1 : p.r * 1.45;
+        ctx.drawImage(spr, p.x - rad, p.y - rad, rad * 2, rad * 2);
         if (p.y > H + 10) parts[i] = make(false);
       } else if (season === 'autumn') {
         p.ph += dt; p.y += p.vy * dt; p.x += Math.sin(p.ph * 1.3) * p.sway * dt + 10 * dt; p.rot += p.vr * dt;
-        ctx.globalAlpha = .92; ctx.shadowBlur = 0; leaf(p);
+        ctx.globalAlpha = .92; leaf(p);
         if (p.y > H + 20) parts[i] = make(false);
       } else if (season === 'summer') {
         // 햇빛에 반짝이는 공기 알갱이: 천천히 떠오르며 깜빡임
         p.y += p.vy * dt; p.x += Math.sin(t * .6 + p.ph) * 4 * dt;
-        ctx.globalAlpha = .35 + .35 * Math.sin(t * p.tw * 3 + p.ph); ctx.shadowColor = 'rgba(255,240,180,.9)'; ctx.shadowBlur = 8; ctx.fillStyle = '#fff6d0';
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+        ctx.globalAlpha = .35 + .35 * Math.sin(t * p.tw * 3 + p.ph);
+        const rad = p.r * 2.6;
+        ctx.drawImage(sunMote, p.x - rad, p.y - rad, rad * 2, rad * 2);
         if (p.y < -10) { p.y = H * rnd(.4, .9); p.x = rnd(0, W); }
       }
     }
-    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
     requestAnimationFrame(frame);
   }
 
@@ -127,8 +144,10 @@ export function initSeason({lobby, img}) {
     });
     lobby.append(chips);
   }
-  const wake = () => { if (!running && parts.length && lobby.classList.contains('is-on') && !document.hidden) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
+  const wake = () => { if (!running && parts.length && !isLite() && !isPaused()) { running = true; last = performance.now(); requestAnimationFrame(frame); } };
   new MutationObserver(wake).observe(lobby, {attributes: true, attributeFilter: ['class']});
+  new MutationObserver(wake).observe(document.body, {attributes: true, attributeFilter: ['class']});
+  new MutationObserver(seed).observe(document.documentElement, {attributes: true, attributeFilter: ['data-perf']});
   document.addEventListener('visibilitychange', wake);
   new ResizeObserver(resize).observe(lobby);
   // 계절은 저장하지 않고 늘 지금 날짜로 정한다. 탭을 켜 둔 채 달이 바뀌어도(2월 → 3월 등) 다시 볼 때 바뀌도록,
