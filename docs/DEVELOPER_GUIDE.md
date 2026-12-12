@@ -629,6 +629,7 @@ sequenceDiagram
 | 메서드 · 경로 | 요청 | 응답 · 동작 |
 |---|---|---|
 | `GET /api/lobby/status` | | `{waiting, courts}` 대회 대기 인원·경기 중 코트(방이 시작·종료·120초마다 보고, 300초 지나면 제외) |
+| `GET /api/ranking/leaderboard` | `?season=&limit=50`, 선택 쿠키 | `{season, seasonLabel, seasons, total, entries, me}` 시즌별 대회 랭킹 Top N + 로그인 본인 순위 + 프로필 꾸미기(`card`), 마스터 제외, `ranking_standing` 실시간 조회(`no-store`) |
 | `GET /api/account/me` | 쿠키 | `{user}` 이름·등급·전적·온라인 기록·`coins`(금화 잔액)·`owned`(산 품목)·`missions`(일일·주간 미션 보드). 빠진 가입·승급 축하금과 지난달 월급을 이때 지급. 세션 기한을 다시 늘리고 쿠키를 새로 보냄(하루 한 번) |
 | `POST /api/account/register` · `login` · `logout` | `{name, password, nickname}`(가입만 nickname) | 세션 쿠키 |
 | `GET /api/account/nickname?name=` | - | `{available, message}` 닉네임 중복 확인 |
@@ -686,6 +687,7 @@ sequenceDiagram
 | `gold_log` | id, account, amount(+/−), reason, ref, at, `UNIQUE(account, ref)` | 금화 장부. reason: signup, promote, salary, single, tour-win, tour-loss, mission, buy, rename | 0008 |
 | `owned_items` | account, item, at | 금화로 산 품목 | 0008 |
 | `mission_log` | account, ref, kind, won, margin, smash, perfect, at, `PRIMARY KEY(account, ref)` | 일일·주간 미션 진행 기록(single·tour·friend·lesson). 색인 `mission_log_at(account, at)` | 0011 |
+| `ranking_standing` | account, season, rank, points, wins, losses, best_tier, games, updated, `PRIMARY KEY(account, season)` | 대회 랭킹 리더보드 물질화 테이블(CQRS Read Model). `Room.finish`·`recordLeaver` 실시간 갱신 + 기존 `ranking_log` 지연 동기화. 색인 `ranking_standing_board` | 0012 |
 
 새 테이블·열은 새 번호의 마이그레이션 파일로만 추가한다. 배포 전에 `npm run db:remote`.
 
@@ -699,6 +701,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-12 | Antigravity | 대회 랭킹 시스템·UI 및 PC/모바일 UI 수정(Codex 작업 인계): D1 `0012_ranking_standing.sql`·`server/src/leaderboard.js`·`GET /api/ranking/leaderboard`(Worker+로컬 서버, 마스터 제외, `Room.finish`·`recordLeaver` 실시간 동기화), 승인 시안 기반 PC/모바일 대회 랭킹 UI(`lobby/park/podium-{1,2,3,face}.webp`, 1~3위 동적 프로필 목걸이 배너·실시간 15초 갱신·내 순위 고정 바), PC 웹 배지 가로 호버 펼침 복구(`html[data-device=pointer]`) + 랭킹 버튼 추가, 모바일 프로필 로그인→랭킹 버튼 전환(계정 관리는 설정 메뉴로 연결), 모바일 미션 일일↔주간 탭 전환 애니메이션 제거, `tests/leaderboard.test.mjs` 추가 |
 | 2026-12-12 | Codex | 휴대폰이 기본 포인터를 마우스로 보고하는 경우에도 TWA의 모바일 화면과 시스템 뒤로가기 이력을 활성화. |
 | 2026-12-12 | Codex | PC·모바일 접수 날짜를 한국 시간 `MM.DD`로 표시. 모바일 공원 시작 화면·뒤로가기·제출 도장·상점 목록 확장·선수증 뒤 고리 수정. |
 | 2026-12-12 | Antigravity | 트랙 B(일일·주간 미션, `feat/missions`): D1 `0011_missions.sql`(`mission_log`), `game/rules/missions.js`(KST 일일 00:00·주간 월요일 00:00, 계정별 시드 3+3 추첨, 올클리어 보너스 +100/+500), `server/src/missions.js`(동시 수령 멱등 합산), `server/src/accounts.js`(`/lesson` Rate Limit·`/mission`), `server/src/room.js`(서버 권위 `shotStats` 스매시·PERFECT 집계 및 `finish()` `mission_log` 기록, 친구 방 5점 미만 즉시 기권 차단), `lobby/accounts.mjs`(로컬 서버 동기화), `game/screen/match.js`(싱글 통계·헌볼 레슨 완료 보고), 로비 숨김 서랍(PC 호버 확장 / 모바일 1탭 드롭다운) + 셔틀파크 클립보드 미션 보드 UI, `tests/missions.test.mjs` 추가 |

@@ -8,7 +8,7 @@ import {cleanNickname, nicknameProblem, MASTER_NICKNAME} from '/game/rules/nickn
 import {catalogItem, ownsItem} from '/game/rules/gold.js';
 import {missionBoard} from '/game/rules/missions.js';
 import {tiers,pointsFor} from '/game/rules/ranks.js';
-import {ladderPoints,ladderMarginToPromote} from '/game/rules/ladder.js';
+import {ladderPoints,ladderMarginToPromote,seasonName,seasonOf} from '/game/rules/ladder.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -33,7 +33,11 @@ function restoreProfile(){
   // The player card's record is the tournament record too.
   Object.assign(me,{wins:ranking?.wins??0,losses:ranking?.losses??0,best:ranking?.best??0,recent:ranking?.recent??[]});
   flushPlayEntries().catch(()=>{});
-  bind(); $('account-open').textContent=user?'계정 관리':'로그인';
+  bind();
+  const accBtn = $('account-open');
+  if (touchCourt && user) { accBtn.textContent = '랭킹'; accBtn.classList.add('ranking-go'); }
+  else { accBtn.textContent = user ? '계정 관리' : '로그인'; accBtn.classList.remove('ranking-go'); }
+  if ($('ranking') && !$('ranking').hidden) loadRanking(false);
   // 12-07 (user): logging in or out in the park re-enters the live park, so everyone - me included - sees the
   // account's nickname and tier instead of the guest it joined as. 'minton-account' also fires on every account
   // refresh, so only a real change of who I am (or my standing) reconnects.
@@ -181,6 +185,7 @@ $('badge').onclick = e => {
 };
 $('badge-profile-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openProfile(); };
 $('mission-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openMissions(); };
+$('ranking-open').onclick = e => { e.stopPropagation(); setBadgeDrawer(false); openRanking(); };
 document.addEventListener('click', e => { if (badgeWrap.classList.contains('open') && !badgeWrap.contains(e.target)) setBadgeDrawer(false); });
 $('gear-btn').onclick = () => { setBadgeDrawer(false); openSettings(); };
 
@@ -797,6 +802,7 @@ function renameForm(form){
 function closeOverlays() {
   let closed = false;
   if (badgeWrap?.classList.contains('open')) { setBadgeDrawer(false); closed = true; }
+  stopRankingPoll();
   if(scene==='match' && !$('settings').hidden && courtFrame){
     courtFrame.contentWindow.postMessage({type:'park-settings-close'},location.origin);courtFrame.focus();
   }
@@ -819,6 +825,7 @@ function currentMissionBoard() {
 function openMissions() {
   closeOverlays();
   freshMissionClaims.clear();
+  $('mission-wrap').innerHTML = '';
   $('missions').hidden = false;
   renderMissions();
   if (user) refreshStanding().catch(() => {});
@@ -898,13 +905,163 @@ function renderMissions() {
       <div class="m-foot mobile"><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `받을 보상 ${totalReady}개 모두 받기 (+${totalGold.toLocaleString()})` : '받을 미션 보상이 없습니다'}</button></div>`
     : `<div class="m-cols">${colHtml(1, 'daily', '일일 미션', '매일 00시', board.daily, ds)}${colHtml(2, 'weekly', '주간 미션', '월요일 00시', board.weekly, ws)}</div>
       <div class="paper-foot m-foot"><div class="sign-line">확인 선수 <b>${esc(me.name)}</b></div><button type="button" class="submit" data-mclaim="all" ${!totalReady || claimingMission ? 'disabled' : ''}>${totalReady ? `모두 받기 (+${totalGold.toLocaleString()} 금화)` : '받을 보상 없음'}</button></div>`;
-  wrap.innerHTML = `<div class="board mission-board"><div class="clip"></div><div class="paper"><header class="paper-head"><div class="emblem"><svg class="ico" aria-hidden="true"><use href="#i-shuttle"/></svg></div><div><small>SHUTTLE PARK · CLUB MISSION LOG</small><h2 id="mission-title">${touchCourt ? '미션 기록표' : '일일 · 주간 미션 기록표'}</h2></div><div class="m-head-meta"><span class="no">${todayLabel}</span><span class="m-gold-pill">🪙 ${(user?.coins ?? 0).toLocaleString()}</span><button type="button" class="m-x" data-close aria-label="닫기"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></header>${guestNote}${body}</div></div>`;
-  for (const b of wrap.querySelectorAll('[data-close]')) b.onclick = () => closeOverlays();
+  // Reuse the mounted .mission-board shell so switching tabs (일일 ↔ 주간) swaps content instantly with zero entrance animation.
+  let boardEl = wrap.querySelector('.mission-board');
+  if (!boardEl) {
+    wrap.innerHTML = `<div class="board mission-board"><div class="clip"></div><div class="paper"><header class="paper-head"><div class="emblem"><svg class="ico" aria-hidden="true"><use href="#i-shuttle"/></svg></div><div><small>SHUTTLE PARK · CLUB MISSION LOG</small><h2 id="mission-title">${touchCourt ? '미션 기록표' : '일일 · 주간 미션 기록표'}</h2></div><div class="m-head-meta"><span class="no" id="mission-date"></span><span class="m-gold-pill" id="mission-gold"></span><button type="button" class="m-x" data-close aria-label="닫기"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></header><div id="mission-guest-slot"></div><div id="mission-body"></div></div></div>`;
+    wrap.querySelector('[data-close]').onclick = () => closeOverlays();
+  }
+  const dateEl = $('mission-date'), goldEl = $('mission-gold'), guestEl = $('mission-guest-slot'), bodyEl = $('mission-body');
+  if (dateEl) dateEl.textContent = todayLabel;
+  if (goldEl) goldEl.textContent = `🪙 ${(user?.coins ?? 0).toLocaleString()}`;
+  if (guestEl) guestEl.innerHTML = guestNote;
+  if (bodyEl) bodyEl.innerHTML = body;
   for (const b of wrap.querySelectorAll('[data-mclaim]')) b.onclick = () => claimMission(b.dataset.mclaim);
   for (const b of wrap.querySelectorAll('[data-mlogin]')) b.onclick = () => { closeOverlays(); accountPanel('login'); };
-  for (const b of wrap.querySelectorAll('[data-mtab]')) b.onclick = () => { missionTab = b.dataset.mtab; freshMissionClaims.clear(); renderMissions(); };
+  for (const b of wrap.querySelectorAll('[data-mtab]')) b.onclick = () => {
+    if (missionTab === b.dataset.mtab) return;
+    missionTab = b.dataset.mtab;
+    freshMissionClaims.clear();
+    renderMissions();
+  };
 }
 $('missions').addEventListener('click', e => { if (e.target === $('missions')) closeOverlays(); });
+
+/* ───────── 대회 랭킹 (12-12, 시상대 + 동적 프로필 목걸이 배너 + 실시간 순위표) ───────── */
+let rankingData = null, rankingSeason = null, rankingLoading = false, rankingError = '', rankingPollTimer = null;
+function stopRankingPoll() {
+  if (rankingPollTimer) { clearInterval(rankingPollTimer); rankingPollTimer = null; }
+}
+function openRanking() {
+  closeOverlays();
+  $('ranking').hidden = false;
+  if (rankingSeason == null) rankingSeason = seasonOf(Date.now());
+  renderRanking();
+  loadRanking(true);
+  stopRankingPoll();
+  rankingPollTimer = setInterval(() => {
+    if (!$('ranking').hidden && !document.hidden) loadRanking(false);
+  }, 15000);
+}
+async function loadRanking(showLoading = false) {
+  if (showLoading) { rankingLoading = true; rankingError = ''; renderRanking(); }
+  try {
+    const q = rankingSeason != null ? '?season=' + encodeURIComponent(rankingSeason) + '&limit=50' : '?limit=50';
+    const res = await fetch('/api/ranking/leaderboard' + q, {cache: 'no-store', signal: AbortSignal.timeout?.(10000)});
+    if (!res.ok) throw Error('랭킹을 불러오지 못했습니다.');
+    const data = await res.json();
+    rankingData = data;
+    rankingSeason = data.season;
+    rankingError = '';
+  } catch (err) {
+    rankingError = err.message || '랭킹을 불러오지 못했습니다.';
+  } finally {
+    rankingLoading = false;
+    if (!$('ranking').hidden) renderRanking();
+  }
+}
+function formatPts(v) {
+  const n = Math.round((Number(v) || 0) * 10) / 10;
+  return (Number.isInteger(n) ? String(n) : n.toFixed(1)) + ' P';
+}
+function podiumSlotHtml(pos, entry) {
+  const deco = entry ? lookClass('pdeco-', entry.card) : '';
+  const nick = entry ? entry.nickname : '도전 대기';
+  const tierLabel = entry ? tierName(entry.tier) : '—';
+  const sub = entry ? `${tierLabel} · ${formatPts(entry.points)}` : '대회 출전 대기';
+  const passHtml = entry
+    ? `<div class="rk-pass ${deco}" aria-label="${esc(nick)} ${esc(tierLabel)} 선수증">
+        <img src="/lobby/park/pass.webp" alt="" draggable="false">
+        <span class="rk-pass-name" style="--fit:${fitScale(nick, 4.4)}">${esc(nick)}</span>
+        <span class="rk-pass-tier tier-fx" data-tier="${entry.tier}">${esc(tierLabel)}</span>
+      </div>`
+    : `<div class="rk-pass empty"><img src="/lobby/park/pass.webp" alt="" draggable="false"><span class="rk-pass-name">—</span></div>`;
+  return `<div class="rk-slot p${pos}${entry ? '' : ' vacant'}" title="${esc(nick)} (${esc(sub)})">
+    <div class="rk-hero">
+      <img class="rk-char" src="/lobby/park/podium-${pos}.webp" alt="${pos}위 선수" draggable="false">
+      ${passHtml}
+    </div>
+    <div class="rk-pedestal p${pos}">
+      <div class="rk-plate${pos === 1 ? ' gold' : ''}">
+        <b style="--fit:${fitScale(nick, 5.2)}">${esc(nick)}</b>
+        <small>${esc(sub)}</small>
+      </div>
+      <span class="rk-num">${pos}</span>
+    </div>
+  </div>`;
+}
+function renderRanking() {
+  const shell = $('ranking-shell'); if (!shell) return;
+  const d = rankingData;
+  const curSeason = d?.season ?? rankingSeason ?? seasonOf(Date.now());
+  const seasons = d?.seasons?.length ? d.seasons : [{id: curSeason, label: seasonName(curSeason), current: true}];
+  const entries = d?.entries ?? [];
+  const top3 = [entries[1] ?? null, entries[0] ?? null, entries[2] ?? null]; // 2위, 1위, 3위 순서
+  const rest = entries.slice(3);
+  const myAcc = d?.me?.account ?? null;
+
+  let listHtml;
+  if (rankingLoading && !d) {
+    listHtml = `<div class="rk-empty">실시간 대회 랭킹을 불러오는 중…</div>`;
+  } else if (rankingError && !d) {
+    listHtml = `<div class="rk-empty">${esc(rankingError)} <button type="button" class="rk-retry" data-rk-retry>다시 시도</button></div>`;
+  } else if (!entries.length) {
+    listHtml = `<div class="rk-empty">아직 ${esc(seasonName(curSeason))} 대회 랭킹 기록이 없습니다.<br>대회 출전에 참가해 첫 번째 1위에 올라 보세요!</div>`;
+  } else if (!rest.length) {
+    listHtml = `<div class="rk-empty small">현재 ${entries.length}명이 랭킹에 등재되어 있습니다. 대회에 출전해 상위권에 도전해 보세요!</div>`;
+  } else if (touchCourt) {
+    listHtml = `<div class="rk-cards">${rest.map(r => `<div class="rk-row-card${r.account === myAcc ? ' is-me' : ''}">
+      <span class="rk-pos">${r.pos}</span>
+      <img class="rk-ava" src="/lobby/park/podium-face.webp" alt="">
+      <b class="rk-nick">${esc(r.nickname)}</b>
+      <span class="rk-tier-pill tier-fx" data-tier="${r.tier}">${esc(tierName(r.tier))}</span>
+      <span class="rk-pts">${formatPts(r.points)}</span>
+    </div>`).join('')}</div>`;
+  } else {
+    listHtml = `<div class="rk-table-head"><span>순위</span><span>선수</span><span>급수</span><span>포인트</span></div>
+      <div class="rk-rows">${rest.map(r => `<div class="rk-row${r.account === myAcc ? ' is-me' : ''}">
+        <span class="rk-pos">${r.pos}</span>
+        <span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(r.nickname)}</b><small>${r.wins}승 ${r.losses}패</small></span>
+        <span class="rk-tier tier-fx" data-tier="${r.tier}">${esc(tierName(r.tier))}</span>
+        <span class="rk-pts">${formatPts(r.points)}</span>
+      </div>`).join('')}</div>`;
+  }
+
+  let mineHtml;
+  const mine = d?.me;
+  if (!user) {
+    mineHtml = `<div class="rk-mine guest"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-msg">로그인 후 대회에 출전하면 내 순위가 표시됩니다.</span><button type="button" class="rk-login-btn" data-rk-login>로그인</button></div>`;
+  } else if (mine?.master || user.master) {
+    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">마스터</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(me.name)}</b></span><span class="rk-tier-pill tier-fx" data-tier="7">국가대표</span><span class="rk-pts">순위 외</span></div>`;
+  } else if (mine?.ranked) {
+    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">${mine.pos}${touchCourt ? '위' : ''}</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(mine.nickname)}</b></span><span class="rk-tier-pill tier-fx" data-tier="${mine.tier}">${esc(tierName(mine.tier))}</span><span class="rk-pts">${formatPts(mine.points)}</span></div>`;
+  } else {
+    mineHtml = `<div class="rk-mine"><span class="rk-mine-tag">내 순위</span><span class="rk-mine-pos">—</span><span class="rk-player"><img class="rk-ava" src="/lobby/park/podium-face.webp" alt=""><b>${esc(me.name)}</b></span><span class="rk-tier-pill tier-fx" data-tier="${me.tier}">${esc(myTierName())}</span><span class="rk-pts">${formatPts(me.points)}</span></div>`;
+  }
+
+  const bgArt = touchCourt ? '/lobby/park/arena-portrait-in.jpg' : '/lobby/park/arena-in.jpg';
+  shell.style.setProperty('--rk-bg', `url('${bgArt}')`);
+  shell.innerHTML = `<div class="rk-top">
+      <button type="button" class="rk-back" data-close aria-label="뒤로"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <img class="rk-logo" src="/lobby/park/shuttlepark-logo.png?v=2" alt="Shuttle Park" draggable="false">
+      <span class="rk-sep" aria-hidden="true"></span>
+      <label class="rk-season-wrap"><select id="ranking-season" aria-label="시즌 선택">${seasons.map(s => `<option value="${s.id}" ${s.id === curSeason ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+      <span class="rk-live-pill" title="실시간 대회 순위 반영"><i class="live-dot"></i>LIVE${d ? ` · ${d.total.toLocaleString()}명` : ''}</span>
+    </div>
+    <div class="rk-stage">
+      <h2 id="ranking-title" class="rk-title"><span class="rk-laurel l" aria-hidden="true"></span>대회 랭킹<span class="rk-laurel r" aria-hidden="true"></span></h2>
+      <div class="rk-podium">${podiumSlotHtml(2, top3[0])}${podiumSlotHtml(1, top3[1])}${podiumSlotHtml(3, top3[2])}</div>
+      <div class="rk-panel">${listHtml}${mineHtml}</div>
+    </div>`;
+  shell.querySelector('[data-close]').onclick = () => closeOverlays();
+  shell.querySelector('#ranking-season').onchange = e => {
+    rankingSeason = Number(e.target.value);
+    loadRanking(true);
+  };
+  shell.querySelector('[data-rk-retry]')?.addEventListener('click', () => loadRanking(true));
+  shell.querySelector('[data-rk-login]')?.addEventListener('click', () => { closeOverlays(); accountPanel('login'); });
+}
+$('ranking').addEventListener('click', e => { if (e.target === $('ranking')) closeOverlays(); });
 function openProfile() {
   closeOverlays();
   $('flip').lastChild.textContent='기록 보기';
@@ -1011,7 +1168,8 @@ function renderSettings() {
     <section class="set-sec"><h3>게임</h3>${range('volume', '타구 음량', 0, 1, .8, '%')}${range('pace', '게임 속도', .6, 1, .75, '%')}</section>
     <div class="set-foot"><span>저장 위치: <code>${STORE}</code> (계정 동기화 대상)</span><button data-reset>기본 키로 되돌리기</button></div>`;
   const links=document.createElement('nav');links.id='account-links';links.setAttribute('aria-label','계정 및 게임 정보');
-  for(const [key,label] of [['achievements','도전과제'],['friends','친구'],['alerts','알림'],['contact','문의하기'],['privacy','개인정보 처리방침'],['terms','이용약관']]){
+  const linkList = [...(touchCourt && user ? [['profile','계정 관리']] : []), ['achievements','도전과제'],['friends','친구'],['alerts','알림'],['contact','문의하기'],['privacy','개인정보 처리방침'],['terms','이용약관']];
+  for(const [key,label] of linkList){
     const b=document.createElement('button');b.textContent=label;b.onclick=()=>accountPanel(key);links.append(b);
   }
   if(scene==='match'){
@@ -1079,11 +1237,12 @@ addEventListener('keydown', e => {
   if ($('account-panel').open) return;
   if ($('account-panel').open || e.target.matches?.('input') && e.key !== 'Escape') return;
   if (e.key === 'Escape') { e.preventDefault(); return backOne(); }
-  if (!$('settings').hidden || !$('profile').hidden || !$('missions').hidden) return;
+  if (!$('settings').hidden || !$('profile').hidden || !$('missions').hidden || !$('ranking').hidden) return;
   if (scene === 'lobby') {
     if (['1', '2', '3'].includes(e.key)) enter(['arena', 'lesson', 'shop'][e.key - 1]);
     if (e.key.toLowerCase() === 'p') openProfile();
     if (e.key.toLowerCase() === 'm') openMissions();
+    if (e.key.toLowerCase() === 'r') openRanking();
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const signs = [...document.querySelectorAll('.sign')], i = signs.indexOf(document.activeElement);
       signs[(i + (e.key === 'ArrowRight' ? 1 : signs.length - 1) + (i < 0 ? 1 : 0)) % signs.length].focus(); e.preventDefault();
@@ -1355,7 +1514,7 @@ addEventListener('message',e=>{
 });
 $('result').querySelector('[data-act=exit]').onclick=toPark;
 $('result').querySelector('[data-act=again]').onclick=()=>{if(cfg.mode==='multi'){toPark();enter('arena');}else startMatch(cfg);};
-$('account-open').onclick=()=>accountPanel(user?'profile':'login');
+$('account-open').onclick=()=>{ if(touchCourt && user) openRanking(); else accountPanel(user?'profile':'login'); };
 window.addEventListener('minton-account',restoreProfile);
 await ready;restoreProfile();
 // 12-06 live park: everyone connected walks the park (lobby/park-live.js).

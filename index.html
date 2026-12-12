@@ -87,6 +87,7 @@ if (document.documentElement.dataset.device === 'touch') {
         <div class="badge-drawer" id="badge-status">
           <button type="button" class="drawer-act mobile-only" id="badge-profile-open"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>프로필</span></button>
           <button type="button" class="drawer-act mission-act" id="mission-open"><svg class="ico" aria-hidden="true"><use href="#i-clip"/></svg><span>미션</span><em class="drawer-dot" id="mission-ready-tag" hidden>0</em></button>
+          <button type="button" class="drawer-act ranking-act pc-only" id="ranking-open"><svg class="ico" aria-hidden="true"><use href="#i-trophy"/></svg><span>랭킹</span></button>
           <span class="badge-coins" id="live-coins" hidden>🪙 <b data-bind="coins">0</b></span>
           <span class="badge-live"><span class="live-dot"></span><span><b id="live-q">—</b>명 대회 대기</span><span><b id="live-courts">—</b>코트 경기 중</span><span id="live-park"><b>—</b>명 공원 접속</span></span>
         </div>
@@ -180,6 +181,10 @@ if (document.documentElement.dataset.device === 'touch') {
   <div class="mission-wrap" id="mission-wrap" role="dialog" aria-labelledby="mission-title"></div>
 </div>
 
+<div class="overlay ranking" id="ranking" hidden>
+  <div class="ranking-shell" id="ranking-shell" role="dialog" aria-labelledby="ranking-title"></div>
+</div>
+
 <button class="lab-fab" id="lab-fab" aria-controls="lab-notes" aria-expanded="false"><span>LAB</span> 변경 노트</button>
 <aside class="lab-notes" id="lab-notes" aria-label="변경 노트" hidden><header><b>변경 노트</b></header><div id="notes-body"></div></aside>
 <div id="account-tools"><dialog id="account-panel" aria-labelledby="panel-title"><div class="panel-head"><button id="account-back">뒤로</button><h2 id="panel-title"></h2><button id="close">닫기</button></div><div id="panel-body"></div></dialog></div>
@@ -194,6 +199,7 @@ if (document.documentElement.dataset.device === 'touch') {
   <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="18.5" r="2.6" fill="currentColor"/><path d="M8.3 10.8l7.4-4M8.3 13.2l7.4 4" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l4.8 4.8L19.5 6.8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="2"/><path d="m9 11 2 2 4-4M9 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 6H5a2 2 0 0 0 0 4h3M16 6h3a2 2 0 0 1 0 4h-3M12 13v4M8 20h8M10 17h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
 <!-- 12-08: the toast sits outside every scene so park, facility and match notices all show (it was inside #dest, invisible in the park). -->

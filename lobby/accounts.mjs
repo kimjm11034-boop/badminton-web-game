@@ -12,6 +12,7 @@ import { balance, ownedItems, settle, paySingle, buy, payRename } from '../serve
 import { SINGLE_MIN_MS, SINGLE_MAX_MS } from '../server/src/tickets.js';
 import { missions, missionRow, claimMissions } from '../server/src/missions.js';
 import { SINGLE_SMASH_MAX, SINGLE_PERFECT_MAX } from '../game/rules/missions.js';
+import { getLeaderboard } from '../server/src/leaderboard.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'astra_session';
@@ -91,13 +92,24 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       PRIMARY KEY (account, ref)
     );
     CREATE INDEX IF NOT EXISTS mission_order ON mission_log(account, at);
+    CREATE TABLE IF NOT EXISTS player_data (
+      account INTEGER PRIMARY KEY REFERENCES accounts(id), data TEXT NOT NULL, updated INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ranking_standing (
+      account INTEGER NOT NULL REFERENCES accounts(id), season INTEGER NOT NULL, rank INTEGER NOT NULL DEFAULT 0,
+      points REAL NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+      best_tier INTEGER NOT NULL DEFAULT 0, games INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL,
+      PRIMARY KEY (account, season)
+    );
+    CREATE INDEX IF NOT EXISTS ranking_standing_board ON ranking_standing(season, rank DESC, points DESC, wins DESC, updated ASC);
   `);
   // The gold & mission ledgers (server/src/gold.js, missions.js) speak the D1 API; this gives node:sqlite the same shape.
   const wrapRun = r => ({ changes: Number(r.changes), meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
   const d1 = {
     prepare(sql) {
       const st = db.prepare(sql);
-      return { bind: (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => wrapRun(st.run(...a)), now: () => wrapRun(st.run(...a)) }) };
+      const q = (...a) => ({ first: async () => st.get(...a) ?? null, all: async () => ({ results: st.all(...a) }), run: async () => wrapRun(st.run(...a)), now: () => wrapRun(st.run(...a)) });
+      return { ...q(), bind: (...a) => q(...a) };
     },
     async batch(list) {
       db.exec('BEGIN IMMEDIATE');
@@ -162,6 +174,12 @@ export function createAccounts(file, { minMatchMs = SINGLE_MIN_MS } = {}) {
       const tokenHash = digest(token);
       const now = Date.now();
       const session = db.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').get(tokenHash, now);
+      if (req.method === 'GET' && url.pathname === '/api/ranking/leaderboard') {
+        const sParam = url.searchParams.get('season');
+        const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
+        const limit = Number(url.searchParams.get('limit')) || 50;
+        return reply(200, await getLeaderboard(d1, { season, viewerAccount: session?.account ?? null, limit, now }));
+      }
       if (req.method === 'GET' && action === 'me') return reply(200, { user: session ? await profile(session.account) : null });
       if (req.method === 'GET' && action === 'nickname') {
         const nickname = cleanNickname(url.searchParams.get('name')), problem = nicknameProblem(nickname);

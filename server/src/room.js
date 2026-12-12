@@ -26,6 +26,7 @@ import {ownsItem} from '../../game/rules/gold.js';
 import {isMaster} from '../../game/rules/masters.js';
 import {payTour} from './gold.js';
 import {missionRow} from './missions.js';
+import {syncRankingStanding} from './leaderboard.js';
 
 // 12-03: snapshots 40 times a second (was 30) - the client advances the shuttle between them with the same physics.
 // 12-07: the room loop and its snapshot run 60 times a second (was 40). Outgoing messages are not billed by Cloudflare, so
@@ -514,7 +515,16 @@ export class Room {
       }
     }
     if (rows.length) try { await this.env.DB.batch(rows); } catch (e) { console.error('room result:', e.message); }
-    if (this.cfg.quick) await this.payGold(score, winnerTeam, leftSeat, now, roster, ai);
+    if (this.cfg.quick) {
+      // 대회 랭킹 리더보드 (12-12): update materialized ranking_standing immediately on match end.
+      const rankedAccounts = new Set();
+      for (const [seat, p] of roster) {
+        const won = (seat >> 1) === winnerTeam;
+        if (p?.account && (won || leftSeat == null || seat === leftSeat)) rankedAccounts.add(p.account);
+      }
+      await Promise.all([...rankedAccounts].map(acc => syncRankingStanding(this.env.DB, acc, now).catch(e => console.error('ranking sync:', e.message))));
+      await this.payGold(score, winnerTeam, leftSeat, now, roster, ai);
+    }
   }
   // 금화 (12-09): tournament games pay each signed-in player who stayed (the one who left gets nothing). The tier gap is
   // the other team's average tier minus their own team's (an AI seat counts at the room's AI tier). Each player gets
@@ -557,6 +567,7 @@ export class Room {
     if (this.cfg.quick) rows.push(this.env.DB.prepare('INSERT OR IGNORE INTO ranking_log(account, room, won, margin, at) VALUES(?,?,?,?,?)')
       .bind(p.account, id, 0, this.cfg.target, now));
     try { await this.env.DB.batch(rows); } catch (e) { console.error('room leaver:', e.message); }
+    if (this.cfg.quick) await syncRankingStanding(this.env.DB, p.account, now).catch(e => console.error('ranking sync:', e.message));
   }
   leave(seat) {
     if (!this.seats.has(seat)) return;

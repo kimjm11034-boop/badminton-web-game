@@ -11,6 +11,7 @@
 //   POST /api/park/enter {name}      -> {ticket, ws}: the live park (park.js), web and phone together
 //   GET  /ws/park?t=ticket&device=   -> WebSocket into the one park Durable Object
 import {ladder, handleAccount, sessionAccount, allowedOrigin, json, deny, logError} from './accounts.js';
+import {getLeaderboard} from './leaderboard.js';
 import {nicknameProblem} from '../../game/rules/nickname.js';
 export {Room} from './room.js';
 
@@ -41,6 +42,14 @@ export default {
           return (await queue.fetch('https://lobby/status')).json();
         }));
         return json(200,{waiting:counts[0].waiting+counts[1].waiting,courts:counts[0].courts});
+      }
+      if (path === '/api/ranking/leaderboard' && request.method === 'GET') {
+        if (!allowedOrigin(env, request)) deny(403, '이 주소에서 요청할 수 없습니다.');
+        const viewer = await sessionAccount(env, request);
+        const sParam = url.searchParams.get('season');
+        const season = sParam !== null && sParam !== '' && /^\d+$/.test(sParam) ? Number(sParam) : null;
+        const limit = Number(url.searchParams.get('limit')) || 50;
+        return json(200, await getLeaderboard(env.DB, {season, viewerAccount: viewer?.id ?? null, limit}));
       }
       if (path.startsWith('/api/account/')) return handleAccount(request, env, path.slice('/api/account/'.length));
       if (path === '/api/room/create' || path === '/api/room/join') {

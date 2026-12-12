@@ -2701,3 +2701,20 @@ Orca 브라우저에서 AI 연습 복식을 시작하고, 같은 경기 렌더�
 - 수정 파일은 index.html, lobby/park.js, lobby/park.css, docs/APP.md, docs/DEVELOPER_GUIDE.md, 이 기록이다. 접수·미션 날짜는 한국 시간 MM.DD. 모바일 대회·두 레슨 도장은 스크롤 밖에 찍히고, 뒤로가기는 시설·프로필·경기 탐색에 연결했다. 모바일 공원 시작 화면, 세로 상점 손잡이와 썸네일, 선수증 뒤 고리를 별도로 구성했다.
 - npm run check 193/193, 마이그레이션 11개·정적 빌드·Worker dry-run 통과. 기존 5173을 재사용해 PC 1280×800과 모바일 360×748 검증. 별도 5174→로컬 Worker 8797(격리 D1)에서 공원 상태 API 200 및 AI 연습 중 Back→일시정지 확인. 모바일 세 가지 도장, 뒤로가기, 손잡이 터치 드래그(목록 약 157px 증가), 카드 뒤집기, 제한 회선 시작 화면 확인. 캡처는 .cache/park-mobile-arrival.png, park-mobile-shop.png, park-mobile-medal.png, park-desktop-date.png.
 - 운영 Digital Asset Links는 HTTP 200이고 패키지명과 인증서 두 개가 저장소와 일치한다. 설치 실기기에서 앱 자체 시스템 스플래시와 주소 표시줄은 확인하지 못했다. 다음은 실제 Google Play 설치본의 서명/출처 및 Back 제스처 검증이다. 변경은 사용자 요청 범위이며 원격 배포 없이 로컬에서 확인했다. writer: Codex.
+
+## 2026-12-12 · Codex · 운영 배포 및 Android 출시 APK 검증
+
+- 요청 범위는 모바일 수정 배포와 운영 앱의 시스템 뒤로가기·주소창 확인이다. 시작 기준 main 1585d55의 웹 파일이 이미 운영과 일치했다. Android API 34 Chrome 113에서 출시 APK(app.shuttlepark.game 1.0.0)가 모바일 UA와 터치 5점을 보고했지만 기본 포인터 판별은 false였다. 상점을 열어도 history.length=1이어서 실제 가장자리 뒤로가기가 앱을 닫았다.
+- 변경한 index.html, lobby/park.js, docs/DEVELOPER_GUIDE.md를 cedcda4로 main에 배포했다. 모바일 UA와 포인터를 함께 판단하고 공원 화면과 뒤로가기가 같은 data-device를 사용한다. 위 세 파일이 운영 변경분이고 이 항목은 검증 인계 기록이다.
+- npm run check 193/193 및 정적 빌드, GitHub CI와 Vercel shuttlepark 성공. Chromium 1280×800은 pointer, 360×748 모바일 UA는 touch. 운영 출시 APK에서 상점을 열면 이력 1→2, 왼쪽 가장자리 스와이프 후 공원. 레슨 접수에서 오른쪽 가장자리 스와이프로 공원 복귀. 운영 주소를 여는 Capacitor prod 디버그 패키지도 상점에서 시스템 스와이프로 공원 복귀. 두 앱 모두 브라우저 주소 UI 없음. Google DAL 응답과 APK 서명 및 Android 도메인 verified 확인. 출시 APK의 복귀 화면은 .cache/deploy-twa-after-back.png.
+- 확인 범위는 Android 가상 기기에 설치한 APK까지다. 사용자의 실제 폰·Play 경유 설치본은 미확인이다. 담당 Codex, 사용자 배포 승인 범위 완료.
+
+### 2026-12-12 · Google Play 설치본 후속 QA (Codex)
+
+- 운영 기준선 cedcda4. 연결한 실기기가 없고 emulator-5582의 패키지 설치 출처는 installer=null이었다. Play 스토어에서 app.shuttlepark.game 상세 페이지를 열자 로그인 화면이 표시됐다. 스토어 경유 설치, 해당 설치본의 뒤로가기·주소창은 미검증 상태다.
+- 운영 로비 HTTP 200. Google Digital Asset Links의 assetlinks:check가 운영 주소에 등록된 두 지문에 각각 linked=true를 반환했다. 앱 또는 배포 설정 변경 없음. 다음 단계는 Google Play 설치본이 있는 휴대폰 연결 후 설치 출처와 가장자리 뒤로가기·주소창 확인이다.
+
+### 2026-12-12 · 사용자 실기기 확인 및 대회 랭킹 UI 시안
+- 사용자가 실기기 뒤로가기 정상 동작을 확인했다. 이번 답변에서 실기기 주소창에 관한 추가 확인은 없었다.
+- Codex가 기존 대회 공개 급수와 프리시즌 기준을 읽고 PC·모바일 랭킹 화면을 이미지 한 장으로 제안했다. 1~3위 시상대, 순위·닉네임·급수·포인트 목록, 내 순위 고정행 구성. 예시 데이터이며 디자인 승인 전이다. 출력 이미지 exec-09720dd9-e200-40f0-b994-df56852e3efa.png는 대화에 표시했다. 게임·서버 변경 또는 배포 없음.
+- 후속 시안(Codex): PC·모바일 1~3위 캐릭터에 기존 프로필 선수증을 본뜬 버건디 목걸이와 홀로그램 배너를 추가했다. 출력 exec-1af46709-80c7-43b7-af28-c436632939d7.png를 양쪽 화면에서 확인했다. 디자인 검토용이며 게임 코드와 운영 배포 변경 없음.
