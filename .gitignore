@@ -117,8 +117,12 @@ __pycache__/
 !/vendor/jsm/
 !/vendor/jsm/**
 !/tools/build-playtest.mjs
+!/tools/check-migrations.mjs
 !/tools/extend-park-sky.py
 !/tools/render-door-portrait.py
+!/.github/
+!/.github/workflows/
+!/.github/workflows/ci.yml
 !/tests/*.test.mjs
 !/tests/d1-sqlite.mjs
 

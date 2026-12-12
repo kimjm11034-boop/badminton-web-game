@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, staging, 'feat/**']
+  pull_request:
+    branches: [main, staging]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install server dependencies
+        run: npm --prefix server ci
+
+      - name: Validate D1 migrations and configs
+        run: node tools/check-migrations.mjs
+
+      - name: Run unit test suite
+        run: npm test
+
+      - name: Build playtest static bundle
+        run: node tools/build-playtest.mjs
+
+      - name: Dry-run Cloudflare Worker bundle
+        working-directory: server
+        run: npx wrangler deploy --dry-run
