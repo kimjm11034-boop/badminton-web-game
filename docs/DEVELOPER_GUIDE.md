@@ -702,6 +702,7 @@ sequenceDiagram
 
 | 날짜 | 작성 | 내용 |
 |---|---|---|
+| 2026-12-12 | Antigravity | 트랙 E-2/E-3(3D 렌더링·GC 최적화 + 적응형 지터 버퍼): `court.js` 중복 `adaptResolution` 제거(`adaptQuality` 단일화), 프레임당 `Vector3`·`{...b}` 할당 제거 및 `f.meshes` 캐시·`cam.fov` 가드 적용. `match.js` `captureTick()`·`renderedState()` 객체 풀링으로 오프라인 프레임당 할당 0화. `game/online/jitter.js` 추가(RFC 3550 지터 EWMA, 32~110ms 적응형 보간 버퍼, 고지연 이동 중 완만한 위치 보정, `shuttleLab.netStats`), `tests/netcode-perf.test.mjs` 추가 |
 | 2026-12-12 | Antigravity | 트랙 C(운영 관측성 + Playwright E2E) 및 E-1 번들 정리: `tools/build-playtest.mjs` 클린 빌드·비런타임 에셋(`player.glb`·`pass.png`·`medal.png` 등) 제외로 `.cache/playtest-public` 76.1→53.8MB(-29%) 경량화. `server/src/health.js`·`GET /api/health`(D1·Queue DO·시크릿 Readiness)·5xx 5분 쿨다운 Webhook 알림 훅·`.github/workflows/health.yml`(30분 주기 Uptime 프로브)·`tests/health.test.mjs` 추가. `tests/e2e/park.e2e.mjs`(PC 1280×800 + 모바일 360×748 자동 QA, `npm run test:e2e`) 및 CI `e2e` job 통합 |
 | 2026-12-12 | Antigravity | 대회 랭킹 시스템·UI 및 PC/모바일 UI 수정(Codex 작업 인계): D1 `0012_ranking_standing.sql`·`server/src/leaderboard.js`·`GET /api/ranking/leaderboard`(Worker+로컬 서버, 마스터 제외, `Room.finish`·`recordLeaver` 실시간 동기화), 승인 시안 기반 PC/모바일 대회 랭킹 UI(`lobby/park/podium-{1,2,3,face}.webp`, 1~3위 동적 프로필 목걸이 배너·실시간 15초 갱신·내 순위 고정 바), PC 웹 배지 가로 호버 펼침 복구(`html[data-device=pointer]`) + 랭킹 버튼 추가, 모바일 프로필 로그인→랭킹 버튼 전환(계정 관리는 설정 메뉴로 연결), 모바일 미션 일일↔주간 탭 전환 애니메이션 제거, `tests/leaderboard.test.mjs` 추가 |
 | 2026-12-12 | Codex | 휴대폰이 기본 포인터를 마우스로 보고하는 경우에도 TWA의 모바일 화면과 시스템 뒤로가기 이력을 활성화. |

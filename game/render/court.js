@@ -102,7 +102,8 @@ export async function createCourt(canvas,settings){
  const FIGURE=mobile?.97:.88;
  const figures=[0,1,2,3].map(i=>{const f=createFigure(clubAsset.scene,{jersey:JERSEY[i],shadow:false});scene.add(f.root);
   f.body.scale.setScalar(FIGURE);for(const foot of f.feet)foot.scale.setScalar(mobile?1.05:.92);f.hand.scale.setScalar(mobile?1.1:.95);
-  f.root.traverse(o=>{if(o.isMesh){o.userData.alpha=o.material.opacity;}});f.fade=1;return f;});
+  f.meshes=[];
+  f.root.traverse(o=>{if(o.isMesh){o.userData.alpha=o.material.opacity;f.meshes.push(o);}});f.fade=1;return f;});
  // Static arena shadows are baked once. A soft footprint follows each moving athlete.
  const stamp=document.createElement('canvas');stamp.width=stamp.height=64;
  const ink=stamp.getContext('2d'),soft=ink.createRadialGradient(32,32,0,32,32,32);
@@ -117,25 +118,28 @@ export async function createCourt(canvas,settings){
  {const u=uniformById(kit.uniform),sh=shoeById(kit.shoes);paintFigure(figures[0].root,{jersey:u.jersey,trim:u.trim,shorts:u.shorts,shoe:sh.color,shoeAccent:sh.accent});
   dressHead(figures[0].head,[kit.head,kit.face].filter(Boolean));}
  // A figure standing between the camera and the shuttle turns see-through so the shuttle never disappears behind it.
- const shuttleNdc=V(),figNdc=V(),figTop=V();
+ // E-2 (12-12): reuse scratch Vector3s and cached f.meshes instead of allocating ~10 Vector3s + traversing every frame.
+ const shuttleW=V(),shuttleNdc=V(),figNdc=V(),figTop=V(),figFoot=V(),figMid=V(),figEdge=V();
  function seeShuttle(b){
-  if(b)shuttleNdc.copy(world(b)).project(cam);
-  const shuttleDist=b?cam.position.distanceTo(world(b)):0;
+  let shuttleDist=0;
+  if(b){shuttleW.set(b.x,b.z,-b.y);shuttleNdc.copy(shuttleW).project(cam);shuttleDist=cam.position.distanceTo(shuttleW);}
   for(const f of figures){
    let want=1;
    if(b&&f.root.visible&&shuttleNdc.z<1){
     f.body.getWorldPosition(figNdc);const dist=cam.position.distanceTo(figNdc);
     if(dist<shuttleDist-.8){
      f.head.getWorldPosition(figTop);figTop.y+=.3;figTop.project(cam);
-     const foot=V(figNdc.x,0,figNdc.z).project(cam),mid=figNdc.clone().project(cam);
-     const halfW=Math.abs(V(figNdc.x+.32,figNdc.y,figNdc.z).project(cam).x-mid.x);
-     if(Math.abs(shuttleNdc.x-mid.x)<halfW+.02&&shuttleNdc.y<figTop.y+.02&&shuttleNdc.y>foot.y-.02)want=.3;
+     figFoot.set(figNdc.x,0,figNdc.z).project(cam);
+     figMid.copy(figNdc).project(cam);
+     figEdge.set(figNdc.x+.32,figNdc.y,figNdc.z).project(cam);
+     const halfW=Math.abs(figEdge.x-figMid.x);
+     if(Math.abs(shuttleNdc.x-figMid.x)<halfW+.02&&shuttleNdc.y<figTop.y+.02&&shuttleNdc.y>figFoot.y-.02)want=.3;
     }
    }
    const next=f.fade+(want-f.fade)*.25;
    if(Math.abs(next-f.fade)<.002&&(f.fade===1||f.fade===want))continue;
    f.fade=Math.abs(next-want)<.01?want:next;
-   f.root.traverse(o=>{if(o.isMesh){const base=o.userData.alpha??1;o.material.transparent=f.fade<1||base<1;o.material.opacity=base*f.fade;o.material.depthWrite=f.fade>=1;}});
+   for(const o of f.meshes){const base=o.userData.alpha??1;o.material.transparent=f.fade<1||base<1;o.material.opacity=base*f.fade;o.material.depthWrite=f.fade>=1;}
   }
  }
  const gait=[0,0,0];
@@ -212,20 +216,9 @@ export async function createCourt(canvas,settings){
  let targetYaw=0,targetPitch=0,turnToShuttle=false,previousPhase=null;
  const serviceOffset=V();
  const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
- let lastSurface;
- // Under sustained GPU load, reduce only the drawing buffer. Camera, HUD and input stay in CSS pixels.
- const maxRatio=gl.getPixelRatio(),minRatio=Math.min(maxRatio,.75);
- let sampleStart=0,frames=0,lastFrameAt=0;
- function adaptResolution(now){
-  if(document.hidden||now-lastFrameAt>220){sampleStart=now;frames=0;}
-  lastFrameAt=now;frames++;
-  const elapsed=now-sampleStart;
-  if(elapsed<1600)return;
-  const mean=elapsed/frames,ratio=gl.getPixelRatio();
-  const next=mean>23?Math.max(minRatio,ratio-.2):mean<16?Math.min(maxRatio,ratio+.1):ratio;
-  if(Math.abs(next-ratio)>.01)gl.setPixelRatio(next);
-  sampleStart=now;frames=0;
- }
+ let lastSurface,lastInReach=null,lastCourtW=0,lastCourtL=0;
+ const COLOR_REACH=new T.Color('#d7f65a'),COLOR_IDLE=new T.Color('#81efd2'),shuttleVelTmp=V(),serviceTmp=V(),aimTmp=V();
+ // E-2 (12-12): removed duplicate adaptResolution() which fought with adaptQuality() below and ignored ?quality=.
  function render(s,held,_handOffset,winding=false){
   const renderStart=performance.now();
   if(settings.surface!==lastSurface){
@@ -239,13 +232,13 @@ export async function createCourt(canvas,settings){
    ring.visible=s.phase!=='ready'&&s.phase!=='over'&&(!i||!s.settings.singles);
    ring.position.set(player.x,.016,-player.y);
   }
-  const inReach=contactPlan&&s.last>=2&&Math.hypot(p.x-contactPlan.x,p.y-contactPlan.y)<=.55;
-  playerRings[0].material.color.set(inReach?'#d7f65a':'#81efd2');
-  adaptResolution(performance.now());
-  scoreboard(s.score);court.scale.set(settings.width/6.10,1,settings.length/13.40);
+  const inReach=Boolean(contactPlan&&s.last>=2&&Math.hypot(p.x-contactPlan.x,p.y-contactPlan.y)<=.55);
+  if(inReach!==lastInReach){lastInReach=inReach;playerRings[0].material.color.copy(inReach?COLOR_REACH:COLOR_IDLE);}
+  scoreboard(s.score);
+  if(settings.width!==lastCourtW||settings.length!==lastCourtL){lastCourtW=settings.width;lastCourtL=settings.length;court.scale.set(settings.width/6.10,1,settings.length/13.40);}
   const walking=Math.min(1,Math.hypot(p.vx,p.vy)/4.65)*(p.jump>0?0:1);
   const eyeY=settings.eye+p.jump+.014*walking*Math.sin(s.time*15);
-  if(previousPhase==='point'&&s.phase==='serve')serviceOffset.copy(eye.position).sub(V(p.x,eyeY,-p.y));
+  if(previousPhase==='point'&&s.phase==='serve')serviceOffset.copy(eye.position).sub(serviceTmp.set(p.x,eyeY,-p.y));
   previousPhase=s.phase;
   serviceOffset.multiplyScalar(Math.exp(-6*dt));
   eye.position.set(p.x,eyeY,-p.y).add(serviceOffset);
@@ -275,10 +268,10 @@ export async function createCourt(canvas,settings){
   }
   shuttle.visible=shadow.visible=!!b;
   updateTrail(s);
-  if(b){shuttle.position.copy(world(b));const distance=shuttle.position.distanceTo(cam.position);
+  if(b){shuttle.position.set(b.x,b.z,-b.y);const distance=shuttle.position.distanceTo(cam.position);
    const metresPerPixel=2*distance*Math.tan(T.MathUtils.degToRad(cam.fov/2))/Math.max(1,canvas.clientHeight);
    const visibilityScale=T.MathUtils.clamp(12*metresPerPixel/.065,1,4);
-   shuttle.scale.setScalar(settings.bird*(mobile?4:3)*T.MathUtils.clamp(visibilityScale/2,1,1.6));const v=V(-b.vx,-b.vz,b.vy);if(v.lengthSq()>.01)shuttle.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());
+   shuttle.scale.setScalar(settings.bird*(mobile?4:3)*T.MathUtils.clamp(visibilityScale/2,1,1.6));shuttleVelTmp.set(-b.vx,-b.vz,b.vy);if(shuttleVelTmp.lengthSq()>.01)shuttle.quaternion.setFromUnitVectors(UP,shuttleVelTmp.normalize());
    shadow.position.set(b.x,.012,-b.y);shadow.scale.setScalar(2.2);}
   showLanding(s);groundShuttles(s,b);
   if(crowd){const on=settings.crowd!=='off';crowd.visible=on;const now=performance.now();if(on&&now>=nextCrowdUpdate){crowd.update(s.time,s.phase==='point'?1:0);nextCrowdUpdate=now+1000/(mobile?20:30);}}
@@ -401,12 +394,13 @@ export async function createCourt(canvas,settings){
   camReady=true;
   cam.position.set(anchorX,rigHeight+sin*zoom,baseZ+cos*zoom);
   cam.rotation.set(-pitch,0,0,'YXZ');
-  cam.fov=m.fov;cam.updateProjectionMatrix();cam.updateMatrixWorld();
+  if(cam.fov!==m.fov){cam.fov=m.fov;cam.updateProjectionMatrix();}
+  cam.updateMatrixWorld();
  }
  // Shuttles on the floor (12-04, user): a shuttle that comes down keeps sliding a little, further the faster it
  // came in, then lies there until the next serve (in a lesson: the coach's next feed). 12-07 (user): lessons no longer
  // keep every shuttle on the floor. Drawn instanced from a simplified copy of the model (shuttle-lite.glb).
- const grounded=[],SLIDE_DECEL=7,MAX_GROUND=8;let lastAir=null,groundClock=performance.now(),groundDirty=false;
+ const grounded=[],SLIDE_DECEL=7,MAX_GROUND=8;const lastAirBuf={x:0,y:0,z:0,vx:0,vy:0};let hasLastAir=false,groundClock=performance.now(),groundDirty=false;
  const groundParts=[];liteShuttleAsset.scene.updateMatrixWorld(true);
  liteShuttleAsset.scene.traverse(o=>{if(!o.isMesh)return;const im=new T.InstancedMesh(o.geometry,o.material,MAX_GROUND);im.count=0;im.castShadow=false;im.frustumCulled=false;
   im.instanceMatrix.setUsage(T.DynamicDrawUsage);im.userData.local=o.matrixWorld.clone();scene.add(im);groundParts.push(im);});
@@ -418,12 +412,12 @@ export async function createCourt(canvas,settings){
  }
  function groundShuttles(s,b){
   const now=performance.now(),dt=Math.min(.1,(now-groundClock)/1000);groundClock=now;
-  if(b){lastAir={...b};}
-  else if(lastAir){
-   const a=lastAir;lastAir=null;
+  if(b){lastAirBuf.x=b.x;lastAirBuf.y=b.y;lastAirBuf.z=b.z;lastAirBuf.vx=b.vx;lastAirBuf.vy=b.vy;hasLastAir=true;}
+  else if(hasLastAir){
+   const a=lastAirBuf;hasLastAir=false;
    const vh=Math.hypot(a.vx,a.vy),dir=vh>1e-3?{x:a.vx/vh,y:a.vy/vh}:{x:0,y:1};
    // Down on the floor: slide in its travel direction; caught by the net: drops at the foot of the net.
-   const floor=a.z<.6,quat=new T.Quaternion().setFromUnitVectors(V(0,1,0),V(-dir.x,.12,dir.y).normalize());
+   const floor=a.z<.6,quat=new T.Quaternion().setFromUnitVectors(UP,shuttleVelTmp.set(-dir.x,.12,dir.y).normalize());
    const at={x:a.x,y:floor?a.y:a.y-Math.sign(a.vy||1)*.12};
    grounded.push({pos:V(at.x,.03,-at.y),quat,v:floor?Math.min(5,vh*.32):0,dir});
    while(grounded.length>MAX_GROUND)grounded.shift();
@@ -670,7 +664,7 @@ export async function createCourt(canvas,settings){
    const rate=Math.min(.0022*settings.sensitivity,.45/Math.hypot(dx,dy));
    targetYaw=wrap(targetYaw-dx*rate);targetPitch=T.MathUtils.clamp(targetPitch-dy*rate,-1.44,1.54);
   },
-  clearShuttles(){clearGrounded();lastAir=null;},get groundedCount(){return grounded.length;},
+  clearShuttles(){clearGrounded();hasLastAir=false;},get groundedCount(){return grounded.length;},
   resetView(){camReady=false;zoom=0;lift=0;holdUntil=-Infinity;toyMotion?.reset();lastToySwing=-10;pendingDir=null;twist=0;targetYaw=targetPitch=yaw=lookPitch=0;turnToShuttle=false;serviceOffset.set(0,0,0);previousPhase=null;},
   faceShuttle(p){
    const v=world(p).sub(eye.position);turnToShuttle=true;
@@ -686,6 +680,6 @@ export async function createCourt(canvas,settings){
    point.applyMatrix4(cam.projectionMatrix);
    return {x:point.x,y:point.y,visible:!behind&&point.z<=1,ax,ay,behind};
   },
-  aim(p){const local=eye.worldToLocal(world(p));return {ax:local.x,ay:local.y,behind:local.z>=0};}
+  aim(p){const local=eye.worldToLocal(aimTmp.set(p.x,p.z,-p.y));return {ax:local.x,ay:local.y,behind:local.z>=0};}
  };
 }

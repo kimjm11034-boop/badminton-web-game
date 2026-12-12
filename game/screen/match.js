@@ -7,6 +7,7 @@ import {career,recordResult,tiers,PROMOTE_POINTS,promotionMatch,selectable} from
 import {applyLadder} from '../rules/ladder.js';
 import {clamp,integrate} from '../rules/physics.js';
 import {connectOnline,findMatch,toCourt} from '../online/online.js';
+import {interpDelay,reconcilePosition} from '../online/jitter.js';
 import {queueSync} from '../../lobby/sync.js';
 import {gearStats} from '../rules/gear.js';
 import {gearEffect} from '../rules/simulation.js';
@@ -355,7 +356,7 @@ if(online){
   },
   state(st){
    if(netState&&(st.phase!==netState.phase||st.time<=netState.time||st.server!==netState.server))netHistory.length=0;
-   netHistory.push(st);if(netHistory.length>12)netHistory.shift();
+   netHistory.push(st);if(netHistory.length>20)netHistory.shift();
    netState=st;netAt=performance.now();
    // Clock offset seen by this packet (match time minus my clock); late packets give smaller values. See onlineStep.
    const pace=net?.pace??.72;netOffsets.push({o:st.time-netAt/1000*pace,at:netAt});while(netOffsets.length&&netAt-netOffsets[0].at>1000)netOffsets.shift();
@@ -1231,9 +1232,10 @@ function onlineStep(dt){
   }
   s.ball=b;
  }else s.ball=null;
- // Interpolate between authoritative positions. One short buffer absorbs uneven packet delivery.
- // 12-07: snapshots now come every 16.7 ms (was 25), so the smoothing buffer is shorter (0.045 -> 0.032 s).
- const displayTime=netClock-.032;
+ // E-3 (12-12): Adaptive interpolation buffer driven by measured snapshot jitter (32ms on clean links -> up to 110ms on jittery links).
+ const targetInterp=interpDelay(net?.jitter??0);
+ netInterp+=(targetInterp-netInterp)*Math.min(1,dt*3);
+ const displayTime=netClock-netInterp;
  let index=netHistory.length-1;
  while(index>0 && netHistory[index-1].time>displayTime)index--;
  const next=netHistory[index],prev=netHistory[Math.max(0,index-1)];
@@ -1253,12 +1255,11 @@ function onlineStep(dt){
   const beforeX=me.x,beforeY=me.y;
   me.x=clamp(me.x+inp.x/n*v*shoes.lateral,-half-.36,half+.36);
   me.y=clamp(me.y+inp.y/n*v*shoes.forward,-deep-.43,-.35);
-  // When both input streams stop, settle small drift from delayed key-up packets continuously.
+  // E-3: smooth reconciliation both when stopped (fast settle) and while moving with moderate drift (0.25..1.6m).
   const authoritative=st.players[0];
-  if(!inp.x&&!inp.y&&Math.hypot(authoritative.vx||0,authoritative.vy||0)<.05){
-   const correction=1-Math.exp(-dt*9);
-   me.x+=(authoritative.x-me.x)*correction;me.y+=(authoritative.y-me.y)*correction;
-  }
+  const moving=Boolean(inp.x||inp.y||Math.hypot(authoritative.vx||0,authoritative.vy||0)>=.05);
+  const rec=reconcilePosition(me,authoritative,dt,moving);
+  me.x=rec.x;me.y=rec.y;
   const elapsed=Math.max(.0001,dt*pace);
   me.vx=(me.x-beforeX)/elapsed;me.vy=(me.y-beforeY)/elapsed;
  }
@@ -1271,19 +1272,43 @@ function onlineStep(dt){
  if((key!==lastInputKey&&now-lastInputSent>(mobile?33:0))||now-lastInputSent>100){lastInputSent=now;lastInputKey=key;const at=toCourt({x:me.x,y:me.y},net.seat);net?.send({t:'input',...toCourt(mv,net.seat),px:at.x,py:at.y});}
 }
 // Draw between the two fixed simulation ticks, including on a high-refresh screen at slow match pace.
+// E-2 (12-12): reuse pre-allocated pose/player/ball objects instead of allocating 6+ objects per frame.
+let netInterp=.032;
 const previousFeet=Array.from({length:4},()=>({x:0,y:0,jump:0}));
-let previousTick=null,previousBall=null,previousPhase,previousSequence;
+const prevBallBuf={x:0,y:0,z:0};
+const renderPlayers=Array.from({length:4},()=>({}));
+const renderBall={};
+const renderPose={};
+let previousTick=null,hasPrevBall=false,previousPhase,previousSequence;
 function captureTick(){
  previousTick=s.time;previousPhase=s.phase;previousSequence=s.lastShot?.seq;
- s.players.forEach((p,i)=>Object.assign(previousFeet[i],{x:p.x,y:p.y,jump:p.jump}));
- previousBall=s.ball&&{x:s.ball.x,y:s.ball.y,z:s.ball.z};
+ for(let i=0;i<s.players.length;i++){const p=s.players[i],f=previousFeet[i];f.x=p.x;f.y=p.y;f.jump=p.jump;}
+ if(s.ball){prevBallBuf.x=s.ball.x;prevBallBuf.y=s.ball.y;prevBallBuf.z=s.ball.z;hasPrevBall=true;}else hasPrevBall=false;
 }
 function renderedState(){
  if(online||paused||previousTick==null||previousPhase!==s.phase||Math.abs(s.time-previousTick-1/120)>1e-6)return s;
- const fraction=clamp(acc*120,0,1),lerp=(a,b)=>a+(b-a)*fraction;
- const players=s.players.map((p,i)=>{const old=previousFeet[i];return {...p,x:lerp(old.x,p.x),y:lerp(old.y,p.y),jump:lerp(old.jump,p.jump)};});
- const b=s.ball,ball=b&&previousBall&&previousSequence===s.lastShot?.seq?{...b,x:lerp(previousBall.x,b.x),y:lerp(previousBall.y,b.y),z:lerp(previousBall.z,b.z)}:b;
- return {...s,players,ball,time:lerp(previousTick,s.time)};
+ const fraction=clamp(acc*120,0,1);
+ for(let i=0;i<s.players.length;i++){
+  const p=s.players[i],old=previousFeet[i],dst=renderPlayers[i];
+  Object.assign(dst,p);
+  dst.x=old.x+(p.x-old.x)*fraction;
+  dst.y=old.y+(p.y-old.y)*fraction;
+  dst.jump=old.jump+(p.jump-old.jump)*fraction;
+ }
+ const b=s.ball;
+ let ball=b;
+ if(b&&hasPrevBall&&previousSequence===s.lastShot?.seq){
+  Object.assign(renderBall,b);
+  renderBall.x=prevBallBuf.x+(b.x-prevBallBuf.x)*fraction;
+  renderBall.y=prevBallBuf.y+(b.y-prevBallBuf.y)*fraction;
+  renderBall.z=prevBallBuf.z+(b.z-prevBallBuf.z)*fraction;
+  ball=renderBall;
+ }
+ Object.assign(renderPose,s);
+ renderPose.players=renderPlayers;
+ renderPose.ball=ball;
+ renderPose.time=previousTick+(s.time-previousTick)*fraction;
+ return renderPose;
 }
 let parkBackdropDrawn=false;
 // Hit stop (user 12-07, from the motion lab): my PERFECT smash holds the whole match still for CONFIG.timing.hitStopMs
@@ -1333,4 +1358,4 @@ async function startParkEntry(){
 }
 try{audio.prepare?.();court=await createCourt(canvas,settings);if(online){if(onlineHello)startLabel('준비',true);else if(onlineParam!=='quick')startLabel('서버 연결 중…',false);}else{$('start').disabled=false;$('start').querySelector('span').textContent=tutorial?'레슨 시작':'경기 시작';}hud();requestAnimationFrame(frame);await startParkEntry();}
 catch(e){notifyPark('failed',{text:e.message});$('intro').querySelector('p').textContent='3D 코트를 열지 못했습니다. '+e.message;$('start').querySelector('span').textContent='다시 불러오기';$('start').disabled=false;$('start').onclick=()=>location.reload();console.error(e);}
-window.shuttleLab={glStats:()=>court?.glStats?.(),snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,quality:court?.quality?.(),lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};
+window.shuttleLab={glStats:()=>court?.glStats?.(),netStats:()=>online?{rtt:Math.round(net?.rtt??0),jitter:+(net?.jitter??0).toFixed(1),interpMs:Math.round(netInterp*1000),history:netHistory.length}:null,snapshot:()=>structuredClone({phase:s.phase,paused,score:s.score,players:s.players,server:s.server,receiver:s.receiver,last:s.last,lastShot:s.lastShot,plan:s.plan,ball:s.ball,feedback:s.feedback,rally:s.rally,swings:s.swings,time:s.time,settings,actors:court?.actorCount,quality:court?.quality?.(),lookMultiplier:lookMultiplier(),yaw:court?.yaw,pitch: court?.pitch,turn:court?.turn,turnGoal:court?.turnGoal,landing:s.landing,zoom:court?.zoom,lookUp:court?.lookUp,audioReady:audio.ready,impacts:audio.played,serveRemaining:s.phase==='serve'?s.deadline-s.time:null,grounded:court?.groundedCount}),project:p=>court?.project(p),setGauge:v=>{s.gauge=clamp(v,0,100);},forceWind:on=>{forceWind=Boolean(on);},ownHead:()=>court?.ownHead(),pose:()=>({twist:court?.twist,windW:court?.windW,handDistance:court?.handDistance})};

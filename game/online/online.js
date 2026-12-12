@@ -2,6 +2,7 @@
 // receives state 30 times a second. Every player sees themselves as player 0 on the near court: server seat v maps to
 // local id 0 by id ^ v - seats 2 and 3 also get the court turned 180 degrees and the score swapped (the other team).
 //   singles: seats 0 and 2 · doubles: seats 0, 2, 1, 3 (team A = 0 and 1, team B = 2 and 3).
+import { updateJitter } from './jitter.js';
 
 const flipPoint = p => p ? {...p, x: -p.x, y: -p.y, ...(p.vx !== undefined ? {vx: -p.vx, vy: -p.vy} : {}), ...(p.standX !== undefined ? {standX: -p.standX, standY: -p.standY} : {})} : p;
 
@@ -57,8 +58,9 @@ const RESUME_MS = 60000, SILENT_MS = 3500;
 // hear on.resumed(hello) - with the room's players - instead of on.hello.
 export async function connectOnline({mode, code, target, doubles, name, matched, manualReady=false, resume=null}, on) {
   const info = resume ? {code: resume.code, ws: resume.ws} : matched ?? await post(mode === 'create' ? '/api/room/create' : '/api/room/join', {code, target, doubles, name});
-  let lastMsg = performance.now(), lostAt = 0, attempt = 0, retryTimer = null, deadline = null, gone = false, first = !!resume;
-  const net = {code: info.code, name: info.name, wsUrl: info.ws, seat: resume?.seat ?? null, rtt: 120, pace: .72, ws: null, open: false, est: null, key: null, started: false, over: false,
+  let lastMsg = performance.now(), lostAt = 0, attempt = 0, retryTimer = null, deadline = null, gone = false, first = !!resume, hasPong = false;
+  const jitterState = { lastArrival: null, jitter: null };
+  const net = {code: info.code, name: info.name, wsUrl: info.ws, seat: resume?.seat ?? null, rtt: 120, jitter: 0, pace: .72, ws: null, open: false, est: null, key: null, started: false, over: false,
     get reconnecting() { return !!lostAt; },
     send(m) { if (net.ws?.readyState === 1) net.ws.send(JSON.stringify(m)); },
     // Estimated match time on the server now (for swing timing): last snapshot time + half the round trip + time since.
@@ -91,7 +93,7 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
     ws.onmessage = e => {
       lastMsg = performance.now();
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = net.rtt * .7 + rtt * .3; return; }
+      if (m.t === 'pong') { const rtt = performance.now() - m.c; net.rtt = hasPong ? net.rtt * .7 + rtt * .3 : rtt; hasPong = true; return; }
       if (m.t === 'sping') { net.send({t: 'spong', c: m.c}); return; }
       if (m.t === 'hello') {
         net.seat = m.seat; net.doubles = m.doubles; net.key = m.resume ?? net.key;
@@ -100,8 +102,8 @@ export async function connectOnline({mode, code, target, doubles, name, matched,
         on.hello?.(m); return;
       }
       if (m.t === 'start') net.started = true;
-      if (m.t === 'state') { rawState = m.s; net.est = {time: rawState.time, at: performance.now()}; on.state?.(mirrorState(rawState, net.seat)); return; }
-      if (m.t === 'delta') { if (!rawState) return; rawState = {...rawState, ...m.s}; net.est = {time: rawState.time, at: performance.now()}; on.state?.(mirrorState(rawState, net.seat)); return; }
+      if (m.t === 'state') { rawState = m.s; net.jitter = updateJitter(jitterState, lastMsg); net.est = {time: rawState.time, at: lastMsg}; on.state?.(mirrorState(rawState, net.seat)); return; }
+      if (m.t === 'delta') { if (!rawState) return; rawState = {...rawState, ...m.s}; net.jitter = updateJitter(jitterState, lastMsg); net.est = {time: rawState.time, at: lastMsg}; on.state?.(mirrorState(rawState, net.seat)); return; }
       if (m.t === 'over') { net.over = true; lostAt = 0; clearTimeout(deadline); const mine = net.seat >> 1; on.over?.({...m, won: (m.winnerTeam ?? (m.winnerSeat >> 1)) === mine, score: mine ? [m.score[1], m.score[0]] : m.score}); return; }
       on[m.t]?.(m);
     };
